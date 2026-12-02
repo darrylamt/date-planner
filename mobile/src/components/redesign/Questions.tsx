@@ -37,6 +37,8 @@ export function QuestionShell({
   label,
   onBack,
   onSkip,
+  onClose,
+  closeLabel,
   chips,
   title,
   subtitle,
@@ -49,6 +51,9 @@ export function QuestionShell({
   label: string;
   onBack: () => void;
   onSkip?: () => void;
+  /** A way out at any question (owner, 2 Dec 2026): home, or back to the plan being edited. */
+  onClose?: () => void;
+  closeLabel?: string;
   chips: string[];
   title: string;
   subtitle?: string;
@@ -98,6 +103,11 @@ export function QuestionShell({
                 {label}
               </Body>
             )}
+            {onClose ? (
+              <RoundButton label={closeLabel ?? "Close"} onPress={onClose}>
+                <Symbol name="xmark" size={16} weight="semibold" color={look.colors.text} />
+              </RoundButton>
+            ) : null}
           </View>
         </View>
         {scroll ? (
@@ -585,21 +595,32 @@ export function EnoughToPlan({
   onBuild,
   onMore,
   onBack,
+  onClose,
+  closeLabel,
 }: {
   rows: { label: string; value: string }[];
   optionalCount: number;
   onBuild: () => void;
   onMore: () => void;
   onBack: () => void;
+  onClose?: () => void;
+  closeLabel?: string;
 }) {
   const look = useLook();
   const insets = useSafeAreaInsets();
   return (
     <LookScreen band="full">
       <View style={{ flex: 1, paddingTop: look.band ? 20 : insets.top + 12, paddingHorizontal: GUTTER, gap: 18 }}>
-        <RoundButton label="Back" onPress={onBack}>
-          <Symbol name="chevron.left" size={18} weight="semibold" color={look.colors.text} />
-        </RoundButton>
+        <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
+          <RoundButton label="Back" onPress={onBack}>
+            <Symbol name="chevron.left" size={18} weight="semibold" color={look.colors.text} />
+          </RoundButton>
+          {onClose ? (
+            <RoundButton label={closeLabel ?? "Close"} onPress={onClose}>
+              <Symbol name="xmark" size={16} weight="semibold" color={look.colors.text} />
+            </RoundButton>
+          ) : null}
+        </View>
         <View style={{ width: 56, height: 56, borderRadius: 28, backgroundColor: look.second, alignItems: "center", justifyContent: "center" }}>
           <Symbol name="checkmark" size={24} weight="bold" color={look.onSecond} />
         </View>

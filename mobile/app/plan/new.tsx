@@ -144,6 +144,12 @@ export default function PlanNew() {
   const [hydrated, setHydrated] = useState(false);
   // The reveal shows first (PlanReveal); the full plan, with swaps and menus, opens from it.
   const [full, setFull] = useState(false);
+  /*
+   * The plan as it was when Edit was tapped (owner, 2 Dec 2026): closing the
+   * questions goes straight back to it, answers and all, with nothing rebuilt.
+   * Gone once a new plan is built.
+   */
+  const [editing, setEditing] = useState<{ inputs: PlanInputs; itinerary: Extract<Phase, { name: "result" }>["itinerary"] } | null>(null);
   // A dial, the sun or a loop on the map is being dragged: the page holds still.
   const [dragging, setDragging] = useState(false);
 
@@ -323,6 +329,7 @@ export default function PlanNew() {
         const itinerary = { ...data.itinerary, plan_key: newPlanKey() };
         trackStops("shown", itinerary, finalInputs.occasion);
         setFull(false);
+        setEditing(null); // the new plan replaces the one that was being edited
         setPhase({ name: "result", itinerary });
         void saveDraft({ itinerary });
       } else if (data.status === "no_match") {
@@ -460,6 +467,7 @@ export default function PlanNew() {
         headerLeft: () => (
           <Pressable
             onPress={() => {
+              setEditing({ inputs, itinerary: phase.itinerary });
               setFull(false);
               setPhase({ name: "steps", step: totalSteps - 1 });
             }}
@@ -584,6 +592,23 @@ export default function PlanNew() {
     );
   }
 
+  /**
+   * The questions' way out: back to the plan being edited, untouched, or home
+   * with the answers kept under In progress.
+   */
+  const closeQuestions = () => {
+    if (editing) {
+      setInputs(editing.inputs);
+      setPhase({ name: "result", itinerary: editing.itinerary });
+      setFull(true);
+      void saveDraft({ inputs: editing.inputs, itinerary: editing.itinerary, step: 0 });
+      setEditing(null);
+      return;
+    }
+    router.dismissTo("/");
+  };
+  const closeLabel = editing ? "Back to my plan" : "Close";
+
   /* ── Step screens ── */
   const step = phase.name === "steps" ? phase.step : 0;
 
@@ -672,6 +697,8 @@ export default function PlanNew() {
           onBuild={() => void generate()}
           onMore={() => goTo(optionalFrom)}
           onBack={() => goTo(optionalFrom - 1)}
+          onClose={closeQuestions}
+          closeLabel={closeLabel}
         />
       </>
     );
@@ -787,6 +814,8 @@ export default function PlanNew() {
         label={label}
         onBack={goBack}
         onSkip={optional && !lastStep ? goNext : undefined}
+        onClose={closeQuestions}
+        closeLabel={closeLabel}
         chips={chips}
         title={TITLES[stepId].title}
         subtitle={TITLES[stepId].subtitle}
