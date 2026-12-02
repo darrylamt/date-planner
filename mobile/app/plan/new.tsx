@@ -445,10 +445,44 @@ export default function PlanNew() {
     );
 
 
+    /*
+     * The full plan: the top left is where people reach to change it, so it
+     * is Edit, back into the questions with every answer kept (owner, 2 Dec
+     * 2026); Close stays at the top right. It never scrolls away, so the plan
+     * no longer ends in an "Edit my answers" button too.
+     */
+    if (phase.name === "result") {
+      navigation.setOptions({
+        title: longDate(inputs.date),
+        headerBackVisible: false,
+        // A swipe back would leave the planner, not edit it: off here.
+        gestureEnabled: false,
+        headerLeft: () => (
+          <Pressable
+            onPress={() => {
+              setFull(false);
+              setPhase({ name: "steps", step: totalSteps - 1 });
+            }}
+            hitSlop={12}
+            accessibilityRole="button"
+            accessibilityLabel="Edit my answers"
+            style={{ flexDirection: "row", alignItems: "center", gap: 4, padding: 4 }}
+          >
+            <Symbol name="chevron.left" size={17} weight="semibold" />
+            <Text variant="body" weight="600">
+              Edit
+            </Text>
+          </Pressable>
+        ),
+        headerRight: closeButton,
+      });
+      return;
+    }
     navigation.setOptions({
-      title: phase.name === "result" ? longDate(inputs.date) : "",
+      title: "",
       headerBackVisible: true,
       headerBackTitle: "Done",
+      headerLeft: undefined,
       gestureEnabled: true,
       headerRight: closeButton,
     });
@@ -540,6 +574,8 @@ export default function PlanNew() {
           void saveDraft({ itinerary: it, shareSlug: null });
         }}
         onEdit={() => setPhase({ name: "steps", step: totalSteps - 1 })}
+        // Edit is the header's top left here (owner, 2 Dec 2026).
+        hideEditButton
         onSave={handleSave}
         shareSlug={shareSlug}
         saving={saving}
