@@ -4,12 +4,16 @@ import { useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { Toast } from "@/components/Toast";
 import { longDate } from "@/lib/format";
+import { VenuePicker } from "@/components/admin/VenuePicker";
 
 export interface FeaturedRow {
   id: string;
   venue_id: string;
   venue_name: string;
   area: string;
+  /** An event at the venue, when the slot is for one (0104): the card shows it and opens it. */
+  event_id: string | null;
+  event_title: string | null;
   starts_on: string;
   ends_on: string;
   headline: string | null;
@@ -39,12 +43,17 @@ function addDays(iso: string, days: number): string {
  * earned, which is why it is a separate table, a separate screen and a visible
  * label rather than a flag on the venue. The planner never reads any of it.
  */
+type EventOption = { id: string; title: string; date: string; time: string; venue_id: string; venue: string };
+
 export function FeaturedManager({
   rows,
   venues,
+  events,
 }: {
   rows: FeaturedRow[];
   venues: { id: string; name: string; area: string }[];
+  /** Upcoming events at catalogue venues, to feature one (owner, 4 Dec 2026). */
+  events: EventOption[];
 }) {
   const supabase = createClient();
   const [runs, setRuns] = useState(rows);
@@ -52,7 +61,10 @@ export function FeaturedManager({
   const [toast, setToast] = useState<string | null>(null);
 
   const monday = weekStart();
+  const [kind, setKind] = useState<"place" | "event">("place");
   const [venueId, setVenueId] = useState("");
+  const [eventId, setEventId] = useState("");
+  const chosenEvent = events.find((e) => e.id === eventId) ?? null;
   const [startsOn, setStartsOn] = useState(monday);
   const [endsOn, setEndsOn] = useState(addDays(monday, 6));
   const [headline, setHeadline] = useState("");
@@ -67,14 +79,17 @@ export function FeaturedManager({
   const live = runs.filter((r) => r.starts_on <= today && r.ends_on >= today);
 
   async function add() {
-    if (!venueId) return say("Pick a venue.");
+    if (kind === "event" && !chosenEvent) return say("Pick an event.");
+    if (kind === "place" && !venueId) return say("Pick a venue.");
+    const venueFor = kind === "event" ? chosenEvent!.venue_id : venueId;
     if (endsOn < startsOn) return say("The end date is before the start.");
 
     setBusy(true);
     const { data, error } = await supabase
       .from("featured_venues")
       .insert({
-        venue_id: venueId,
+        venue_id: venueFor,
+        event_id: kind === "event" ? chosenEvent!.id : null,
         starts_on: startsOn,
         ends_on: endsOn,
         headline: headline.trim() || null,
@@ -87,13 +102,15 @@ export function FeaturedManager({
 
     if (error || !data) return say(`Could not add that: ${error?.message ?? "unknown error"}`);
 
-    const venue = venues.find((v) => v.id === venueId)!;
+    const venue = venues.find((v) => v.id === venueFor);
     setRuns((r) => [
       {
         id: data.id as string,
-        venue_id: venueId,
-        venue_name: venue.name,
-        area: venue.area,
+        venue_id: venueFor,
+        venue_name: venue?.name ?? chosenEvent?.venue ?? "",
+        area: venue?.area ?? "",
+        event_id: kind === "event" ? chosenEvent!.id : null,
+        event_title: kind === "event" ? chosenEvent!.title : null,
         starts_on: startsOn,
         ends_on: endsOn,
         headline: headline.trim() || null,
@@ -103,13 +120,14 @@ export function FeaturedManager({
       ...r,
     ]);
     setVenueId("");
+    setEventId("");
     setHeadline("");
     setIsPaid(false);
     say("Added");
   }
 
   async function remove(row: FeaturedRow) {
-    if (!confirm(`Take ${row.venue_name} off the featured shelf?`)) return;
+    if (!confirm(`Take ${row.event_title ?? row.venue_name} off the featured shelf?`)) return;
     setBusy(true);
     const { error } = await supabase.from("featured_venues").delete().eq("id", row.id);
     setBusy(false);
@@ -129,17 +147,45 @@ export function FeaturedManager({
 
       {/* ── Add a run ── */}
       <div className="card mt-5 grid gap-3 p-5 md:grid-cols-[1fr_150px_150px_auto] md:items-end">
-        <label className="flex flex-col">
-          <span className="flbl">Venue</span>
-          <select className="inp" value={venueId} onChange={(e) => setVenueId(e.target.value)}>
-            <option value="">Choose one</option>
-            {venues.map((v) => (
-              <option key={v.id} value={v.id}>
-                {v.name} — {v.area}
-              </option>
+        <div className="flex flex-col">
+          <div className="mb-1.5 flex gap-2">
+            {(["place", "event"] as const).map((k) => (
+              <button key={k} type="button" className={`chip ${kind === k ? "chip-on" : ""}`} onClick={() => setKind(k)}>
+                {k === "place" ? "A place" : "An event"}
+              </button>
             ))}
-          </select>
-        </label>
+          </div>
+          {kind === "place" ? (
+            <VenuePicker
+              venues={venues.map((v) => ({ id: v.id, name: v.name, area_id: v.area }))}
+              areaName={(a) => a}
+              emptyText="No venue matches that."
+              value={venueId}
+              onChange={setVenueId}
+            />
+          ) : (
+            // Events searched like venues: the title, then the day and the place beside it.
+            <VenuePicker
+              venues={events.map((e) => ({ id: e.id, name: e.title, area_id: e.id }))}
+              areaName={(id) => {
+                const e = events.find((x) => x.id === id);
+                return e ? `${longDate(e.date)}${e.time ? `, ${e.time}` : ""} · ${e.venue}` : undefined;
+              }}
+              value={eventId}
+              placeholder="Search events by name or place"
+              emptyText="No upcoming event matches. Events must be at a venue in Duro! to be featured."
+              onChange={(id) => {
+                setEventId(id);
+                const e = events.find((x) => x.id === id);
+                // Featured until its day, so the shelf never shows a night that has passed.
+                if (e) {
+                  if (startsOn > e.date) setStartsOn(today);
+                  setEndsOn(e.date);
+                }
+              }}
+            />
+          )}
+        </div>
         <label className="flex flex-col">
           <span className="flbl">From</span>
           <input
@@ -168,7 +214,7 @@ export function FeaturedManager({
             className="inp"
             maxLength={120}
             value={headline}
-            placeholder="Live band every Friday. Blank uses the venue's own description."
+            placeholder={kind === "event" ? "Why go. Blank uses the venue's own description." : "Live band every Friday. Blank uses the venue's own description."}
             onChange={(e) => setHeadline(e.target.value)}
           />
         </label>
@@ -202,7 +248,7 @@ export function FeaturedManager({
             >
               <div className="min-w-0">
                 <div className="text-[15px] font-bold">
-                  {row.venue_name}
+                  {row.event_title ? `${row.event_title} at ${row.venue_name}` : row.venue_name}
                   {row.is_paid ? (
                     <span className="ml-2 rounded-full bg-sand px-2 py-0.5 text-[11.5px] font-bold uppercase text-cocoa">
                       Promoted

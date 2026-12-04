@@ -15,11 +15,15 @@ export function VenuePicker({
   areaName,
   value,
   onChange,
+  placeholder = "Search venues by name or area",
+  emptyText = "No venue matches. Add it from Google below.",
 }: {
   venues: V[];
   areaName: (id: string) => string | undefined;
   value: string;
   onChange: (id: string) => void;
+  placeholder?: string;
+  emptyText?: string;
 }) {
   const chosen = venues.find((v) => v.id === value) ?? null;
   const [query, setQuery] = useState("");
@@ -71,7 +75,7 @@ export function VenuePicker({
     >
       <input
         className="inp h-[42px] w-full"
-        placeholder="Search venues by name or area"
+        placeholder={placeholder}
         value={query}
         autoFocus={open}
         role="combobox"
@@ -116,7 +120,7 @@ export function VenuePicker({
               </button>
             ))
           ) : (
-            <div className="px-2 py-2 text-[13px] text-mutedbrown">No venue matches. Add it from Google below.</div>
+            <div className="px-2 py-2 text-[13px] text-mutedbrown">{emptyText}</div>
           )}
         </div>
       ) : null}
