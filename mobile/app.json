@@ -42,6 +42,8 @@
       },
       "usesAppleSignIn": true,
       "associatedDomains": [
+        "applinks:www.duroplans.com",
+        "applinks:duroplans.com",
         "applinks:date-plannergh.vercel.app"
       ]
     },
@@ -54,6 +56,21 @@
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
+      "intentFilters": [
+        {
+          "action": "VIEW",
+          "autoVerify": true,
+          "data": [
+            { "scheme": "https", "host": "www.duroplans.com", "pathPrefix": "/v/" },
+            { "scheme": "https", "host": "www.duroplans.com", "pathPrefix": "/e/" },
+            { "scheme": "https", "host": "www.duroplans.com", "pathPrefix": "/place/" },
+            { "scheme": "https", "host": "duroplans.com", "pathPrefix": "/v/" },
+            { "scheme": "https", "host": "duroplans.com", "pathPrefix": "/e/" },
+            { "scheme": "https", "host": "duroplans.com", "pathPrefix": "/place/" }
+          ],
+          "category": ["BROWSABLE", "DEFAULT"]
+        }
+      ],
       "permissions": [
         "android.permission.READ_CALENDAR",
         "android.permission.WRITE_CALENDAR"
