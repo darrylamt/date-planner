@@ -26,6 +26,14 @@ ledger, so a file here is not proof it ran: probe the live schema if in doubt.
   image_source on venues, readable by the app); in `archive/`.
 - 0104_featured_events.sql ran on 5 November 2026 (probed: featured_venues
   carries event_id and the rugby final's slot pointed at its event); in `archive/`.
+- 0119_free_pro_weeks.sql and 0120_reviews.sql ran on 6 December 2026 (probed:
+  pro_weeks and the five review tables exist and refuse the public; an
+  entitlements row with source 'trial' passes the check; reviews:smoke 15/15);
+  in `archive/`.
+- 0118_ticket_listings.sql ran on 26 November 2026 (probed: refuses the public;
+  the first import saved 227 listings); in `archive/`.
+- 0117_giveaways.sql ran on 20 November 2026; the giveaway was removed on 22
+  November and 0121 drops its tables; in `archive/`.
 - 0115_claim_push_token.sql and 0116_blog_and_outreach.sql ran by 19 November 2026
   (probed: a second account claims a phone's token, signed out is refused;
   blog_posts readable, venue_outreach not; audit:smoke 23/23); in `archive/`.
