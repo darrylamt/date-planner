@@ -55,6 +55,7 @@ import { billFromPlan, setBillSource } from "../../lib/bill";
 import { track, trackStops } from "../../lib/signals";
 import { swapStopLocally } from "../../lib/swapStop";
 import { NoteSheet } from "./NoteSheet";
+import { TrialCard } from "./TrialCard";
 import { PickupSheet } from "./PickupSheet";
 import { VibeCheck } from "./VibeCheck";
 import { giftsForOccasion, pickupLine, pickupTotal } from "../../lib/pickups";
@@ -1085,6 +1086,7 @@ export function ItineraryView({
             </View>
           ) : null}
           <Button title="Add to calendar" kind="gray" icon="calendar" onPress={handleAddToCalendar} />
+          {tier === "free" ? <TrialCard onStarted={() => setTier("pro")} /> : null}
           {hideEditButton ? null : <Button title="Edit my answers" kind="plain" onPress={onEdit} />}
           {/* A second way out. The header back button is the primary one, but
               this screen is where people stop, so the exit should be visible
@@ -1129,7 +1131,7 @@ export function ItineraryView({
         ) : null}
         {/* What stops people sending a plan: the budget on show. The page they get has no prices on it. */}
         <Text variant="caption1" tone="secondary" center>
-          They see the plan and can say they're in. The prices stay with you.
+          They see the plan and can say they're in. The prices stay with you.{tier !== "pro" ? " When a friend says they're in, you get a free week of Duro! Pro." : ""}
         </Text>
         <View style={{ flexDirection: "row", gap: space.sm }}>
           <View style={{ flex: 1 }}>

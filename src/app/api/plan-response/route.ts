@@ -3,6 +3,7 @@ import { z } from "zod";
 import { createServiceClient } from "@/lib/supabase/server";
 import { allow, clientIp, rateKey } from "@/lib/rateLimit";
 import { sendExpoPush, tokensForUsers, type PushMessage } from "@/lib/pushServer";
+import { grantProWeek } from "@/lib/proWeek";
 import { longDate } from "@/lib/format";
 
 /**
@@ -56,6 +57,15 @@ export async function POST(req: Request): Promise<NextResponse<PlanResponseResul
     return NextResponse.json({ ok: false, message: "That didn't send. Try again in a moment." }, { status: 503 });
   }
 
+  /*
+   * A friend said they're in on a plan this account shared: a free week of
+   * Pro, once per account (0119, owner 6 Dec 2026; src/lib/proWeek.ts).
+   */
+  let freeWeek = false;
+  if (plan.user_id && body.answer === "in" && !before) {
+    freeWeek = (await grantProWeek(db, plan.user_id, "share").catch(() => ({ granted: false }))).granted;
+  }
+
   // Tell the planner: the first answer, or a changed one.
   if (plan.user_id && (!before || before.answer !== body.answer)) {
     try {
@@ -67,7 +77,7 @@ export async function POST(req: Request): Promise<NextResponse<PlanResponseResul
         title: body.answer === "in" ? `${who} is in` : `${who} can't make it`,
         body:
           body.answer === "in"
-            ? `For ${day}. ${note ? `"${note}"` : "Open your plan."}`
+            ? `For ${day}. ${note ? `"${note}" ` : ""}${freeWeek ? "And for sharing, you've got a free week of Duro! Pro." : note ? "" : "Open your plan."}`.trim()
             : note
               ? `"${note}"`
               : `For ${day}. Open your plan to change the day or the places.`,

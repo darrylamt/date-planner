@@ -13,16 +13,22 @@ const KEY = "duro.heard-from";
 const CHANNELS: { id: string; label: string }[] = [
   { id: "friend", label: "A friend" },
   { id: "shared_plan", label: "Someone sent me a plan" },
+  { id: "whatsapp", label: "WhatsApp" },
   { id: "tiktok", label: "TikTok" },
   { id: "instagram", label: "Instagram" },
   { id: "x", label: "X" },
   { id: "app_store", label: "Searching the store" },
   { id: "google", label: "Google" },
+  { id: "venue_qr", label: "A QR code at a venue" },
+  { id: "event", label: "An event or ticket site" },
   { id: "other", label: "Somewhere else" },
 ];
 
 /**
- * "How did you hear about Duro!?", asked once on Home (usage_events, 0097).
+ * "How did you hear about Duro!?", asked once on Home (usage_events, 0097),
+ * and only after a first saved plan (owner, 6 Dec 2026): asked on Home at
+ * once it had 3 answers in a month; after a save they have seen what Duro!
+ * does and are glad of it.
  *
  * Phones do not say where an install came from, so we ask, once, in one tap,
  * and never again whether it is answered or closed. Not on a first visit,
@@ -34,8 +40,8 @@ export function HeardFromCard() {
 
   useEffect(() => {
     let active = true;
-    AsyncStorage.getItem(KEY)
-      .then((v) => active && !v && setState("ask"))
+    Promise.all([AsyncStorage.getItem(KEY), AsyncStorage.getItem("duro.firstSave.v1")])
+      .then(([answered, saved]) => active && !answered && saved && setState("ask"))
       .catch(() => undefined);
     return () => {
       active = false;

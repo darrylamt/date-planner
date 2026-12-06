@@ -531,3 +531,24 @@ export async function generateTrip(inputs: TripInputs): Promise<TripResponse> {
     return { status: "error", message: "We couldn't reach the planner. Check your connection and try again." };
   }
 }
+
+/**
+ * The free week of Pro offered after a first plan (0119, owner 6 Dec 2026).
+ * Whether this account can still start it, and starting it.
+ */
+export async function trialAvailable(): Promise<boolean> {
+  try {
+    const res = await fetch(`${BASE}/api/pro/trial`, { headers: await whoIsAsking() });
+    return Boolean(((await res.json()) as { available?: boolean }).available);
+  } catch {
+    return false;
+  }
+}
+
+export async function startTrial(): Promise<{ ok: boolean; message?: string }> {
+  try {
+    return await postJson<{ ok: boolean; message?: string }>("/api/pro/trial", {}, await whoIsAsking());
+  } catch {
+    return { ok: false, message: "That didn't work. Check your connection and try again." };
+  }
+}

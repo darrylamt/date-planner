@@ -222,7 +222,7 @@ export async function fetchAllowance(): Promise<{
   const periodStart = period.toISOString().slice(0, 10);
 
   const [{ data }, { data: usage }] = await Promise.all([
-    supabase.from("entitlements").select("tier").eq("user_id", user.id).maybeSingle(),
+    supabase.from("entitlements").select("tier, status, expires_at").eq("user_id", user.id).maybeSingle(),
     supabase
       .from("chat_usage")
       .select("messages_used")
@@ -231,7 +231,7 @@ export async function fetchAllowance(): Promise<{
       .maybeSingle(),
   ]);
 
-  const row = data as { tier: "free" | "pro" } | null;
+  const row = data as { tier: "free" | "pro"; status: string | null; expires_at: string | null } | null;
   const used = Number((usage as { messages_used?: number } | null)?.messages_used ?? 0);
 
   /*
@@ -248,7 +248,15 @@ export async function fetchAllowance(): Promise<{
    * what actually gates, and it counts properly. But a footer that says five
    * and a send that says none is the app calling the server a liar.
    */
-  const tier = row?.tier ?? "free";
+  /*
+   * Pro only while it runs: a free week (0119) or a lapsed subscription has
+   * an end date, as the server's own check reads it (entitlements.ts isPro).
+   */
+  const running =
+    row?.tier === "pro" &&
+    (row.status === "active" || row.status === "in_grace") &&
+    (!row.expires_at || Date.parse(row.expires_at) > Date.now());
+  const tier = running ? "pro" : "free";
 
   /*
    * Pro is shown as unlimited rather than as a number. The fair-use cap is
