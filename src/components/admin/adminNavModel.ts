@@ -81,6 +81,7 @@ export const ADMIN_GROUPS: { label: string; links: AdminLink[] }[] = [
     label: "Insights",
     links: [
       { href: "/admin/demand", label: "Demand", icon: "chart", keywords: "plans searches requests" },
+      { href: "/admin/durobot", label: "Durobot", icon: "sparkles", keywords: "chat ai questions assistant conversations usage" },
       { href: "/admin/pull", label: "Pull", icon: "pulse", keywords: "kept swapped signals ranking popular" },
       { href: "/admin/meals", label: "Meal quality", icon: "chef", keywords: "food dishes drinks dessert breakfast check report", roles: ["menus"] },
       { href: "/admin/sharing", label: "Sharing", icon: "share", keywords: "shares links" },

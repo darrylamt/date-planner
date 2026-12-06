@@ -60,7 +60,9 @@ export default function PrivacyPage() {
           <strong>If you create an account:</strong> your email address (or the
           one Apple or Google shares when you sign in with them), the name,
           birthday and profile photo you choose to add, the plans you save, and
-          your conversations with the assistant.
+          your conversations with the assistant. The Duro team may read
+          conversations with the assistant to see what people ask and to fix
+          answers it gets wrong.
         </p>
         <p>
           <strong>If you subscribe to Duro Pro:</strong> whether your
