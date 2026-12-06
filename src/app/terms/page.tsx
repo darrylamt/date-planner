@@ -146,6 +146,23 @@ export default function TermsPage() {
         </p>
       </Section>
 
+      <Section title="Reviews and votes">
+        <p>
+          When you review a place or say whether you&apos;d go back, write about
+          your own visit, honestly. Others see your first name and initial,
+          never your email. There is no room on Duro for abuse, personal or
+          tribal attacks, hate, sexual content, threats, made-up claims about a
+          business, phone numbers, links or advertising: posts with these are
+          held or removed, and accounts that keep posting them are closed.
+        </p>
+        <p>
+          You can report any review, and block anyone so you never see their
+          reviews again. Every report is read by a person, usually within a
+          day. To raise anything about a review, write to the contact address
+          below. Venues can report reviews of their place in the same way.
+        </p>
+      </Section>
+
       <Section title="Liability">
         <p>
           Duro is provided as is. We are not responsible for your experience at

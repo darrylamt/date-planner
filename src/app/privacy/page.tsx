@@ -145,6 +145,14 @@ export default function PrivacyPage() {
           recommendations, never who made them.
         </p>
         <p>
+          <strong>When you review a place or say whether you&apos;d go back:</strong>{" "}
+          what you wrote, whether the price was right, your vote, and the
+          up and down votes and reports you give other reviews. Others see your
+          review with your first name and initial; votes are shown only as
+          totals. Whom you block is kept so their reviews stay hidden from you.
+          Reports are read by the Duro team.
+        </p>
+        <p>
           <strong>To run the service:</strong> how many assistant messages each
           account has used this month, and how much each request to Anthropic
           cost, so we can keep the free allowance fair and the bill paid.
