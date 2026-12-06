@@ -552,3 +552,43 @@ export async function startTrial(): Promise<{ ok: boolean; message?: string }> {
     return { ok: false, message: "That didn't work. Check your connection and try again." };
   }
 }
+
+/** Venue reviews and "Would you go back?" (0120; the server's /api/reviews). */
+export type VenueReview = {
+  id: string;
+  author: string;
+  body: string;
+  priceRight: "yes" | "higher" | "lower" | null;
+  ups: number;
+  downs: number;
+  at: string;
+  visited: boolean;
+  mine: boolean;
+  myReact: number;
+};
+export type VenueReviews = { score: { percent: number; votes: number } | null; myVote: boolean | null; reviews: VenueReview[] };
+
+export async function fetchVenueReviews(venueId: string): Promise<VenueReviews | null> {
+  try {
+    const res = await fetch(`${BASE}/api/reviews?venueId=${venueId}`, { headers: await whoIsAsking() });
+    return res.ok ? ((await res.json()) as VenueReviews) : null;
+  } catch {
+    return null;
+  }
+}
+
+export type ReviewAction =
+  | { action: "vote"; venueId: string; wouldReturn: boolean }
+  | { action: "review"; venueId: string; body: string; priceRight?: "yes" | "higher" | "lower" | null; planSlug?: string }
+  | { action: "react"; reviewId: string; value: 1 | -1 | 0 }
+  | { action: "report"; reviewId: string; reason?: string }
+  | { action: "block"; reviewId: string }
+  | { action: "delete"; reviewId: string };
+
+export async function reviewAction(body: ReviewAction): Promise<{ ok: boolean; message?: string; held?: boolean; score?: VenueReviews["score"] }> {
+  try {
+    return await postJson("/api/reviews", body, await whoIsAsking());
+  } catch {
+    return { ok: false, message: "That didn't send. Check your connection and try again." };
+  }
+}

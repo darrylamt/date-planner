@@ -71,6 +71,8 @@ export const MATERIAL: Record<string, AndroidSymbol> = {
   "hand.raised": "back_hand",
   "hand.thumbsup": "thumb_up",
   "hand.thumbsup.fill": "thumb_up",
+  "hand.thumbsdown.fill": "thumb_down",
+  "square.and.pencil": "edit_square",
   heart: "favorite",
   "heart.fill": "favorite",
   house: "home",

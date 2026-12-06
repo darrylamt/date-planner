@@ -42,6 +42,7 @@
     "reach:check": "tsx scripts/reach-check.ts",
     "gaderin": "tsx scripts/scrape-gaderin.ts",
     "tickets": "tsx scripts/scrape-tickets.ts",
+    "reviews:smoke": "tsx scripts/reviews-smoke.ts",
     "silverbird": "tsx scripts/scrape-silverbird.ts",
     "study-venues": "tsx scripts/study-venues.ts",
     "brand:assets": "tsx scripts/brand-assets.ts",

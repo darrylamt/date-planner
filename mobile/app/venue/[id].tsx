@@ -23,6 +23,7 @@ import { router } from "expo-router";
 import { track } from "../../src/lib/signals";
 import { fetchAllowance } from "../../src/lib/chat";
 import { useAuth } from "../../src/lib/useAuth";
+import { VenueReviews } from "../../src/components/venue/VenueReviews";
 import { VENUE_KIND } from "../../src/lib/venueKinds";
 import type { MenuItem } from "../../src/lib/types";
 import type { SymbolViewProps } from "expo-symbols";
@@ -528,6 +529,11 @@ export default function VenuePage() {
                 ))}
               </View>
             ) : null}
+
+            {/* ── Would you go back, and reviews (0120) ── */}
+            <View style={{ marginTop: space.xl }}>
+              <VenueReviews venueId={id} venueName={venue.name} signedIn={Boolean(session && !session.user.is_anonymous)} />
+            </View>
 
             {/* ── What to order ── */}
             <Rise delay={300} style={{ marginTop: space.xl }}>

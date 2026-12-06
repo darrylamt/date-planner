@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { View } from "react-native";
+import { Pressable, View } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Haptics from "expo-haptics";
 import { Text } from "../Text";
@@ -7,6 +7,9 @@ import { Button } from "../Button";
 import { useTheme } from "../../lib/useTheme";
 import { GUTTER, HAIRLINE, radius, space } from "../../theme";
 import { record } from "../../lib/usage";
+import { Symbol } from "../Symbol";
+import { reviewAction } from "../../lib/api";
+import { ReviewSheet } from "../venue/ReviewSheet";
 
 const key = (slug: string) => `duro.went.${slug}`;
 
@@ -18,9 +21,25 @@ const key = (slug: string) => `duro.went.${slug}`;
  * gone for good once answered, and nothing more than three taps' worth.
  * The evening-after reminder opens the plan here.
  */
-export function WentCard({ slug, date, firstStop, occasion }: { slug: string; date: string; firstStop?: string; occasion: string }) {
+export function WentCard({
+  slug,
+  date,
+  firstStop,
+  occasion,
+  stops = [],
+}: {
+  slug: string;
+  date: string;
+  firstStop?: string;
+  occasion: string;
+  /** The plan's places, to ask "How was it?" about each after "Yes, we went" (0120). */
+  stops?: { venueId: string; name: string }[];
+}) {
   const c = useTheme();
-  const [state, setState] = useState<"hidden" | "ask" | "thanks">("hidden");
+  const [state, setState] = useState<"hidden" | "ask" | "thanks" | "how">("hidden");
+  const [votes, setVotes] = useState<Record<string, boolean>>({});
+  const [writing, setWriting] = useState<{ venueId: string; name: string } | null>(null);
+  const [note, setNote] = useState<string | null>(null);
   const past = date < new Date().toISOString().slice(0, 10);
 
   useEffect(() => {
@@ -40,7 +59,15 @@ export function WentCard({ slug, date, firstStop, occasion }: { slug: string; da
     void Haptics.selectionAsync();
     record("went", { name: slug, value, data: { answer: word, occasion } });
     void AsyncStorage.setItem(key(slug), word).catch(() => undefined);
-    setState("thanks");
+    // They went: ask how each place was, the day-after review (owner, 6 Dec 2026).
+    setState(word === "went" && stops.length ? "how" : "thanks");
+  };
+
+  const vote = async (venueId: string, yes: boolean) => {
+    void Haptics.selectionAsync();
+    setVotes((v) => ({ ...v, [venueId]: yes }));
+    const r = await reviewAction({ action: "vote", venueId, wouldReturn: yes });
+    if (!r.ok && r.message) setNote(r.message);
   };
 
   return (
@@ -58,7 +85,53 @@ export function WentCard({ slug, date, firstStop, occasion }: { slug: string; da
         borderColor: c.border,
       }}
     >
-      {state === "thanks" ? (
+      {state === "how" ? (
+        <>
+          <Text variant="headline">How was it? Would you go back?</Text>
+          {stops.map((s) => (
+            <View key={s.venueId} style={{ gap: 6 }}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
+                <Text variant="body" weight="600" style={{ flex: 1 }} numberOfLines={1}>
+                  {s.name}
+                </Text>
+                {[true, false].map((yes) => {
+                  const on = votes[s.venueId] === yes;
+                  return (
+                    <Pressable
+                      key={String(yes)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${s.name}: ${yes ? "I'd go back" : "I wouldn't go back"}`}
+                      onPress={() => void vote(s.venueId, yes)}
+                      style={{ width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center", backgroundColor: on ? c.accent : c.backgroundSelected }}
+                    >
+                      <Symbol name={yes ? "hand.thumbsup.fill" : "hand.thumbsdown.fill"} size={16} color={on ? c.textOnBrand : c.text} />
+                    </Pressable>
+                  );
+                })}
+              </View>
+              <Text variant="footnote" tone="tint" onPress={() => setWriting(s)}>
+                Write a few words, and was the price right?
+              </Text>
+            </View>
+          ))}
+          {note ? (
+            <Text variant="footnote" tone="secondary">
+              {note}
+            </Text>
+          ) : null}
+          <Button title="Done" size="medium" kind="gray" onPress={() => setState("thanks")} />
+          {writing ? (
+            <ReviewSheet
+              visible
+              venueId={writing.venueId}
+              venueName={writing.name}
+              planSlug={slug}
+              onClose={() => setWriting(null)}
+              onSaved={(m) => setNote(m)}
+            />
+          ) : null}
+        </>
+      ) : state === "thanks" ? (
         <Text variant="body" tone="secondary">
           Thanks. That helps us plan the next one better.
         </Text>

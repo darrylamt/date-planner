@@ -102,7 +102,18 @@ export default function SavedPlanScreen() {
     <OccasionThemeProvider occasion={plan.inputs.occasion}>
       <ItineraryView
         inputs={plan.inputs}
-        top={<WentCard slug={plan.share_slug} date={plan.inputs.date} firstStop={itinerary.stops[0]?.name} occasion={plan.inputs.occasion} />}
+        top={
+          <WentCard
+            slug={plan.share_slug}
+            date={plan.inputs.date}
+            firstStop={itinerary.stops[0]?.name}
+            occasion={plan.inputs.occasion}
+            // Each place once, for "How was it?" after "Yes, we went".
+            stops={itinerary.stops
+              .filter((st, i, all) => st.venue_id && all.findIndex((x) => x.venue_id === st.venue_id) === i)
+              .map((st) => ({ venueId: st.venue_id, name: st.name }))}
+          />
+        }
         initialNote={plan.planner_note}
         // From the Plans list's share button: straight to the share sheet, where the note and Surprise mode are.
         autoShare={share === "1"}
