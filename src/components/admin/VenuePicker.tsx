@@ -113,6 +113,14 @@ export function VenuePicker({
                 aria-selected={i === active}
                 className={`flex w-full items-baseline justify-between gap-3 rounded-md px-2 py-1.5 text-left text-[14px] ${i === active ? "bg-black/[0.06]" : "hover:bg-black/[0.04]"}`}
                 onMouseEnter={() => setActive(i)}
+                /*
+                 * Keep focus in the search box while pressing a result (owner,
+                 * 8 Dec 2026: a tap didn't select). Safari and phones don't
+                 * focus a pressed button, so the box's blur saw nothing inside,
+                 * closed the list, and the click landed on nothing.
+                 */
+                onMouseDown={(e) => e.preventDefault()}
+                onPointerDown={(e) => e.preventDefault()}
                 onClick={() => pick(v.id)}
               >
                 <span className="truncate font-semibold">{v.name}</span>

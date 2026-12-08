@@ -655,6 +655,20 @@ export function matchArea(
   const byLength = [...areas].sort((a, b) => b.name.length - a.name.length);
   for (const area of byLength) {
     const needle = area.name.toLowerCase();
+    /*
+     * A name in the address only counts if that area is near the place
+     * (owner, 8 Dec 2026): "Senchi" in a lounge's name filed an Accra venue
+     * under Senchi, 70 km away by Akosombo. Where both have coordinates, an
+     * area more than 8 km off is a coincidence of words; the pin decides.
+     */
+    if (
+      point?.lat != null &&
+      point?.lng != null &&
+      area.lat != null &&
+      area.lng != null &&
+      metresBetween(point.lat, point.lng, area.lat, area.lng) > 8000
+    )
+      continue;
     if (needle.length >= 4 && haystack.includes(needle)) {
       return { existingId: area.id, name: area.name, isNew: false, reason: "address" };
     }
