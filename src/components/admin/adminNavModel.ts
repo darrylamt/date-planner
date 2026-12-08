@@ -52,6 +52,7 @@ export const ADMIN_GROUPS: { label: string; links: AdminLink[] }[] = [
     links: [
       { href: "/admin/venues", label: "Venues", icon: "store", badge: "venues", keywords: "restaurants places bars" },
       { href: "/admin/areas", label: "Areas", icon: "map", keywords: "neighbourhoods towns" },
+      { href: "/admin/areas/check", label: "Check pins", icon: "map", keywords: "wrong area misfiled location pin far away" },
       { href: "/admin/events", label: "Events", icon: "calendar", keywords: "shows concerts", roles: ["events"] },
       { href: "/admin/getting-around", label: "Getting around", icon: "bus", keywords: "trotro transit routes" },
       { href: "/admin/gifts", label: "Flowers and cakes", icon: "gift", keywords: "add-ons gifts" },

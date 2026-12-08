@@ -23,19 +23,31 @@ export async function areaCentroids(supabase: SupabaseClient): Promise<AreaForMa
       .from("venues")
       .select("area_id, lat, lng")
       .not("lat", "is", null)
-      .not("lng", "is", null),
+      .not("lng", "is", null)
+      .range(0, 9999),
   ]);
 
-  const sums = new Map<string, { lat: number; lng: number; n: number }>();
+  /*
+   * The median of the area's venues, not the mean (owner, 8 Dec 2026): a few
+   * venues filed under the wrong area dragged a mean kilometres away ("Beach
+   * Road" held Accra and Takoradi places), and every distance check against it
+   * went wrong. The middle venue stays put while most are right.
+   */
+  const pins = new Map<string, { lat: number[]; lng: number[] }>();
   for (const v of venues ?? []) {
     const row = v as { area_id: string | null; lat: number | null; lng: number | null };
     if (!row.area_id || row.lat == null || row.lng == null) continue;
-    const cur = sums.get(row.area_id) ?? { lat: 0, lng: 0, n: 0 };
-    cur.lat += Number(row.lat);
-    cur.lng += Number(row.lng);
-    cur.n += 1;
-    sums.set(row.area_id, cur);
+    const cur = pins.get(row.area_id) ?? { lat: [], lng: [] };
+    cur.lat.push(Number(row.lat));
+    cur.lng.push(Number(row.lng));
+    pins.set(row.area_id, cur);
   }
+  const median = (xs: number[]) => {
+    const s = [...xs].sort((a, b) => a - b);
+    const m = s.length >> 1;
+    return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+  };
+  const sums = new Map([...pins].map(([id, p]) => [id, { lat: median(p.lat), lng: median(p.lng), n: 1 }]));
 
   return (areas ?? []).map((a) => {
     const row = a as { id: string; name: string };
