@@ -108,6 +108,30 @@ export function EventsManager({
   }
 
   async function save() {
+    /*
+     * Already on Duro that day at this venue? (owner, 8 Dec 2026: catch
+     * duplicates.) Asked, not blocked: two nights at one place are real.
+     */
+    if (!editingId && form.venue_id) {
+      const days = posterDates.length > 1 ? posterDates.filter((d) => d >= form.event_date) : [form.event_date];
+      const { data: same } = await supabase
+        .from("events")
+        .select("title, event_date, start_time")
+        .eq("venue_id", form.venue_id)
+        .eq("is_active", true)
+        .in("event_date", days.slice(0, 60));
+      const list = (same ?? []) as { title: string; event_date: string; start_time: string | null }[];
+      if (
+        list.length &&
+        !confirm(
+          `Already on Duro at this venue:\n${list
+            .slice(0, 6)
+            .map((e) => `• ${e.title}, ${e.event_date}${e.start_time ? ` ${e.start_time.slice(0, 5)}` : ""}`)
+            .join("\n")}${list.length > 6 ? `\n…and ${list.length - 6} more` : ""}\n\nAdd this one anyway?`,
+        )
+      )
+        return;
+    }
     setBusy(true);
     setError(null);
     const payload = {

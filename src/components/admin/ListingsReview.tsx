@@ -57,14 +57,14 @@ export function ListingsReview({
   const router = useRouter();
   // Venues added from Google on this page join the picker at once.
   const [venueList, setVenueList] = useState(venues);
-  const [state, setState] = useState<Record<string, { venue: string; kind: string; price: string; busy?: string; error?: string; done?: string }>>(() =>
+  const [state, setState] = useState<Record<string, { venue: string; kind: string; price: string; busy?: string; error?: string; done?: string; dup?: { title: string; start_time: string | null }[] }>>(() =>
     Object.fromEntries(
       listings.map((l) => [l.id, { venue: l.suggested_venue_id ?? "", kind: guessKind(l.title), price: l.price_ghs == null ? "" : String(l.price_ghs) }]),
     ),
   );
   const set = (id: string, patch: Partial<(typeof state)[string]>) => setState((s) => ({ ...s, [id]: { ...s[id], ...patch } }));
 
-  async function act(l: Listing, action: "approve" | "reject") {
+  async function act(l: Listing, action: "approve" | "reject", force = false) {
     const s = state[l.id];
     if (action === "approve" && !s.venue) return set(l.id, { error: "Choose the venue first." });
     set(l.id, { busy: action, error: undefined });
@@ -73,11 +73,13 @@ export function ListingsReview({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(
         action === "approve"
-          ? { action, id: l.id, venueId: s.venue, category: s.kind, price: s.price.trim() === "" ? null : Number(s.price) }
+          ? { action, id: l.id, venueId: s.venue, category: s.kind, price: s.price.trim() === "" ? null : Number(s.price), force }
           : { action, id: l.id },
       ),
     }).catch(() => null);
-    const json = (await res?.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
+    const json = (await res?.json().catch(() => null)) as { ok?: boolean; error?: string; duplicate?: { title: string; start_time: string | null }[] } | null;
+    // The venue already has an event that day: show it and let the reviewer decide.
+    if (res?.status === 409 && json?.duplicate) return set(l.id, { busy: undefined, dup: json.duplicate });
     if (res?.ok && json?.ok) {
       set(l.id, { busy: undefined, done: action === "approve" ? "Approved: it's an event now." : "Rejected." });
       router.refresh();
@@ -152,6 +154,20 @@ export function ListingsReview({
                   value={s.price}
                   onChange={(e) => set(l.id, { price: e.target.value.replace(/[^0-9.]/g, "") })}
                 />
+                {s.dup ? (
+                  <div className="rounded-lg border border-flame/40 bg-flame/5 p-3 text-[14px] md:col-span-3">
+                    <b>Already on Duro that day at this venue:</b>{" "}
+                    {s.dup.map((d) => `${d.title}${d.start_time ? ` (${d.start_time.slice(0, 5)})` : ""}`).join("; ")}. Is this the same night?
+                    <div className="mt-2 flex gap-2">
+                      <button type="button" className="btn2 btnsm" onClick={() => void act(l, "reject")}>
+                        Yes, reject it as a duplicate
+                      </button>
+                      <button type="button" className="btn btnsm" onClick={() => { set(l.id, { dup: undefined }); void act(l, "approve", true); }}>
+                        No, approve it anyway
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
                 <div className="flex flex-wrap items-center gap-2 md:col-span-3">
                   <button type="button" className="btn btnsm px-6" disabled={Boolean(s.busy)} onClick={() => void act(l, "approve")}>
                     {s.busy === "approve" ? "Approving…" : "Approve"}

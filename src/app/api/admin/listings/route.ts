@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireStaff } from "@/lib/adminAuth";
+import { sameDayEvents } from "@/lib/eventDupes";
 
 /*
  * Admin -> Event listings (0118): approve a listing read from a ticketing
@@ -16,6 +17,8 @@ const Body = z.discriminatedUnion("action", [
     venueId: z.string().uuid(),
     category: z.string().regex(/^[a-z_]{2,30}$/),
     price: z.number().min(0).max(100000).nullable(),
+    // Approve even though the venue already has an event that day (shown to the reviewer first).
+    force: z.boolean().optional(),
   }),
   z.object({ action: z.literal("reject"), id: z.string().uuid() }),
 ]);
@@ -42,6 +45,12 @@ export async function POST(req: Request) {
 
   // UTC is Accra's time all year: the day and the hour read straight off it.
   const starts = new Date(l.starts_at).toISOString();
+
+  // Already on Duro that day at that venue? (Gaderin, Aya, passa and Instagram often list the same night.)
+  if (!b.force) {
+    const same = await sameDayEvents(db, v.id, starts.slice(0, 10), { externalKey: `${l.source}:${l.slug}` });
+    if (same.length) return NextResponse.json({ duplicate: same }, { status: 409 });
+  }
   const row = {
     title: l.title,
     venue_id: v.id,

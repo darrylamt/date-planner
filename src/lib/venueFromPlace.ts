@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { areaCentroids } from "./areaCentroids";
+import { fold } from "./fold";
 import { ensureAreaId } from "./areas";
 import { bandFromPriceLevel, cityOf, matchArea, neighbourhoodOf, placeDetails, venueTypeFromPlace, type AreaMatch, type PlaceDetails } from "./places";
 import type { VenueType } from "./types";
@@ -53,6 +54,35 @@ export async function venueFromPlace(
   }
 
   const d = await placeDetails(placeId);
+
+  /*
+   * The same place under another Google listing, or added by hand before
+   * (owner, 8 Dec 2026: catch duplicates): a venue within ~150 m whose name
+   * matches, accents, case and "the/restaurant/bar" aside. It comes back as
+   * it is, and learns this Google place for next time.
+   */
+  if (d.lat != null && d.lng != null) {
+    const near = await db
+      .from("venues")
+      .select("id, name, type, area_id, google_place_id, lat, lng, areas(name)")
+      .gte("lat", d.lat - 0.0015)
+      .lte("lat", d.lat + 0.0015)
+      .gte("lng", d.lng - 0.0015)
+      .lte("lng", d.lng + 0.0015);
+    const key = sameNameKey(d.name);
+    const hit = ((near.data ?? []) as unknown as { id: string; name: string; type: VenueType; area_id: string; google_place_id: string | null; areas: { name: string } | null }[]).find((v) => {
+      const k = sameNameKey(v.name);
+      if (k.length < 3 || key.length < 3) return false;
+      if (k === key) return true;
+      // One inside the other only when it is most of it: "Rocket Room (Pit Stop)" is not "Pit Stop".
+      const [short, long] = k.length <= key.length ? [k, key] : [key, k];
+      return short.length >= 5 && short.length / long.length >= 0.6 && long.includes(short);
+    });
+    if (hit) {
+      if (!hit.google_place_id) await db.from("venues").update({ google_place_id: placeId }).eq("id", hit.id);
+      return { ok: true, venue: { id: hit.id, name: hit.name, type: hit.type, area_id: hit.area_id, area_name: hit.areas?.name ?? "", created: false } };
+    }
+  }
   if (d.businessStatus === "CLOSED_PERMANENTLY") return { ok: false, error: "Google says that place has closed for good." };
   const type = opts.type ?? venueTypeFromPlace(d.primaryType, d.types);
   if (!type) return { ok: false, error: "Could not tell what kind of place this is. Add it from Venues instead." };
@@ -96,4 +126,12 @@ export async function venueFromPlace(
     .single();
   if (error || !row) return { ok: false, error: error?.message ?? "Could not save the venue." };
   return { ok: true, venue: { id: (row as { id: string }).id, name: d.name, type, area_id: areaId, area_name: areaName, created: true } };
+}
+
+/** A venue name with the words every place shares taken out, for "is this the same place?". */
+export function sameNameKey(name: string): string {
+  return fold(name)
+    .replace(/&/g, " and ")
+    .replace(/\b(the|restaurant|bar|lounge|cafe|grill|pub|and|accra|ghana|gh|ltd|limited)\b/g, " ")
+    .replace(/[^a-z0-9]+/g, "");
 }
