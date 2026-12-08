@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { safeHref } from "@/lib/safeHref";
 import { Pager, SearchBox, usePagedRows } from "./TableControls";
 import { fold } from "@/lib/fold";
+import { PlaceAdder } from "./PlaceAdder";
 
 export interface GaderinRow {
   slug: string;
@@ -160,12 +161,15 @@ export function GaderinActivities({ rows, venues }: { rows: GaderinRow[]; venues
                           value={picked[r.slug] ?? ""}
                           onChange={(e) => setPicked((p) => ({ ...p, [r.slug]: e.target.value }))}
                         />
-                        <a
-                          href={`/admin/venues/new?name=${encodeURIComponent(r.location ?? r.host ?? "")}`}
-                          className="mt-1 block text-[12px] font-semibold text-flame underline"
-                        >
-                          Not listed? Add it as a venue
-                        </a>
+                        {/*
+                          Added from here, not on another page (owner, 8 Dec 2026): found on
+                          Google, made a venue (unpriced until it has a menu) and linked at once.
+                        */}
+                        <PlaceAdder
+                          label="Not listed? Add it from Google"
+                          initialQuery={[r.location ?? r.host, "Ghana"].filter(Boolean).join(" ")}
+                          onAdded={(v) => void act({ action: "link", slug: r.slug, venueId: v.id }, r.slug)}
+                        />
                       </div>
                     ) : (
                       <span className="text-[13px] text-mutedbrown">Set aside</span>

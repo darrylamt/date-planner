@@ -10,9 +10,18 @@ import type { PlacedVenue } from "@/lib/venueFromPlace";
  * one step (/api/admin/venues/from-place), with its area worked out the way
  * the venue form does. A place we already hold comes back as it is.
  */
-export function PlaceAdder({ onAdded }: { onAdded: (v: PlacedVenue) => void }) {
+export function PlaceAdder({
+  onAdded,
+  initialQuery = "",
+  label = "Not one of ours? Add it from Google",
+}: {
+  onAdded: (v: PlacedVenue) => void;
+  /** A starting search, such as the place a listing names (owner, 8 Dec 2026). */
+  initialQuery?: string;
+  label?: string;
+}) {
   const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(initialQuery);
   const [results, setResults] = useState<PlaceSummary[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -59,7 +68,7 @@ export function PlaceAdder({ onAdded }: { onAdded: (v: PlacedVenue) => void }) {
   if (!open) {
     return (
       <button type="button" className="mt-1 text-[13px] font-semibold text-flame hover:text-flame-dark" onClick={() => setOpen(true)}>
-        Not one of ours? Add it from Google
+        {label}
       </button>
     );
   }

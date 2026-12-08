@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { VenuePicker } from "@/components/admin/VenuePicker";
+import { PlaceAdder } from "@/components/admin/PlaceAdder";
 
 export type Listing = {
   id: string;
@@ -54,6 +55,8 @@ export function ListingsReview({
   areaNames: Record<string, string>;
 }) {
   const router = useRouter();
+  // Venues added from Google on this page join the picker at once.
+  const [venueList, setVenueList] = useState(venues);
   const [state, setState] = useState<Record<string, { venue: string; kind: string; price: string; busy?: string; error?: string; done?: string }>>(() =>
     Object.fromEntries(
       listings.map((l) => [l.id, { venue: l.suggested_venue_id ?? "", kind: guessKind(l.title), price: l.price_ghs == null ? "" : String(l.price_ghs) }]),
@@ -121,7 +124,20 @@ export function ListingsReview({
               <div className="mt-3 text-[14px] font-semibold text-cocoa">{s.done}</div>
             ) : (
               <div className="mt-3 grid gap-2 md:grid-cols-[1fr_170px_120px]">
-                <VenuePicker venues={venues} areaName={(id) => areaNames[id]} value={s.venue} onChange={(id) => set(l.id, { venue: id })} />
+                <div>
+                  <VenuePicker venues={venueList} areaName={(id) => areaNames[id]} value={s.venue} onChange={(id) => set(l.id, { venue: id })} />
+                  {!s.venue ? (
+                    <PlaceAdder
+                      label="Not listed? Add it from Google"
+                      initialQuery={[l.place_name, l.place_address ?? "Ghana"].filter(Boolean).join(" ")}
+                      onAdded={(v) => {
+                        setVenueList((cur) => (cur.some((x) => x.id === v.id) ? cur : [...cur, { id: v.id, name: v.name, area_id: v.area_id }]));
+                        if (v.area_name) areaNames[v.area_id] = v.area_name;
+                        set(l.id, { venue: v.id });
+                      }}
+                    />
+                  ) : null}
+                </div>
                 <select className="inp h-[42px]" value={s.kind} onChange={(e) => set(l.id, { kind: e.target.value })}>
                   {LISTING_KINDS.map((k) => (
                     <option key={k} value={k}>

@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { Fragment, useState } from "react";
+import { CsvImporter } from "./CsvImporter";
 import { ADMIN_PAGE_SIZE, Pager, SearchBox, usePagedRows } from "./TableControls";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
@@ -63,6 +64,8 @@ export function UnpricedVenues({ rows }: { rows: Row[] }) {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [saved, setSaved] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
+  /** The row whose menu is being added right here (owner, 8 Dec 2026: no leaving the queue). */
+  const [menuFor, setMenuFor] = useState<string | null>(null);
 
   /*
    * Drafts are keyed by venue id, so a half-typed price survives paging away
@@ -179,7 +182,8 @@ export function UnpricedVenues({ rows }: { rows: Row[] }) {
                 const d = draftFor(row);
                 const done = saved[row.id];
                 return (
-                  <tr key={row.id}>
+                  <Fragment key={row.id}>
+                  <tr>
                     <td className="font-bold">
                       {row.name}
                       <div className="text-[13px] font-normal capitalize text-mutedbrown">
@@ -212,9 +216,9 @@ export function UnpricedVenues({ rows }: { rows: Row[] }) {
                           <span className="text-mutedbrown">Places to eat are priced from their menu, never a per-head guess.</span>
                         </div>
                         <div className="mt-1 flex gap-3 text-[13px] font-semibold">
-                          <a href="/admin/import" className="text-flame underline">
-                            Upload a menu
-                          </a>
+                          <button type="button" className="text-flame underline" onClick={() => setMenuFor(menuFor === row.id ? null : row.id)}>
+                            {menuFor === row.id ? "Close" : "Add its menu here"}
+                          </button>
                           <a href={`/admin/menu/${row.id}`} className="text-flame underline">
                             Open the venue
                           </a>
@@ -267,6 +271,15 @@ export function UnpricedVenues({ rows }: { rows: Row[] }) {
                       </>
                     )}
                   </tr>
+                  {menuFor === row.id ? (
+                    <tr>
+                      <td colSpan={5} className="bg-cream/60">
+                        {/* The importer from the venue's menu page, locked to this venue: photos, a PDF, a CSV or pasted rows. */}
+                        <CsvImporter areas={[]} venues={[]} onlyVenue={{ id: row.id, name: row.name }} />
+                      </td>
+                    </tr>
+                  ) : null}
+                  </Fragment>
                 );
               })}
               {paged.total === 0 && (
