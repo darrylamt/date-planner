@@ -108,6 +108,19 @@ function eventOf(html: string): LdEvent | null {
     try {
       const j = JSON.parse(m[1]);
       const list = Array.isArray(j) ? j : (j["@graph"] ?? [j]);
+      /*
+       * A recurring event (a daily workshop) is an EventSeries with its dates
+       * as subEvent (owner, 8 Dec 2026: 22 Aya pages were skipped). Its next
+       * date to come is the listing, with the series' own details filling in
+       * whatever that date leaves out.
+       */
+      const series = list.find((x: { "@type"?: unknown }) => String(x?.["@type"] ?? "") === "EventSeries") as (LdEvent & { subEvent?: LdEvent | LdEvent[] }) | undefined;
+      if (series) {
+        const subs = (Array.isArray(series.subEvent) ? series.subEvent : series.subEvent ? [series.subEvent] : []).filter((s) => s?.startDate);
+        const now = Date.now();
+        const next = subs.filter((s) => Date.parse(s.startDate!) >= now - 6 * 3600e3).sort((a, b) => Date.parse(a.startDate!) - Date.parse(b.startDate!))[0] ?? subs[0];
+        if (next || series.startDate) return { ...series, ...(next ?? {}), name: next?.name ?? series.name, location: next?.location ?? series.location, offers: next?.offers ?? series.offers } as LdEvent;
+      }
       const e = list.find((x: { "@type"?: unknown }) => /Event$/.test(String(x?.["@type"] ?? "")));
       if (e) return e as LdEvent;
     } catch {
