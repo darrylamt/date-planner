@@ -128,6 +128,55 @@ function cheapest(offers: LdEvent["offers"]): { price: number | null; soldOut: b
   return { price: Math.min(...pick.map((o) => Number(o.price))), soldOut: !open.length };
 }
 
+/*
+ * passa's own data for an event (owner, 8 Dec 2026): its page ships the
+ * event as Next.js data inside the HTML itself (not the API, which its
+ * robots.txt keeps us out of). That holds every ticket tier with its price
+ * and whether it has sold out, and the venue's name, neither of which its
+ * schema.org Event carries. Read from the page we already fetch.
+ */
+type PassaTier = { name?: string; price?: number; currency?: string; soldOut?: boolean; forceSoldOut?: boolean; available?: number; isRsvp?: boolean; expiresAtIso?: string | null };
+function passaExtras(html: string): { price: number | null; soldOut: boolean; venue: string | null } {
+  const payload = [...html.matchAll(/self\.__next_f\.push\(\[1,"((?:[^"\\]|\\.)*)"\]\)/g)]
+    .map((m) => {
+      try {
+        return JSON.parse('"' + m[1] + '"') as string;
+      } catch {
+        return "";
+      }
+    })
+    .join("");
+  const venue = (payload.match(/"(?:locationVenue|venue)":"([^"]{2,120})"/) ?? [])[1] ?? null;
+  let tiers: PassaTier[] = [];
+  const at = payload.indexOf('"tiers":[');
+  if (at >= 0) {
+    let depth = 0;
+    for (let i = at + 8; i < payload.length; i++) {
+      if (payload[i] === "[") depth++;
+      else if (payload[i] === "]" && --depth === 0) {
+        try {
+          tiers = JSON.parse(payload.slice(at + 8, i + 1)) as PassaTier[];
+        } catch {
+          tiers = [];
+        }
+        break;
+      }
+    }
+  }
+  const now = Date.now();
+  const forOne = tiers.filter(
+    (t) => (t.currency ?? "GHS").toUpperCase() === "GHS" && Number.isFinite(Number(t.price)) && !/vip|table|couple|group|bottle|pack|bundle|squad/i.test(t.name ?? ""),
+  );
+  const open = forOne.filter((t) => !t.soldOut && !t.forceSoldOut && (t.available ?? 1) > 0 && (!t.expiresAtIso || Date.parse(t.expiresAtIso) > now));
+  const pick = open.length ? open : forOne;
+  return {
+    price: pick.length ? Math.min(...pick.map((t) => Number(t.price))) : null,
+    soldOut: forOne.length > 0 && !open.length,
+    // "Undisclosed", "TBA": no venue yet, not a place called that.
+    venue: venue && !/^(undisclosed|tba|tbd|secret|to be (announced|confirmed))/i.test(venue.trim()) ? venue.trim() : null,
+  };
+}
+
 const fold = (t: string) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 const km = (a: { lat: number; lng: number }, b: { lat: number; lng: number }) => {
   const r = Math.PI / 180;
@@ -199,7 +248,10 @@ async function main() {
       const over = ends.getTime() < now.getTime() - 6 * 3600e3 || /Cancelled/i.test(e.eventStatus ?? "");
       const lat = e.location?.geo?.latitude != null ? Number(e.location.geo.latitude) : null;
       const lng = e.location?.geo?.longitude != null ? Number(e.location.geo.longitude) : null;
-      const { price, soldOut } = cheapest(e.offers);
+      // Aya puts its tiers in the schema.org Event; passa only in its page data.
+      const extra = src.id === "passa" && html ? passaExtras(html) : null;
+      const { price, soldOut } = extra && extra.price != null ? { price: extra.price, soldOut: extra.soldOut } : cheapest(e.offers);
+      const placeName = extra?.venue || e.location?.name?.trim() || null;
       const organiser = (Array.isArray(e.organizer) ? e.organizer[0] : e.organizer)?.name ?? null;
       const row = {
         source: src.id,
@@ -209,7 +261,7 @@ async function main() {
         // In UTC, which is Accra's time all year, so the day and the hour read straight off it.
         starts_at: new Date(e.startDate).toISOString(),
         ends_at: e.endDate ? new Date(e.endDate).toISOString() : null,
-        place_name: e.location?.name?.trim() || null,
+        place_name: placeName,
         place_address: addr ? [addr.streetAddress, addr.addressLocality].filter(Boolean).join(", ") || null : typeof e.location?.address === "string" ? e.location.address : null,
         lat,
         lng,
@@ -218,7 +270,7 @@ async function main() {
         sold_out: soldOut,
         image_url: (Array.isArray(e.image) ? e.image[0] : e.image) ?? null,
         description: e.description ? e.description.slice(0, 2000) : null,
-        suggested_venue_id: suggest(e.location?.name ?? null, lat, lng),
+        suggested_venue_id: suggest(placeName, lat, lng),
         lastmod: p.lastmod,
         last_seen_at: now.toISOString(),
         ...(over ? { status: "past" } : {}),
