@@ -279,7 +279,7 @@ export function ChristmasCard({ day, onPlan }: { day: SeasonDay; onPlan: () => v
             onPlan();
           }}
           accessibilityRole="button"
-          accessibilityLabel="Plan a festive outing"
+          accessibilityLabel="Plan a night. We plan it all, with real prices."
           style={({ pressed }) => ({
             alignSelf: "flex-start",
             marginTop: 6,
@@ -292,7 +292,7 @@ export function ChristmasCard({ day, onPlan }: { day: SeasonDay; onPlan: () => v
           })}
         >
           <Body size={14} weight="700" color={XMAS.deepRed}>
-            Plan an outing
+            Plan a night
           </Body>
         </Pressable>
       </View>

@@ -165,6 +165,10 @@ export default function Home() {
             <TripsHome />
           ) : (
             <>
+              {/* In season the gingerbread card is the Plan a night card. */}
+              {christmas ? (
+                <ChristmasCard day={day} onPlan={() => void startNewPlan(undefined, "home_season")} />
+              ) : (
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Plan a night. We plan it all, with real prices."
@@ -209,6 +213,7 @@ export default function Home() {
                   We plan it all, with real prices.
                 </Body>
               </Pressable>
+              )}
 
               <Pressable
                 accessibilityRole="button"
@@ -236,8 +241,6 @@ export default function Home() {
                   <Symbol name="mic.fill" size={16} color={c.text} />
                 </View>
               </Pressable>
-
-              {christmas ? <ChristmasCard day={day} onPlan={() => void startNewPlan(undefined, "home_season")} /> : null}
 
               {hasDraft && draftInputs ? (
                 <Pressable
