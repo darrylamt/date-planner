@@ -5,6 +5,8 @@ import { Symbol } from "./Symbol";
 import { radius, space } from "../theme";
 import { useTheme } from "../lib/useTheme";
 import { useLook } from "../lib/appearance";
+import { FESTIVE, useSeason } from "../lib/season";
+import { useBurst } from "./Burst";
 import type { SymbolViewProps } from "expo-symbols";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -43,6 +45,8 @@ export function Button({
 }: ButtonProps) {
   const c = useTheme();
   const look = useLook();
+  const { season } = useSeason();
+  const burst = useBurst();
   const inert = disabled || loading;
 
   /*
@@ -82,6 +86,8 @@ export function Button({
       disabled={inert}
       onPress={(e) => {
         void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+        // At Christmas the main buttons throw a few sweets and gifts from the finger.
+        if (season === "christmas" && kind === "filled") burst(e.nativeEvent.pageX, e.nativeEvent.pageY, FESTIVE, 5);
         onPress();
       }}
       style={({ pressed }) => [

@@ -25,6 +25,7 @@ import { useAuth, signOut } from "../src/lib/useAuth";
 import { useAppearance } from "../src/lib/appearance";
 import { useLook } from "../src/lib/appearance";
 import { LookPicker } from "../src/components/redesign/LookPicker";
+import { useSeason } from "../src/lib/season";
 import { BILLER, CANCEL_WHERE, REVIEW_URL } from "../src/lib/store";
 import { IssueSheet } from "../src/components/IssueSheet";
 import { getAiConsent, setAiConsent } from "../src/lib/aiConsent";
@@ -106,6 +107,7 @@ export default function Profile() {
   const [allowance, setAllowance] = useState<Awaited<ReturnType<typeof fetchAllowance>>>(null);
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const season = useSeason();
 
   useFocusEffect(
     useCallback(() => {
@@ -548,6 +550,24 @@ export default function Profile() {
         <LookPicker />
       </View>
 
+      {/* In its dates (or the preview), Christmas can be turned off for anyone who would rather not. */}
+      {season.inDates || season.preview ? (
+        <Group header="Season">
+          <Row
+            icon="gift.fill"
+            title="Christmas decorations"
+            subtitle="Snow, candy canes and a few surprises, until 2 January"
+            trailing={
+              <Toggle
+                value={!season.off}
+                onValueChange={(on) => season.setOff(!on)}
+                accessibilityLabel="Christmas decorations"
+              />
+            }
+          />
+        </Group>
+      ) : null}
+
       <Group header="This device">
         <Row
           icon="sparkles"
@@ -704,6 +724,13 @@ export default function Profile() {
       */}
       <Pressable
         onPress={() => setShowBuild((v) => !v)}
+        // Hidden: hold to preview Christmas outside its dates.
+        onLongPress={() => {
+          const on = !season.preview;
+          season.setPreview(on);
+          setToast(on ? "Christmas preview on 🎄" : "Christmas preview off");
+        }}
+        delayLongPress={800}
         style={{ paddingHorizontal: GUTTER, marginTop: space.xxl }}
       >
         <Text variant="caption1" tone="tertiary" center>

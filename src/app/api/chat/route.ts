@@ -29,7 +29,7 @@ const bodySchema = z.object({
   message: z.string().min(1).max(2000),
   conversation_id: z.string().uuid().optional(),
   /** The app is dressed for a season: its dates, or a preview from Profile. */
-  season: z.enum(["halloween"]).optional(),
+  season: z.enum(["halloween", "christmas"]).optional(),
   /** 2: the app draws guide facts as cards (13 Nov 2026). */
   cards: z.number().int().min(1).max(9).optional(),
 });
@@ -39,6 +39,13 @@ function halloweenNow(at = new Date()): boolean {
   const m = at.getUTCMonth() + 1;
   const d = at.getUTCDate();
   return (m === 10 && d >= 10) || (m === 11 && d <= 5);
+}
+
+/** The festive season, 1 December to 2 January, on Accra's clock. */
+function christmasNow(at = new Date()): boolean {
+  const m = at.getUTCMonth() + 1;
+  const d = at.getUTCDate();
+  return m === 12 || (m === 1 && d <= 2);
 }
 
 export async function POST(req: Request) {
@@ -144,7 +151,8 @@ export async function POST(req: Request) {
   const halloween = body.season === "halloween" || halloweenNow(now);
   // Accra keeps GMT all year, so the UTC clock is the local one.
   const time = now.toISOString().slice(11, 16);
-  const userContent = `${buildOpeningContext(today, areaNames, { halloween, time })}\n\n${body.message}`;
+  const christmas = body.season === "christmas" || christmasNow(now);
+  const userContent = `${buildOpeningContext(today, areaNames, { halloween, christmas, time })}\n\n${body.message}`;
 
   const provider = getProvider();
   const encoder = new TextEncoder();

@@ -169,7 +169,7 @@ If what they want cannot be built from the catalogue, say which part failed. "We
 export function buildOpeningContext(
   today: string,
   areaNames: string[],
-  opts: { halloween?: boolean; time?: string } = {}
+  opts: { halloween?: boolean; christmas?: boolean; time?: string } = {}
 ): string {
   const areas = areaNames.length ? areaNames.join(", ") : "none recorded yet";
   /*
@@ -177,7 +177,7 @@ export function buildOpeningContext(
    * date: it changes, and the cached prefix must not. Facts still win: a
    * spooky word is welcome, an invented Halloween party is not.
    */
-  const season = opts.halloween ? ` ${HALLOWEEN_NOTE}` : "";
+  const season = opts.halloween ? ` ${HALLOWEEN_NOTE}` : opts.christmas ? ` ${CHRISTMAS_NOTE}` : "";
   /*
    * The week spelled out, weekday by weekday. Given only "2026-10-08", the
    * model counted its own way to Saturday and landed on Sunday: "this
@@ -210,5 +210,12 @@ export const CONTEXT_PREFIX = /^\[Context: [^\n]*\]\s*/;
  * "trick or treat" answering a menu question, and "what's on the 31st"
  * searched only for Halloween parties, missing the rest of that night.
  */
+/*
+ * Christmas (owner, 9 Dec 2026), on Halloween's terms: mentioned only when
+ * they ask about it, and nothing invented.
+ */
+const CHRISTMAS_NOTE =
+  "It is the festive season in Ghana: Christmas Eve is 24 December, Christmas Day 25, Boxing Day 26, then New Year's Eve and New Year's Day. Only when they ask for something for Christmas, Boxing Day or New Year, search events for those dates (with a query such as \"christmas\" or \"new year\", then with no query) and say plainly if none are listed; never invent a Christmas party or a special menu. Venues may keep holiday hours, so for 25 December and 1 January suggest checking before going. Do not mention Christmas in answers about anything else. If they say \"ho ho ho\" or \"merry christmas\", one warm line back, then help.";
+
 const HALLOWEEN_NOTE =
   'It is Halloween season (Halloween is 31 October). Only when they ask for something for Halloween, search events with the query "halloween" from today to 1 November, and say plainly if none are listed. A question about a date or a weekend is about everything on then: search events with no query. Do not mention Halloween in answers about anything else. If they say "trick or treat", one playful line, then help.';

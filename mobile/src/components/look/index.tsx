@@ -1,4 +1,6 @@
 import { Pressable, StyleSheet, Text as RNText, View, type StyleProp, type TextStyle, type ViewStyle } from "react-native";
+import { FESTIVE, useSeason } from "../../lib/season";
+import { useBurst } from "../Burst";
 import Svg, { Defs, Pattern, Rect } from "react-native-svg";
 import * as Haptics from "expo-haptics";
 import { useId, type ReactNode } from "react";
@@ -177,6 +179,8 @@ export function LookButton({
   accessibilityLabel?: string;
 }) {
   const look = useLook();
+  const { season } = useSeason();
+  const burst = useBurst();
   const bg = kind === "primary" ? look.primary : kind === "light" ? look.third : "transparent";
   const fg = kind === "primary" ? look.onPrimary : kind === "light" ? look.onThird : look.colors.text;
   return (
@@ -185,8 +189,9 @@ export function LookButton({
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ disabled: !!disabled }}
       disabled={disabled}
-      onPress={() => {
+      onPress={(e) => {
         void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+        if (season === "christmas" && kind === "primary") burst(e.nativeEvent.pageX, e.nativeEvent.pageY, FESTIVE, 5);
         onPress();
       }}
       style={({ pressed }) => [

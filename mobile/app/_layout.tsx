@@ -36,6 +36,7 @@ import { useIsDark, useTheme } from "../src/lib/useTheme";
 import { AppearanceProvider } from "../src/lib/appearance";
 import { askNotificationsOnOpen } from "../src/lib/nudges";
 import { BurstProvider } from "../src/components/Burst";
+import { SeasonProvider } from "../src/lib/season";
 import {
   configureNotificationHandler,
   subscribeToNotificationTaps,
@@ -106,7 +107,10 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
 export default function RootLayout() {
   return (
     <AppearanceProvider>
-      <RootShell />
+      {/* Christmas and any season after it: decorations over the look (season.tsx). */}
+      <SeasonProvider>
+        <RootShell />
+      </SeasonProvider>
     </AppearanceProvider>
   );
 }

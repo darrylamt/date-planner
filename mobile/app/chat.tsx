@@ -45,6 +45,8 @@ import { SkeletonChat } from "../src/components/Skeleton";
 import { Rise, useReducedMotion } from "../src/components/motion";
 import { useOccasionHue } from "../src/lib/useTheme";
 import { DurobotOrb } from "../src/components/redesign/DurobotOrb";
+import { GIFTS, useSeason } from "../src/lib/season";
+import { useBurst } from "../src/components/Burst";
 
 /**
  * The concierge.
@@ -88,9 +90,22 @@ const OPENERS: { text: string; icon: Parameters<typeof Symbol>[0]["name"] }[] = 
 ];
 const AT_THE_TABLE = "I'm at ";
 
+/** At Christmas, openers for the season: still things the catalogue can answer. */
+const CHRISTMAS_OPENERS: typeof OPENERS = [
+  { text: "What's on for Christmas this year?", icon: "gift.fill" },
+  { text: "A Boxing Day outing for four, under 2,000", icon: "person.3.fill" },
+  { text: "Somewhere good for New Year's Eve", icon: "party.popper.fill" },
+  { text: "Where can I get good jollof under 100?", icon: "fork.knife" },
+  { text: "What's showing at Silverbird this week?", icon: "film" },
+];
+/** "Ho ho ho", "merry christmas", "jingle bells": the easter egg in the chat. */
+const FESTIVE_WORDS = /\bho[\s,!]*ho[\s,!]*ho\b|merry\s*(christmas|xmas|x-?mas)|jingle\s*bells?/i;
+
 
 export default function ChatScreen() {
   const c = useTheme();
+  const { season } = useSeason();
+  const burst = useBurst();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { session, loading: authLoading } = useAuth();
@@ -223,6 +238,12 @@ export default function ChatScreen() {
     }
 
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    // At Christmas, the season's words throw gifts and snow from the send button; Durobot plays along.
+    if (season === "christmas" && FESTIVE_WORDS.test(message)) {
+      const { width, height } = Dimensions.get("window");
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      burst(width - 44, height - insets.bottom - 70, GIFTS, 16);
+    }
     setDraft("");
     setBubbles((b) => [...b, { role: "user", text: message, at: new Date().toISOString(), fresh: true }]);
     setBusy(true);
@@ -249,7 +270,7 @@ export default function ChatScreen() {
     };
 
     try {
-      for await (const ev of streamChat({ message, conversationId })) {
+      for await (const ev of streamChat({ message, conversationId, season })) {
         if (ev.type === "conversation") {
           setConversationId(ev.id);
           if (ev.tier === "free") {
@@ -362,7 +383,7 @@ export default function ChatScreen() {
       >
         {empty ? (
           <Welcome
-            openers={OPENERS}
+            openers={season === "christmas" ? CHRISTMAS_OPENERS : OPENERS}
             onAsk={(o) => void send(o)}
             onAtTheTable={() => {
               setDraft(`${AT_THE_TABLE}`);

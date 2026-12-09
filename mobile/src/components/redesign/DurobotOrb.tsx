@@ -4,6 +4,8 @@ import Animated, { Easing, useAnimatedStyle, useSharedValue, withRepeat, withTim
 import Svg, { Circle, Defs, RadialGradient, Stop } from "react-native-svg";
 import { useLook } from "../../lib/appearance";
 import { useReducedMotion } from "../motion";
+import { useSeason } from "../../lib/season";
+import { SantaHat } from "../season/Christmas";
 
 /**
  * Durobot's face in the redesign: no mascot, a glowing orb in the look's
@@ -14,6 +16,7 @@ export function DurobotOrb({ size = 30, thinking = false }: { size?: number; thi
   const reduced = useReducedMotion();
   const uid = useId().replace(/[^a-zA-Z0-9]/g, "");
   const breath = useSharedValue(0);
+  const { season } = useSeason();
 
   useEffect(() => {
     if (reduced) {
@@ -50,6 +53,12 @@ export function DurobotOrb({ size = 30, thinking = false }: { size?: number; thi
           <Circle cx={size / 2} cy={size / 2} r={size / 2 - 1} fill={`url(#orb${uid})`} />
         </Svg>
       </Animated.View>
+      {/* At Christmas, a Santa hat, tipped over one side. */}
+      {season === "christmas" ? (
+        <View pointerEvents="none" style={{ position: "absolute", top: -size * 0.42, right: -size * 0.18, transform: [{ rotate: "18deg" }] }}>
+          <SantaHat size={size * 0.78} />
+        </View>
+      ) : null}
     </View>
   );
 }

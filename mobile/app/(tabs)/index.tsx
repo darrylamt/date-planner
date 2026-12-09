@@ -1,5 +1,5 @@
-import { useCallback, useState } from "react";
-import { Pressable, ScrollView, View } from "react-native";
+import { useCallback, useEffect, useState } from "react";
+import { Pressable, ScrollView, View, useWindowDimensions } from "react-native";
 import { router, useFocusEffect } from "expo-router";
 import { Image } from "expo-image";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -22,12 +22,21 @@ import { HeardFromCard } from "../../src/components/HeardFromCard";
 import { Body, Display, KenteBand, LookScreen } from "../../src/components/look";
 import { DurobotOrb } from "../../src/components/redesign/DurobotOrb";
 import { TripsHome } from "../../src/components/redesign/TripsHome";
+import { FIREWORKS, GIFTS, useSeason, type SeasonDay } from "../../src/lib/season";
+import { CandyCaneBand, ChristmasCard, Snowfall } from "../../src/components/season/Christmas";
+import { useBurst } from "../../src/components/Burst";
+import { useShake } from "../../src/lib/shake";
 
 /** Set once the first plan is saved; "How it works" is only for people who have not planned yet. */
 const FIRST_SAVE_KEY = "duro.firstSave.v1";
 
-/** "Akwaaba." in Kente; otherwise the time of day. */
-function greeting(lookId: string): string {
+/** The season's own days first; then "Akwaaba." in Kente; otherwise the time of day. */
+function greeting(lookId: string, day: SeasonDay = null): string {
+  if (day === "eve") return "Christmas Eve.";
+  if (day === "christmas") return "Merry Christmas.";
+  if (day === "boxing") return "Happy Boxing Day.";
+  if (day === "nye") return "Last night of the year.";
+  if (day === "newyear") return "Happy New Year.";
   if (lookId === "kente") return "Akwaaba.";
   const h = new Date().getHours();
   return h < 12 ? "Good morning." : h < 17 ? "Good afternoon." : "Good evening.";
@@ -50,6 +59,45 @@ export default function Home() {
   const [me, setMe] = useState<{ avatarUrl: string | null; initial: string } | null>(null);
   const [pro, setPro] = useState(false);
   const [newcomer, setNewcomer] = useState(false);
+  const { season, day } = useSeason();
+  const christmas = season === "christmas";
+  const burst = useBurst();
+  const { width, height } = useWindowDimensions();
+  const [focused, setFocused] = useState(false);
+  // Shaking the phone on Home at Christmas: a snowstorm, for a few seconds (the easter egg).
+  const [storm, setStorm] = useState(0);
+  useFocusEffect(
+    useCallback(() => {
+      setFocused(true);
+      return () => setFocused(false);
+    }, [])
+  );
+  useShake(() => {
+    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    setStorm((n) => n + 1);
+  }, christmas && focused);
+  useEffect(() => {
+    if (!storm) return;
+    const t = setTimeout(() => setStorm(0), 4500);
+    return () => clearTimeout(t);
+  }, [storm]);
+  // Christmas Day and New Year's Day: one burst on the first visit to Home that day.
+  useEffect(() => {
+    if (!christmas || (day !== "christmas" && day !== "newyear")) return;
+    const key = `duro.season.burst.${new Date().getFullYear()}.${day}`;
+    let t: ReturnType<typeof setTimeout> | undefined;
+    void AsyncStorage.getItem(key).then((seen) => {
+      if (seen) return;
+      void AsyncStorage.setItem(key, "1");
+      t = setTimeout(() => {
+        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        burst(width / 2, height * 0.4, day === "newyear" ? FIREWORKS : GIFTS, 24, 28);
+      }, 700);
+    });
+    return () => {
+      if (t) clearTimeout(t);
+    };
+  }, [christmas, day, burst, width, height]);
 
   useFocusEffect(
     useCallback(() => {
@@ -95,13 +143,13 @@ export default function Home() {
         showsVerticalScrollIndicator={false}
       >
         {/* The band scrolls with the page, under the status bar, so the clock never sits on it. */}
-        <View style={{ height: insets.top, backgroundColor: look.band ? look.colors.background : "transparent" }} />
-        <KenteBand />
+        <View style={{ height: insets.top, backgroundColor: look.band && !christmas ? look.colors.background : "transparent" }} />
+        {christmas ? <CandyCaneBand /> : <KenteBand />}
 
         <View style={{ paddingHorizontal: GUTTER, paddingTop: 20, gap: 18 }}>
           <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
             <Body size={15} weight="600" tone="secondary">
-              {greeting(look.id)}
+              {greeting(look.id, christmas ? day : null)}
             </Body>
             <Avatar size={40} avatarUrl={me?.avatarUrl ?? null} initial={me?.initial || null} pro={pro} onPress={() => router.push("/profile")} />
           </View>
@@ -182,12 +230,14 @@ export default function Home() {
               >
                 <DurobotOrb size={34} />
                 <Body size={15} weight="500" tone="secondary" style={{ flex: 1 }}>
-                  Ask Durobot anything
+                  {christmas ? "Ask Durobot about Christmas" : "Ask Durobot anything"}
                 </Body>
                 <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: look.tile, alignItems: "center", justifyContent: "center" }}>
                   <Symbol name="mic.fill" size={16} color={c.text} />
                 </View>
               </Pressable>
+
+              {christmas ? <ChristmasCard day={day} onPlan={() => void startNewPlan(undefined, "home_season")} /> : null}
 
               {hasDraft && draftInputs ? (
                 <Pressable
@@ -276,6 +326,9 @@ export default function Home() {
           </>
         ) : null}
       </ScrollView>
+      {/* Snow over the top of Home at Christmas, over the page and never in the way of a tap. */}
+      {christmas ? <Snowfall height={insets.top + 340} /> : null}
+      {storm ? <Snowfall key={storm} storm count={56} height={height} /> : null}
     </LookScreen>
   );
 }

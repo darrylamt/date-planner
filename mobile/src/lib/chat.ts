@@ -70,6 +70,8 @@ export async function* streamChat(opts: {
   message: string;
   conversationId?: string;
   signal?: AbortSignal;
+  /** The season the app is dressed for (its dates or the preview), so Durobot can be too. */
+  season?: "christmas" | null;
 }): AsyncGenerator<ChatEvent> {
   if (!BASE) throw new Error("EXPO_PUBLIC_API_URL is unset, so chat cannot reach the server.");
 
@@ -94,6 +96,7 @@ export async function* streamChat(opts: {
       cards: 2,
       message: opts.message,
       ...(opts.conversationId ? { conversation_id: opts.conversationId } : {}),
+      ...(opts.season ? { season: opts.season } : {}),
     }),
     signal: opts.signal,
   });
