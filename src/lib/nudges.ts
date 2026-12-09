@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { sendExpoPush, tokensForUsers, type PushMessage } from "./pushServer";
+import { isActivity } from "./eventKind";
 
 /**
  * Nudges, so people remember the app is there (owner, 30 Oct 2026): what's
@@ -89,7 +90,8 @@ export async function weekendNudge(db: SupabaseClient, now: Date): Promise<Nudge
   // Events, with how many dates each title runs on nearby: three or more is a daily or weekly listing, not an occasion.
   const { data: evRows } = await db
     .from("events")
-    .select("title, event_date, start_time, category, audience, venue_id, venues(name)")
+    // Every column, so is_activity (0122) arrives once it exists: a nudge names an event, never a class.
+    .select("*, venues(name)")
     .eq("is_active", true)
     .gte("event_date", iso(addDays(now, -7)))
     .lte("event_date", iso(addDays(now, 14)));
@@ -98,6 +100,8 @@ export async function weekendNudge(db: SupabaseClient, now: Date): Promise<Nudge
     event_date: string;
     start_time: string | null;
     category: string | null;
+    source_url: string | null;
+    is_activity?: boolean | null;
     audience: string | null;
     venue_id: string | null;
     venues: { name: string } | null;
@@ -111,6 +115,7 @@ export async function weekendNudge(db: SupabaseClient, now: Date): Promise<Nudge
   const LIVELY = new Set(["music", "comedy", "nightlife", "party", "quiz", "festival", "food", "film"]);
   for (const e of events) {
     if (!live.includes(e.event_date) || !e.venues?.name || (e.audience && e.audience !== "everyone")) continue;
+    if (isActivity({ ...e, category: e.category ?? "" })) continue;
     const at = minutesOf(e.start_time);
     const oneOff = (runs.get(e.title.trim().toLowerCase())?.size ?? 0) <= 2;
     const evening = at != null && at >= 17 * 60;

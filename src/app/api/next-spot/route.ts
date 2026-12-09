@@ -8,6 +8,7 @@ import { cityAt } from "@/lib/neighbourhoods";
 import { describePrice, hoursOn, isPriced, medianPrice, menusFor, openStateAt, type PriceNote } from "@/lib/chat/tools/shared";
 import type { MenuItem, Venue, VenueType } from "@/lib/types";
 import { clock, eventTiming } from "@/lib/eventNight";
+import { isActivity } from "@/lib/eventKind";
 
 /**
  * Where next: one more place for a night that is already under way.
@@ -217,6 +218,7 @@ export async function POST(req: Request) {
  * starting soon that can still be reached by its start, or something on now
  * that can be walked into (eventNight.ts, eventTiming). Three hours ahead at
  * most, ten kilometres out, priced events only, the soonest and nearest first.
+ * Events, not activities: this is the Events mood (owner, 9 Dec 2026; eventKind.ts).
  */
 async function nextEvents(
   supabase: ReturnType<typeof createClient>,
@@ -228,7 +230,8 @@ async function nextEvents(
   const [{ data: evRows }, { data: filmRows }] = await Promise.all([
     supabase
       .from("events")
-      .select(`id, title, category, start_time, cost_ghs, audience, venue_id, venues(${venueCols})`)
+      // Every column, so is_activity (0122) arrives once it exists.
+      .select(`*, venues(${venueCols})`)
       .eq("is_active", true)
       .eq("event_date", b.date),
     // Showtimes are closed to the public key; read on the server, as the planner does (movies.ts).
@@ -241,8 +244,8 @@ async function nextEvents(
   ]);
   type V = { id: string; name: string; type: VenueType; lat: number | null; lng: number | null; image_url: string | null; description: string | null; areas: { name: string } | null };
   const items = [
-    ...((evRows ?? []) as unknown as { title: string; category: string; start_time: string | null; cost_ghs: number | null; audience: string | null; venues: V | null }[])
-      .filter((e) => e.cost_ghs != null && (!e.audience || e.audience === "everyone"))
+    ...((evRows ?? []) as unknown as { title: string; category: string; source_url: string | null; is_activity?: boolean | null; start_time: string | null; cost_ghs: number | null; audience: string | null; venues: V | null }[])
+      .filter((e) => e.cost_ghs != null && (!e.audience || e.audience === "everyone") && !isActivity(e))
       .map((e) => ({ title: e.title, start: e.start_time, ghs: Number(e.cost_ghs), venue: e.venues, ...eventTiming(e), what: "Entry" })),
     ...((filmRows ?? []) as unknown as { title: string; show_time: string | null; runtime_mins: number | null; venues: V | null }[]).map((f) => ({
       title: f.title,

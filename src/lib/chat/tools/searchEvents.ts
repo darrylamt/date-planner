@@ -4,6 +4,7 @@ import { describeSchedule } from "../../schedules";
 import { weekdayOf } from "../../hours";
 import type { EventRow, VenueSchedule } from "../../types";
 import type { ChatTool } from "./types";
+import { isActivity } from "../../eventKind";
 import { keywordHits, keywordPatterns, noteMiss, NOTED } from "./shared";
 
 /**
@@ -20,6 +21,11 @@ import { keywordHits, keywordPatterns, noteMiss, NOTED } from "./shared";
  * is listed every day, and fourteen rows of it would crowd out the one
  * Halloween party somebody actually asked about. One-off nights come first,
  * the things that run most days last.
+ *
+ * Events and activities come back in separate lists (owner, 9 Dec 2026: "a
+ * painting class would be an activity, a rave or food festival or party or
+ * dj set is an event"; eventKind.ts), so a pottery class is never offered as
+ * an event.
  */
 const LIMIT = 12;
 const MAX_LIMIT = 20;
@@ -46,6 +52,7 @@ const argsSchema = z.object({
   query: z.string().max(60).optional(),
   areas: z.array(z.string()).max(6).optional(),
   max_cost_ghs: z.number().nonnegative().optional(),
+  type: z.enum(["events", "activities", "both"]).optional(),
   limit: z.number().int().min(1).max(MAX_LIMIT).optional(),
 });
 
@@ -68,16 +75,20 @@ type Row = Pick<
   | "source_url"
   | "organiser_name"
   | "is_active"
->;
+  | "source_url"
+> & { is_activity?: boolean | null };
 type Place = { id: string; name: string; area_id: string | null };
 
 export const searchEvents: ChatTool<SearchEventsArgs> = {
   name: "search_events",
   description:
-    "What's on between two dates: dated events (gigs, parties, classes, workshops, runs, Halloween nights) " +
-    "and venues' weekly nights (karaoke, trivia, live bands). Use it for 'what's happening this weekend', " +
-    "'anything on tonight', 'where can I do karaoke', 'Halloween events'. Only events somebody has listed " +
-    "with Duro are here: an empty result means none recorded, not that nothing is on.",
+    "What's on between two dates, in two lists. `events`: nights of their own (raves, parties, gigs, DJ sets, " +
+    "festivals, plays, club nights, Halloween nights). `activities`: things to go and do, most bookable on many " +
+    "days (classes, workshops, pottery, painting, go-karting, yoga, padel, tours). Plus venues' weekly nights " +
+    "(karaoke, trivia, live bands). Use type 'events' for 'what's on', 'events', 'parties', 'anything tonight'; " +
+    "'activities' for 'something to do', 'a class', 'fun things to try'. Call an activity an activity or a thing " +
+    "to do, never an event. Only what somebody has listed with Duro is here: an empty result means none recorded, " +
+    "not that nothing is on.",
   parameters: {
     type: "object",
     properties: {
@@ -96,6 +107,11 @@ export const searchEvents: ChatTool<SearchEventsArgs> = {
         description: "Neighbourhood names, e.g. Osu, Labone. Omit for all of Accra.",
       },
       max_cost_ghs: { type: "number", description: "Most a ticket may cost per person, in cedis." },
+      type: {
+        type: "string",
+        enum: ["events", "activities", "both"],
+        description: "events (nights of their own), activities (classes, sessions, things to do) or both. Defaults to both.",
+      },
       limit: { type: "integer", description: `How many to return, up to ${MAX_LIMIT}. Defaults to ${LIMIT}.` },
     },
     additionalProperties: false,
@@ -111,7 +127,8 @@ export const searchEvents: ChatTool<SearchEventsArgs> = {
       fetchAllRows<Row>((a, b) =>
         ctx.catalog
           .from("events")
-          .select("id,title,venue_id,area_id,event_date,start_time,cost_ghs,category,description,audience,vibe_tags,booking_url,source_url,organiser_name,is_active")
+          // Every column, so is_activity (0122) arrives once it exists without failing before it does.
+          .select("*")
           .eq("is_active", true)
           .gte("event_date", ctx.today)
           .lte("event_date", addDays(ctx.today, REPEAT_HORIZON_DAYS))
@@ -148,30 +165,32 @@ export const searchEvents: ChatTool<SearchEventsArgs> = {
     const repeats = new Map<string, number>();
     for (const r of rows) repeats.set(keyOf(r), (repeats.get(keyOf(r)) ?? 0) + 1);
 
-    const groups = new Map<string, { rows: Row[]; score: number }>();
+    const want = args.type ?? "both";
+    const groups = new Map<string, { rows: Row[]; score: number; activity: boolean }>();
     for (const r of rows) {
       if (r.event_date < from || r.event_date > to) continue;
+      const activity = isActivity(r);
+      if ((want === "events" && activity) || (want === "activities" && !activity)) continue;
       if (args.max_cost_ghs != null && Number(r.cost_ghs ?? 0) > args.max_cost_ghs) continue;
       const venue = r.venue_id ? venues.get(r.venue_id) : undefined;
       if (!inArea(r.area_id ?? venue?.area_id)) continue;
       const score = hits(r.title, r.description, r.category, r.organiser_name, venue?.name, ...(r.vibe_tags ?? []));
       if (!score) continue;
-      const g = groups.get(keyOf(r)) ?? { rows: [], score };
+      const g = groups.get(keyOf(r)) ?? { rows: [], score, activity };
       g.rows.push(r);
       groups.set(keyOf(r), g);
     }
 
     const rank = (n: number) => (n <= 1 ? 0 : n < 7 ? 1 : 2);
-    const listed = [...groups.entries()]
-      .sort(
+    const cap = Math.min(MAX_LIMIT, args.limit ?? LIMIT);
+    const sorted = [...groups.entries()].sort(
         ([ka, a], [kb, b]) =>
           b.score - a.score ||
           rank(repeats.get(ka) ?? 1) - rank(repeats.get(kb) ?? 1) ||
           a.rows[0].event_date.localeCompare(b.rows[0].event_date) ||
           String(a.rows[0].start_time).localeCompare(String(b.rows[0].start_time))
-      )
-      .slice(0, Math.min(MAX_LIMIT, args.limit ?? LIMIT))
-      .map(([key, g]) => {
+    );
+    const shape = ([key, g]: [string, { rows: Row[] }]) => {
         const r = g.rows[0];
         const venue = r.venue_id ? venues.get(r.venue_id) : undefined;
         const n = repeats.get(key) ?? 1;
@@ -193,7 +212,10 @@ export const searchEvents: ChatTool<SearchEventsArgs> = {
           // The link itself, so "give me the booking link" gets one (owner, 5 Nov 2026).
           book_url: r.booking_url || r.source_url || null,
         };
-      });
+      };
+    // Both lists: events first and in full; activities, which crowd, a few fewer.
+    const listed = sorted.filter(([, g]) => !g.activity).slice(0, cap).map(shape);
+    const doing = sorted.filter(([, g]) => g.activity).slice(0, want === "both" ? Math.min(cap, 8) : cap).map(shape);
 
     // Weekly nights that fall on one of the days asked.
     const days = new Set<number>();
@@ -212,13 +234,15 @@ export const searchEvents: ChatTool<SearchEventsArgs> = {
         night: describeSchedule(f),
       }));
 
-    const total = groups.size;
-    if (!listed.length && !nights.length) {
+    const totalEvents = [...groups.values()].filter((g) => !g.activity).length;
+    const totalActivities = groups.size - totalEvents;
+    if (!listed.length && !doing.length && !nights.length) {
       const noted = args.query ? await noteMiss(ctx.admin, "event", args.query, (args as { areas?: string[] }).areas?.[0]) : false;
       return {
         from,
         to,
         events: [],
+        activities: [],
         weekly_nights: [],
         note:
           `Nothing listed ${args.query ? `matching "${args.query}" ` : ""}between ${from} and ${to}. ` +
@@ -230,9 +254,14 @@ export const searchEvents: ChatTool<SearchEventsArgs> = {
       from,
       to,
       events: listed,
+      activities: doing,
       weekly_nights: nights,
-      ...(total > listed.length
-        ? { note: `${total} events match; these are the first ${listed.length}, one-off nights before things that run most days.` }
+      ...(totalEvents > listed.length || totalActivities > doing.length
+        ? {
+            note:
+              `${totalEvents} events and ${totalActivities} activities match; these are the first ` +
+              `${listed.length} and ${doing.length}, one-off nights before things that run most days.`,
+          }
         : {}),
     };
   },

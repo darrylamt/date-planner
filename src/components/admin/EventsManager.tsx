@@ -12,6 +12,7 @@ import { guessVenue } from "@/lib/menuRead";
 import { PlaceAdder } from "./PlaceAdder";
 import { VenuePicker } from "./VenuePicker";
 import { fold } from "@/lib/fold";
+import { guessIsActivity, isActivity } from "@/lib/eventKind";
 
 const CATEGORIES = ["live_music", "sip_and_paint", "festival", "run_club", "workshop", "film_night", "other"];
 
@@ -31,6 +32,12 @@ const EMPTY = {
   reservation_required: false,
   booking_url: "",
   audience: "everyone",
+  /*
+   * Event or activity (0122; owner, 9 Dec 2026: a painting class is an
+   * activity, a rave or a party is an event). "auto" leaves it to the
+   * database's guess (guess_is_activity), worked out again on save.
+   */
+  kind: "auto" as "auto" | "event" | "activity",
 };
 
 export function EventsManager({
@@ -58,6 +65,8 @@ export function EventsManager({
    */
   const [posterDates, setPosterDates] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
+  // Whether migration 0122 is in: rows come from select("*"), so the key is there exactly when it is.
+  const hasKind = events.some((e) => "is_activity" in e);
   const [toast, setToast] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -104,6 +113,7 @@ export function EventsManager({
       reservation_required: e.reservation_required ?? false,
       booking_url: e.booking_url ?? "",
       audience: e.audience ?? "everyone",
+      kind: typeof e.is_activity === "boolean" ? (e.is_activity ? "activity" : "event") : "auto",
     });
   }
 
@@ -180,6 +190,8 @@ export function EventsManager({
       // Only once migration 0067 is in, or when it matters: naming a column
       // the database lacks fails the whole save.
       ...(form.audience !== "everyone" || events.some((e) => "audience" in e) ? { audience: form.audience } : {}),
+      // Only once 0122 is in. "auto" sends null, which the trigger turns into its guess.
+      ...(hasKind ? { is_activity: form.kind === "auto" ? null : form.kind === "activity" } : {}),
     };
     // A new event from a poster with several days: one row a day, starting from the date in the form.
     const days = !editingId && posterDates.length > 1 ? posterDates.filter((d) => d >= form.event_date) : [];
@@ -262,6 +274,20 @@ export function EventsManager({
           <span className="flbl">Title</span>
           <input className="inp h-[42px]" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} />
         </div>
+        {hasKind ? (
+          <div>
+            <span className="flbl">Event or activity</span>
+            <select
+              className="inp h-[42px]"
+              value={form.kind}
+              onChange={(e) => setForm({ ...form, kind: e.target.value as typeof form.kind })}
+            >
+              <option value="auto">Guess from the title ({guessIsActivity(form) ? "activity" : "event"})</option>
+              <option value="event">Event: a rave, party, gig, festival, DJ set</option>
+              <option value="activity">Activity: a class, workshop, session, go-karting</option>
+            </select>
+          </div>
+        ) : null}
         <div>
           <span className="flbl">Category</span>
           <select className="inp h-[42px]" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })}>
@@ -479,6 +505,9 @@ export function EventsManager({
               <tr key={e.id} className={e.is_active && !isPast(e) ? "" : "opacity-50"}>
                 <td className="font-bold">
                   {e.title}
+                  {isActivity(e) ? (
+                    <span className="ml-2 rounded-full bg-ink/10 px-2 py-0.5 text-[11px] font-bold text-mutedbrown">Activity</span>
+                  ) : null}
                   {e.audience && e.audience !== "everyone" ? (
                     <span className="ml-2 rounded-full bg-flame/15 px-2 py-0.5 text-[11px] font-bold text-flame">
                       {e.audience === "women" ? "Ladies only" : "Men only"}

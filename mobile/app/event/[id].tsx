@@ -137,7 +137,11 @@ export default function EventPage() {
           ) : null}
 
           <View style={{ flexDirection: "row", gap: space.sm, marginTop: space.md }}>
-            <Button title="All events" kind="plain" onPress={() => router.push("/events")} />
+            <Button
+              title={e.activity ? "All things to do" : "All events"}
+              kind="plain"
+              onPress={() => router.push(e.activity ? "/events?type=activities" : "/events")}
+            />
             <Button
               title="Share"
               kind="plain"

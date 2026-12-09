@@ -11,6 +11,7 @@ import { pullScore } from "./pull";
 import { dishTaste } from "./taste";
 import { estimateHop, haversineKm } from "./transport";
 import { planEventNight } from "./eventNight";
+import { isActivity } from "./eventKind";
 import { isBase, needsBase, pickBase } from "./accompaniments";
 import { byTheGlass } from "./bottles";
 import { schedulesDuring } from "./schedules";
@@ -3483,6 +3484,7 @@ function planWith(
             audience: e.audience ?? "everyone",
             organiser_name: e.organiser_name ?? null,
             organiser_logo_url: e.organiser_logo_url ?? null,
+            activity: isActivity(e),
           },
         }));
     }
@@ -3509,6 +3511,7 @@ function planWith(
                 audience: onTonight.audience ?? "everyone",
                 organiser_name: onTonight.organiser_name ?? null,
                 organiser_logo_url: onTonight.organiser_logo_url ?? null,
+                activity: onTonight.kind !== "movie" && isActivity(onTonight),
               }
             : null,
           // An event is named for itself: it is what is happening, not a guess at what sort of stop this is.

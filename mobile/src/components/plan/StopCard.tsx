@@ -209,7 +209,7 @@ export function StopCard({
         <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
           <Text variant="caption1" tone="tint" weight="700" style={{ letterSpacing: 0.6 }}>
             {/* The label is the event's title, which is now the heading below. */}
-            {(movie ? "Movie" : stop.event ? "Event" : stop.label).toUpperCase()}
+            {(movie ? "Movie" : stop.event?.activity ? "Activity" : stop.event ? "Event" : stop.label).toUpperCase()}
           </Text>
           <Text variant="caption1" tone="secondary" tabular>
             {stop.arrival_time} · {stop.duration_mins} min

@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { tidyName, weekendOf } from "./nudges";
 import { menuUrl } from "./menuPage";
 import { SITE_URL } from "./site";
+import { isActivity } from "./eventKind";
 
 /*
  * "This weekend in Accra": five picks for the Thursday post on the WhatsApp
@@ -40,7 +41,8 @@ export async function weekendPicks(db: SupabaseClient, now = new Date()): Promis
   // ── one-off events this weekend, with a price where listed ───────────
   const { data: ev } = await db
     .from("events")
-    .select("title, event_date, start_time, cost_ghs, image_url, audience, venue_id, venues(name, image_url, areas(name)), areas(name)")
+    // Every column, so is_activity (0122) arrives once it exists: the weekend post names events, not classes.
+    .select("*, venues(name, image_url, areas(name)), areas(name)")
     .eq("is_active", true)
     .gte("event_date", days[0])
     .lte("event_date", days[2])
@@ -55,9 +57,9 @@ export async function weekendPicks(db: SupabaseClient, now = new Date()): Promis
     .limit(3000);
   const runs = new Map<string, number>();
   for (const r of (around ?? []) as { title: string }[]) runs.set(r.title.trim().toLowerCase(), (runs.get(r.title.trim().toLowerCase()) ?? 0) + 1);
-  type E = { title: string; event_date: string; start_time: string | null; cost_ghs: number | null; image_url: string | null; audience: string | null; venue_id: string | null; venues: { name: string; image_url: string | null; areas: { name: string } | null } | null; areas: { name: string } | null };
+  type E = { title: string; category: string; source_url: string | null; is_activity?: boolean | null; event_date: string; start_time: string | null; cost_ghs: number | null; image_url: string | null; audience: string | null; venue_id: string | null; venues: { name: string; image_url: string | null; areas: { name: string } | null } | null; areas: { name: string } | null };
   const events = ((ev ?? []) as unknown as E[])
-    .filter((e) => !e.audience || e.audience === "everyone")
+    .filter((e) => (!e.audience || e.audience === "everyone") && !isActivity(e))
     .map((e) => {
       const oneOff = (runs.get(e.title.trim().toLowerCase()) ?? 0) <= 2;
       const evening = (Number(e.start_time?.slice(0, 2)) || 0) >= 17;

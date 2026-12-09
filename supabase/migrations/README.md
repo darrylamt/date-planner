@@ -52,3 +52,6 @@ ledger, so a file here is not proof it ran: probe the live schema if in doubt.
   paystack columns); in `archive/`.
 - New migrations go here, at the top level, numbered on from 0100. Move them
   into `archive/` once they have been run.
+- 0122_event_or_activity.sql ran on 9 December 2026 (probed: 467 upcoming rows, 405 activities and
+  62 events, none null, SQL and src/lib/eventKind.ts agree on every row; the trigger guesses on insert,
+  keeps a hand-set value, and re-guesses when set back to null).

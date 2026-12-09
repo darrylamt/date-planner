@@ -55,10 +55,15 @@ export function FeaturedRow() {
           <Card key={row.id} row={row} index={i} />
         ))}
       </ScrollView>
-      {/* Every event coming up, Gaderin's included (app/events.tsx). */}
-      <Text variant="subheadline" weight="600" style={{ color: c.accent, paddingHorizontal: GUTTER, marginTop: space.md }} onPress={() => router.push("/events")}>
-        See what's on this week →
-      </Text>
+      {/* Events, and things to do apart from them (app/events.tsx; owner, 9 Dec 2026). */}
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.lg, paddingHorizontal: GUTTER, marginTop: space.md }}>
+        <Text variant="subheadline" weight="600" style={{ color: c.accent }} onPress={() => router.push("/events")}>
+          What's on this week →
+        </Text>
+        <Text variant="subheadline" weight="600" style={{ color: c.accent }} onPress={() => router.push("/events?type=activities")}>
+          Things to do →
+        </Text>
+      </View>
     </>
   );
 }

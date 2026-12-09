@@ -5,6 +5,7 @@ import { estimateHop } from "./transport";
 import { isOpenThroughout, parsePeriods, weekdayOf } from "./hours";
 import { expandVibes } from "./catalog";
 import { isDriving } from "./budget";
+import { isActivity } from "./eventKind";
 
 /*
  * A night of events, back to back, and nothing else unless asked
@@ -79,6 +80,8 @@ export function planEventNight(
 
   const slots: Slot[] = [];
   for (const e of candidates.events) {
+    // Events only: a pottery class or go-karting is an activity, not a night of events (owner, 9 Dec 2026). Films stay.
+    if ((e as { kind?: string }).kind !== "movie" && isActivity(e)) continue;
     const venue = e.venue_id ? byId.get(e.venue_id) : undefined;
     const start = minutesOf(e.start_time);
     if (!venue || start == null || e.cost_ghs == null || !audienceOk(e.audience)) continue;
@@ -179,6 +182,7 @@ export function planEventNight(
     audience: e.audience ?? "everyone",
     organiser_name: e.organiser_name ?? null,
     organiser_logo_url: e.organiser_logo_url ?? null,
+    activity: isActivity(e),
   });
 
   const steps = chosen.steps;

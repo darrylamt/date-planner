@@ -204,7 +204,7 @@ function Card({ card }: { card: ChatCard }) {
       )}
       <View style={{ padding: space.md, gap: 2, flex: 1 }}>
         <Text variant="caption1" tone="tint" weight="700" style={{ letterSpacing: 0.5 }}>
-          {card.kind === "venue" ? "PLACE" : card.kind === "event" ? "EVENT" : "FILM"}
+          {card.kind === "venue" ? "PLACE" : card.kind === "event" ? (card.activity ? "ACTIVITY" : "EVENT") : "FILM"}
         </Text>
         <Text variant="headline" numberOfLines={2}>
           {card.title}

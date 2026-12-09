@@ -368,6 +368,8 @@ export interface EventRow {
    * rather than a night that happens once. Set by the server per request.
    */
   recurring?: boolean;
+  /** An activity (a class, a session) rather than an event (0122). Absent before it; see eventKind.ts. */
+  is_activity?: boolean | null;
   is_active: boolean;
 }
 
@@ -765,6 +767,8 @@ export interface ItineraryStop {
     /** Who is running the night and their logo, for the card (0071). */
     organiser_name?: string | null;
     organiser_logo_url?: string | null;
+    /** A class or a session rather than an event, for the stop's label (eventKind.ts). Absent on older plans. */
+    activity?: boolean;
     /** Where this night is booked, when it is booked somewhere of its own. */
     booking_url?: string | null;
     /** What the night is, a sentence or two. Absent on plans made before 0058. */
@@ -856,6 +860,8 @@ export interface ChatCard {
   venue_id: string | null;
   /** The event itself, for an event card: its own page, and the plan built around it. */
   event_id?: string | null;
+  /** An activity (a class, a session) rather than an event, for the card's label (eventKind.ts). */
+  activity?: boolean;
   lat: number | null;
   lng: number | null;
   /** For planning around an event or a film: its day and start (YYYY-MM-DD, HH:MM). */

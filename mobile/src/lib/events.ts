@@ -1,4 +1,5 @@
 import { supabase } from "./supabase";
+import { isActivity } from "./eventKind";
 
 /** An event as its page and the events list show it: the night, and where it is. */
 export interface EventDetail {
@@ -15,20 +16,27 @@ export interface EventDetail {
   contact_phone: string | null;
   organiser_name: string | null;
   reservation_required: boolean;
+  /** An activity (a class, a session) rather than an event: 0122, else the guess (eventKind.ts). */
+  activity: boolean;
   venue: { id: string; name: string; image_url: string | null; google_maps_url: string | null; area: string | null } | null;
 }
 
-const COLUMNS =
-  "id, title, event_date, start_time, cost_ghs, category, description, image_url, booking_url, source_url, contact_phone, organiser_name, reservation_required, venues(id, name, image_url, google_maps_url, areas(name))";
+/*
+ * Every column, so is_activity (0122) arrives once it exists without a query
+ * that fails before it does.
+ */
+const COLUMNS = "*, venues(id, name, image_url, google_maps_url, areas(name))";
 
-type Row = Omit<EventDetail, "venue"> & {
+type Row = Omit<EventDetail, "venue" | "activity"> & {
+  is_activity?: boolean | null;
   venues: { id: string; name: string; image_url: string | null; google_maps_url: string | null; areas: { name: string } | null } | null;
 };
 
 function shape(r: Row): EventDetail {
-  const { venues: v, ...rest } = r;
+  const { venues: v, is_activity, ...rest } = r;
   return {
     ...rest,
+    activity: isActivity({ ...rest, is_activity }),
     description: rest.description ?? null,
     reservation_required: Boolean(rest.reservation_required),
     venue: v ? { id: v.id, name: v.name, image_url: v.image_url, google_maps_url: v.google_maps_url, area: v.areas?.name ?? null } : null,

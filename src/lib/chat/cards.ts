@@ -18,7 +18,7 @@ import { fold } from "../fold";
 
 type Candidate =
   | { kind: "venue"; id: string; name: string; area: string; type: string; price: string | null; open?: string }
-  | { kind: "event"; title: string; venueId: string | null; venue: string | null; when: string | null; price: string | null }
+  | { kind: "event"; title: string; venueId: string | null; venue: string | null; when: string | null; price: string | null; activity?: boolean }
   | { kind: "night"; venueId: string; venue: string; night: string }
   | { kind: "film"; title: string; cinema: string | null; showing: string | null }
   | { kind: "fact"; title: string; fact: string; topic: string; source: string; url: string | null };
@@ -65,10 +65,15 @@ export function cardCandidates(tool: string, content: unknown): Candidate[] {
   if (tool === "search_venues" && Array.isArray(c.venues)) (c.venues as Record<string, unknown>[]).forEach(venue);
   if (tool === "get_venue" && c.found) venue(c);
   if (tool === "search_events") {
-    for (const e of (c.events ?? []) as Record<string, unknown>[]) {
+    const listed = [
+      ...((c.events ?? []) as Record<string, unknown>[]).map((e) => ({ e, activity: false })),
+      ...((c.activities ?? []) as Record<string, unknown>[]).map((e) => ({ e, activity: true })),
+    ];
+    for (const { e, activity } of listed) {
       const dates = Array.isArray(e.dates) ? (e.dates as string[]) : [];
       out.push({
         kind: "event",
+        ...(activity ? { activity } : {}),
         title: String(e.title ?? ""),
         venueId: typeof e.venue_id === "string" ? e.venue_id : null,
         venue: typeof e.venue === "string" ? e.venue : null,
@@ -266,6 +271,7 @@ export async function buildCards(db: SupabaseClient, picked: Candidate[]): Promi
           image_url: e?.image_url ?? v?.image_url ?? null,
           venue_id: c.venueId,
           event_id: e?.id ?? null,
+          ...(c.kind === "event" && c.activity ? { activity: true } : {}),
           lat: v?.lat == null ? null : Number(v.lat),
           lng: v?.lng == null ? null : Number(v.lng),
           date: e?.event_date ?? null,
