@@ -1,6 +1,5 @@
 import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from "react";
 import { Animated, Easing, StyleSheet, View } from "react-native";
-import { useReducedMotion } from "./motion";
 
 /**
  * Little bursts of emoji thrown out from a point on the screen, such as the
@@ -8,21 +7,23 @@ import { useReducedMotion } from "./motion";
  *
  * One layer over the whole app, so any button can throw from wherever it was
  * pressed without owning an overlay of its own. Decoration only: the native
- * driver, untouchable, gone in under a second, and nothing at all under
- * Reduce Motion.
+ * driver, untouchable, gone in under a second.
+ *
+ * It plays under Reduce Motion too (9 Dec 2026): every burst answers
+ * something the person just did, it is small and over in a second, and with
+ * it switched off the owner's phone showed nothing at all.
  */
 type Particle = { id: number; glyph: string; x: number; y: number; dx: number; dy: number; spin: number; size: number; value: Animated.Value };
 
 const BurstContext = createContext<(x: number, y: number, glyphs: string[], count?: number, size?: number) => void>(() => {});
 
 export function BurstProvider({ children }: { children: ReactNode }) {
-  const reduced = useReducedMotion();
   const [particles, setParticles] = useState<Particle[]>([]);
   const next = useRef(0);
 
   const burst = useCallback(
     (x: number, y: number, glyphs: string[], count = 7, size?: number) => {
-      if (reduced || !glyphs.length) return;
+      if (!glyphs.length) return;
       const made: Particle[] = Array.from({ length: Math.min(count, 30) }, () => {
         const angle = -Math.PI / 2 + (Math.random() - 0.5) * Math.PI * 1.4;
         const distance = 60 + Math.random() * 90;
@@ -45,7 +46,7 @@ export function BurstProvider({ children }: { children: ReactNode }) {
         )
       ).start(() => setParticles((cur) => cur.filter((p) => !made.includes(p))));
     },
-    [reduced]
+    []
   );
 
   return (

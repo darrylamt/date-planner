@@ -8,6 +8,8 @@ import { GUTTER, radius, space } from "../../theme";
 import { SectionHeading } from "./SectionHeading";
 import { useTheme } from "../../lib/useTheme";
 import { fetchFeatured, type FeaturedVenue } from "../../lib/data";
+import { useSeason } from "../../lib/season";
+import { GiftRibbon } from "../season/Christmas";
 
 /**
  * A few places worth knowing about this week.
@@ -49,8 +51,8 @@ export function FeaturedRow() {
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={{ paddingHorizontal: GUTTER, gap: space.md }}
       >
-        {rows.map((row) => (
-          <Card key={row.id} row={row} />
+        {rows.map((row, i) => (
+          <Card key={row.id} row={row} index={i} />
         ))}
       </ScrollView>
       {/* Every event coming up, Gaderin's included (app/events.tsx). */}
@@ -67,8 +69,9 @@ export function FeaturedRow() {
  * the venue page has the photos, the menu and a way to plan an evening
  * there, and its own Instagram button for anybody who still wants it.
  */
-function Card({ row }: { row: FeaturedVenue }) {
+function Card({ row, index }: { row: FeaturedVenue; index: number }) {
   const c = useTheme();
+  const christmas = useSeason().season === "christmas";
 
   return (
     <Pressable
@@ -112,6 +115,12 @@ function Card({ row }: { row: FeaturedVenue }) {
             <Symbol name="fork.knife" size={22} color={c.textTertiary} />
           </View>
         )}
+        {/* At Christmas, wrapped like a present: a ribbon and a bow over the picture. */}
+        {christmas ? (
+          <View pointerEvents="none" style={{ position: "absolute", left: 0, top: 0, width: 232, height: 116 }}>
+            <GiftRibbon width={232} height={116} index={index} />
+          </View>
+        ) : null}
 
         <View style={{ padding: space.md, gap: 3 }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: space.xs }}>

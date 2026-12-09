@@ -37,6 +37,7 @@ import { AppearanceProvider } from "../src/lib/appearance";
 import { askNotificationsOnOpen } from "../src/lib/nudges";
 import { BurstProvider } from "../src/components/Burst";
 import { SeasonProvider } from "../src/lib/season";
+import { SeasonSnow } from "../src/components/season/Christmas";
 import {
   configureNotificationHandler,
   subscribeToNotificationTaps,
@@ -270,6 +271,8 @@ function RootShell() {
             options={{ headerShown: false, gestureEnabled: false, animation: "fade" }}
           />
         </Stack>
+        {/* At Christmas, a light snow over every screen (owner, 9 Dec). */}
+        <SeasonSnow />
         </BurstProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>

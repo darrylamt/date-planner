@@ -46,6 +46,7 @@ import { Rise, useReducedMotion } from "../src/components/motion";
 import { useOccasionHue } from "../src/lib/useTheme";
 import { DurobotOrb } from "../src/components/redesign/DurobotOrb";
 import { GIFTS, useSeason } from "../src/lib/season";
+import { FestivePattern } from "../src/components/season/Christmas";
 import { useBurst } from "../src/components/Burst";
 
 /**
@@ -364,6 +365,8 @@ export default function ChatScreen() {
       keyboardVerticalOffset={insets.top + 44}
     >
       <Stack.Screen options={{ headerTitle: () => <ChatTitle />, headerRight: () => null }} />
+      {/* At Christmas, a faint wallpaper of snowflakes, stars and candy canes behind the conversation. */}
+      {season === "christmas" ? <FestivePattern /> : null}
       <ScrollView
         ref={scroller}
         style={{ flex: 1 }}

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Pressable, ScrollView, View, useWindowDimensions } from "react-native";
+import { Pressable, ScrollView, Text as RNText, View, useWindowDimensions } from "react-native";
 import { router, useFocusEffect } from "expo-router";
 import { Image } from "expo-image";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -23,7 +23,7 @@ import { Body, Display, KenteBand, LookScreen } from "../../src/components/look"
 import { DurobotOrb } from "../../src/components/redesign/DurobotOrb";
 import { TripsHome } from "../../src/components/redesign/TripsHome";
 import { FIREWORKS, GIFTS, useSeason, type SeasonDay } from "../../src/lib/season";
-import { CandyCaneBand, ChristmasCard, Snowfall } from "../../src/components/season/Christmas";
+import { CandyCaneBand, ChristmasCard, festiveInk, Snowfall } from "../../src/components/season/Christmas";
 import { useBurst } from "../../src/components/Burst";
 import { useShake } from "../../src/lib/shake";
 
@@ -61,6 +61,7 @@ export default function Home() {
   const [newcomer, setNewcomer] = useState(false);
   const { season, day } = useSeason();
   const christmas = season === "christmas";
+  const ink = festiveInk(look.scheme);
   const burst = useBurst();
   const { width, height } = useWindowDimensions();
   const [focused, setFocused] = useState(false);
@@ -75,7 +76,7 @@ export default function Home() {
   useShake(() => {
     void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     setStorm((n) => n + 1);
-  }, christmas && focused);
+  }, christmas && focused, 1.7);
   useEffect(() => {
     if (!storm) return;
     const t = setTimeout(() => setStorm(0), 4500);
@@ -148,14 +149,28 @@ export default function Home() {
 
         <View style={{ paddingHorizontal: GUTTER, paddingTop: 20, gap: 18 }}>
           <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-            <Body size={15} weight="600" tone="secondary">
+            <Body size={15} weight="600" tone={christmas ? undefined : "secondary"} color={christmas ? ink.green : undefined}>
               {greeting(look.id, christmas ? day : null)}
             </Body>
             <Avatar size={40} avatarUrl={me?.avatarUrl ?? null} initial={me?.initial || null} pro={pro} onPress={() => router.push("/profile")} />
           </View>
 
           <Display size={48} weight="700" style={{ marginTop: 6 }}>
-            {mode === "outings" ? "Where to tonight?" : "Where are you headed?"}
+            {mode === "outings" ? (
+              christmas ? (
+                <>
+                  Where to <RNText style={{ color: ink.red }}>tonight?</RNText>
+                </>
+              ) : (
+                "Where to tonight?"
+              )
+            ) : christmas ? (
+              <>
+                Where are you <RNText style={{ color: ink.red }}>headed?</RNText>
+              </>
+            ) : (
+              "Where are you headed?"
+            )}
           </Display>
 
           <Segmented value={mode} onChange={setMode} />
@@ -235,7 +250,13 @@ export default function Home() {
               >
                 <DurobotOrb size={34} />
                 <Body size={15} weight="500" tone="secondary" style={{ flex: 1 }}>
-                  {christmas ? "Ask Durobot about Christmas" : "Ask Durobot anything"}
+                  {christmas ? (
+                    <>
+                      Ask Durobot about <RNText style={{ color: ink.red, fontWeight: "700" }}>Christmas</RNText>
+                    </>
+                  ) : (
+                    "Ask Durobot anything"
+                  )}
                 </Body>
                 <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: look.tile, alignItems: "center", justifyContent: "center" }}>
                   <Symbol name="mic.fill" size={16} color={c.text} />
@@ -329,8 +350,7 @@ export default function Home() {
           </>
         ) : null}
       </ScrollView>
-      {/* Snow over the top of Home at Christmas, over the page and never in the way of a tap. */}
-      {christmas ? <Snowfall height={insets.top + 340} /> : null}
+      {/* The light snow is over every screen (SeasonSnow, root layout); shaking Home adds a storm. */}
       {storm ? <Snowfall key={storm} storm count={56} height={height} /> : null}
     </LookScreen>
   );

@@ -16,6 +16,8 @@ import { fold } from "../../src/lib/fold";
 import { record } from "../../src/lib/usage";
 import { Body, Display, KenteBand } from "../../src/components/look";
 import { useLook } from "../../src/lib/appearance";
+import { useSeason } from "../../src/lib/season";
+import { CandyCaneBand, festiveInk, GiftRibbon } from "../../src/components/season/Christmas";
 
 /*
  * Kinds as people browse them, which is not quite how they are stored:
@@ -47,6 +49,9 @@ export default function Venues() {
   // Two photo cards a row (redesign, 3 Nov 2026).
   const cardW = (width - GUTTER * 2 - 12) / 2;
   const insets = useSafeAreaInsets();
+  // At Christmas every card is wrapped: a ribbon and a bow over the photo (owner, 9 Dec).
+  const christmas = useSeason().season === "christmas";
+  const ink = festiveInk(look.scheme);
   const [venues, setVenues] = useState<VenueListing[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [query, setQuery] = useState("");
@@ -109,8 +114,8 @@ export default function Venues() {
 
   const header = (
     <View style={{ paddingTop: insets.top, gap: space.md, paddingBottom: space.md }}>
-      <KenteBand />
-      <Text variant="display" style={{ paddingHorizontal: GUTTER, marginTop: space.sm }}>
+      {christmas ? <CandyCaneBand /> : <KenteBand />}
+      <Text variant="display" style={{ paddingHorizontal: GUTTER, marginTop: space.sm, ...(christmas ? { color: ink.red } : null) }}>
         Venues
       </Text>
 
@@ -205,12 +210,10 @@ export default function Venues() {
           style={({ pressed }) => ({ width: cardW, gap: 8, transform: [{ scale: pressed ? 0.97 : 1 }] })}
         >
           {v.image_url ? (
-            <Image
-              source={{ uri: v.image_url }}
-              style={{ width: cardW, height: cardW * 1.08, borderRadius: 22, backgroundColor: c.skeleton }}
-              contentFit="cover"
-              transition={150}
-            />
+            <View style={{ width: cardW, height: cardW * 1.08, borderRadius: 22, overflow: "hidden", backgroundColor: c.skeleton }}>
+              <Image source={{ uri: v.image_url }} style={{ width: cardW, height: cardW * 1.08 }} contentFit="cover" transition={150} />
+              {christmas ? <GiftRibbon width={cardW} height={cardW * 1.08} index={index} /> : null}
+            </View>
           ) : (
             <View
               style={{
@@ -222,9 +225,11 @@ export default function Venues() {
                 borderColor: look.tileEdge,
                 alignItems: "center",
                 justifyContent: "center",
+                overflow: "hidden",
               }}
             >
               <Symbol name="building.2" size={28} color={c.textTertiary} />
+              {christmas ? <GiftRibbon width={cardW} height={cardW * 1.08} index={index} /> : null}
             </View>
           )}
           <View style={{ gap: 1, paddingHorizontal: 2 }}>
@@ -236,7 +241,7 @@ export default function Venues() {
             </Body>
             {/* Not the GHS 100 import default: that is no price at all. */}
             {v.avg_cost_per_person_ghs && v.avg_cost_per_person_ghs !== PLACEHOLDER_AVG_GHS ? (
-              <Body size={13} weight="600" color={look.colors.accent}>
+              <Body size={13} weight="600" color={christmas ? ink.green : look.colors.accent}>
                 {`About ${ghs(v.avg_cost_per_person_ghs)} a head`}
               </Body>
             ) : null}

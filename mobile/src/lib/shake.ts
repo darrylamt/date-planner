@@ -25,8 +25,11 @@ const WINDOW_MS = 600;
 /** Long enough that one shake is one answer, not three. */
 const REST_MS = 1500;
 
-/** Calls `onShake` when the phone is shaken, while `enabled`. */
-export function useShake(onShake: () => void, enabled = true) {
+/**
+ * Calls `onShake` when the phone is shaken, while `enabled`. `joltG` lowers
+ * the bar for a game (Home's snowstorm), where a false shake costs nothing.
+ */
+export function useShake(onShake: () => void, enabled = true, joltG = JOLT_G) {
   const latest = useRef(onShake);
   latest.current = onShake;
 
@@ -36,7 +39,7 @@ export function useShake(onShake: () => void, enabled = true) {
     let jolts: number[] = [];
     let last = 0;
     const sub = Accelerometer.addListener(({ x, y, z }) => {
-      if (Math.sqrt(x * x + y * y + z * z) < JOLT_G) return;
+      if (Math.sqrt(x * x + y * y + z * z) < joltG) return;
       const now = Date.now();
       jolts = jolts.filter((t) => now - t < WINDOW_MS);
       jolts.push(now);
@@ -47,5 +50,5 @@ export function useShake(onShake: () => void, enabled = true) {
       }
     });
     return () => sub.remove();
-  }, [enabled]);
+  }, [enabled, joltG]);
 }
