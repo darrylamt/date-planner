@@ -150,6 +150,9 @@ export const MATERIAL: Record<string, AndroidSymbol> = {
   "arrow.uturn.backward": "u_turn_left",
   "arrow.down.app.fill": "download",
   "lightbulb.fill": "lightbulb",
+  "flag.fill": "flag",
+  "building.fill": "church",
+  "sailboat.fill": "sailing",
 };
 
 export const FALLBACK: AndroidSymbol = "circle";

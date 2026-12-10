@@ -1,5 +1,5 @@
 import { Logo } from "@/components/Logo";
-import { storeLink } from "@/lib/links";
+import { storeLink, type StoreCampaign } from "@/lib/links";
 
 /**
  * A place somebody shared from the app (owner, 3 Nov 2026: "users can only
@@ -15,6 +15,8 @@ export function AppOnly({
   image,
   credit,
   appPath,
+  note,
+  campaign = "shared_place",
 }: {
   eyebrow: string;
   name: string;
@@ -23,6 +25,9 @@ export function AppOnly({
   credit?: string | null;
   /** The app's own path, opened as aduro://<path>. */
   appPath: string;
+  /** What the app has that this page does not; a venue's by default. */
+  note?: string;
+  campaign?: StoreCampaign;
 }) {
   return (
     <main className="mx-auto flex min-h-screen w-full max-w-[560px] flex-col">
@@ -42,7 +47,7 @@ export function AppOnly({
         <h1 className="mt-2 font-display text-hero font-bold">{name}</h1>
         {where ? <p className="mt-2 text-sub text-cocoa">{where}</p> : null}
         <p className="mt-4 text-[15px] leading-normal text-mutedbrown">
-          Somebody sent you this from Duro!. The menu, prices, opening hours and how to get there are in the app.
+          {note ?? "Somebody sent you this from Duro!. The menu, prices, opening hours and how to get there are in the app."}
         </p>
       </div>
 
@@ -51,7 +56,7 @@ export function AppOnly({
           Open in Duro!
         </a>
         {/* noopener without noreferrer, so App Store Connect can see where installs came from. */}
-        <a href={storeLink("shared_place")} target="_blank" rel="noopener" className="btn2">
+        <a href={storeLink(campaign)} target="_blank" rel="noopener" className="btn2">
           Get the app
         </a>
         <p className="text-center text-caption text-mutedbrown">Free on the App Store, listed as Duro!. iPhone first.</p>
