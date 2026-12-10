@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Linking, Pressable, ScrollView, Share, View, useWindowDimensions } from "react-native";
+import { Linking, Pressable, ScrollView, View, useWindowDimensions } from "react-native";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { LinearGradient } from "expo-linear-gradient";
@@ -12,6 +12,8 @@ import { useLook } from "../../../src/lib/appearance";
 import { fetchTripPlaces, type TripPlace, type TripPlaceRoute } from "../../../src/lib/api";
 import { Body, Display, LookButton, LookScreen, RoundButton } from "../../../src/components/look";
 import { SITE_URL } from "../../../src/lib/site";
+import { shareLink } from "../../../src/lib/share";
+import { closeOrHome } from "../../../src/components/HomeBack";
 
 const ICON: Record<TripPlaceRoute["mode"], SymbolViewProps["name"]> = {
   bus: "bus.fill",
@@ -64,7 +66,7 @@ export default function TripPlaceScreen() {
       <LookScreen band="none">
         <Stack.Screen options={{ headerShown: false }} />
         <View style={{ flex: 1, padding: GUTTER, paddingTop: insets.top + 12, gap: 16 }}>
-          <RoundButton label="Close" onPress={() => router.back()} filled>
+          <RoundButton label="Close" onPress={closeOrHome} filled>
             <Symbol name="xmark" size={16} weight="bold" color={look.onPrimary} />
           </RoundButton>
           <Body size={16}>That place is not in Trips any more.</Body>
@@ -149,7 +151,7 @@ export default function TripPlaceScreen() {
             style={{ flex: 1, paddingTop: insets.top + 8, paddingHorizontal: GUTTER, paddingBottom: 18, justifyContent: "space-between" }}
           >
             <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-              <RoundButton label="Close" onPress={() => router.back()} filled>
+              <RoundButton label="Close" onPress={closeOrHome} filled>
                 <Symbol name="xmark" size={16} weight="bold" color={look.onPrimary} />
               </RoundButton>
               {/* The link shows the name and photo to anybody; the place itself opens only in the app (/place/<slug>). */}
@@ -157,7 +159,7 @@ export default function TripPlaceScreen() {
                 accessibilityRole="button"
                 accessibilityLabel="Share"
                 hitSlop={8}
-                onPress={() => void Share.share({ message: `${place.name} on Duro!: ${WEB_URL}/place/${place.slug}`, url: `${WEB_URL}/place/${place.slug}` })}
+                onPress={() => void shareLink(`${place.name} on Duro!`, `${WEB_URL}/place/${place.slug}`)}
                 style={({ pressed }) => ({ width: 32, height: 32, borderRadius: 10, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(0,0,0,0.38)", opacity: pressed ? 0.7 : 1 })}
               >
                 <Symbol name="square.and.arrow.up" size={15} weight="semibold" color="#FFFFFF" />

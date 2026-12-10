@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { Linking, Modal, Platform, Pressable, ScrollView, Share, View, useWindowDimensions } from "react-native";
-import { router, Stack, useLocalSearchParams } from "expo-router";
+import { Linking, Modal, Platform, Pressable, ScrollView, View, useWindowDimensions } from "react-native";
+import { Stack, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { LinearGradient } from "expo-linear-gradient";
 import { Image } from "expo-image";
@@ -10,7 +10,8 @@ import { Symbol } from "../../../src/components/Symbol";
 import { GUTTER } from "../../../src/theme";
 import { useLook } from "../../../src/lib/appearance";
 import { SITE_URL } from "../../../src/lib/site";
-import { afterSharing } from "../../../src/lib/review";
+import { shareLink } from "../../../src/lib/share";
+import { closeOrHome } from "../../../src/components/HomeBack";
 import { Body, Display, LookButton, LookScreen, RoundButton } from "../../../src/components/look";
 import {
   GUIDES,
@@ -76,7 +77,7 @@ export default function GuideScreen() {
       <LookScreen band="none">
         <Stack.Screen options={{ headerShown: false }} />
         <View style={{ flex: 1, padding: GUTTER, paddingTop: insets.top + 12, gap: 16 }}>
-          <RoundButton label="Close" onPress={() => router.back()} filled>
+          <RoundButton label="Close" onPress={closeOrHome} filled>
             <Symbol name="xmark" size={16} weight="bold" color={look.onPrimary} />
           </RoundButton>
           <Body size={16}>That guide is not in Trips any more.</Body>
@@ -94,13 +95,7 @@ export default function GuideScreen() {
 
   const share = async () => {
     void Haptics.selectionAsync();
-    const url = `${SITE_URL}${guidePath(guide)}`;
-    try {
-      const result = await Share.share({ message: `${guide.share} ${url}`, url });
-      if (result.action === Share.sharedAction) void afterSharing();
-    } catch {
-      // Closing the sheet is not an error worth showing.
-    }
+    await shareLink(guide.share, `${SITE_URL}${guidePath(guide)}`, { askForReview: true });
   };
 
   const day = dayOf(guide, chosen);
@@ -356,7 +351,7 @@ export default function GuideScreen() {
             style={{ flex: 1, paddingTop: insets.top + 8, paddingHorizontal: GUTTER, paddingBottom: 18, justifyContent: "space-between" }}
           >
             <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
-              <RoundButton label="Close" onPress={() => router.back()} filled>
+              <RoundButton label="Close" onPress={closeOrHome} filled>
                 <Symbol name="xmark" size={16} weight="bold" color={look.onPrimary} />
               </RoundButton>
               <RoundButton label="Share this day trip" onPress={() => void share()} filled>

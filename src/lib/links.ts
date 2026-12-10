@@ -26,3 +26,12 @@ export type StoreCampaign = "shared_plan" | "get_page" | "home_page" | "name_pol
  * counted per place: App Store Connect → App Analytics → Acquisition → Campaigns.
  */
 export const storeLink = (campaign: StoreCampaign) => `${CAMPAIGN_BASE}?pt=${PROVIDER_TOKEN}&ct=${campaign}&mt=8`;
+
+/**
+ * Safari's own app banner on a shared page (/v, /e, /place, /guide): "Open"
+ * when Duro! is on the iPhone, handing the app this page's address, which it
+ * routes to the same thing; "Get" when it isn't. The page's Open in Duro!
+ * button can't tell, and without the app Safari answers it with "address is
+ * invalid" (owner, 10 Dec 2026: "does the button open in duro actually work?").
+ */
+export const appBanner = (path: string) => ({ appId: "6809005685", appArgument: `https://www.duroplans.com${path}` });

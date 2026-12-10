@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { AppOnly } from "@/components/shared/AppOnly";
+import { appBanner } from "@/lib/links";
 
 /*
  * A day-trip guide shared from the app (aduro://trip/guide/<slug>). The guide
@@ -22,7 +23,7 @@ export function generateMetadata({ params }: { params: { slug: string } }): Meta
   const g = GUIDES[params.slug];
   const base: Metadata = { robots: { index: false, follow: false } };
   if (!g) return { ...base, title: "A day trip on Duro!" };
-  return { ...base, title: g.title, description: g.description, openGraph: { title: g.title, description: g.description, images: [g.image] } };
+  return { ...base, title: g.title, description: g.description, openGraph: { title: g.title, description: g.description, images: [g.image] }, itunes: appBanner(`/guide/${params.slug}`) };
 }
 
 export default function SharedGuidePage({ params }: { params: { slug: string } }) {

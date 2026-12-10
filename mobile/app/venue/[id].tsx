@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Animated, LayoutAnimation, Linking, Pressable, ScrollView, Share, TextInput, View } from "react-native";
+import { Animated, LayoutAnimation, Linking, Pressable, ScrollView, TextInput, View } from "react-native";
 import { PressScale, Rise } from "../../src/components/motion";
 import { Stack, useLocalSearchParams } from "expo-router";
 import { Image } from "expo-image";
@@ -34,6 +34,8 @@ import { useLook } from "../../src/lib/appearance";
 import { myStarIds, setStar } from "../../src/lib/stars";
 import { ProSheet } from "../../src/components/profile/ProSheet";
 import { SITE_URL } from "../../src/lib/site";
+import { shareLink } from "../../src/lib/share";
+import { homeBackOption } from "../../src/components/HomeBack";
 
 // Links people see go to the site's own name (site.ts).
 const WEB_URL = SITE_URL;
@@ -309,7 +311,7 @@ export default function VenuePage() {
     });
   };
   // A link that shows the name and a picture to anybody, and the place itself only in the app (/v/<id>).
-  const share = () => void Share.share({ message: `${venue.name} on Duro!: ${WEB_URL}/v/${id}`, url: `${WEB_URL}/v/${id}` });
+  const share = () => void shareLink(`${venue.name} on Duro!`, `${WEB_URL}/v/${id}`);
   /* Star and Share, small (owner: "not as that big circle"): on the photo's top corner, or in the bar with no photo. */
   const cornerIcons = (onPhoto: boolean) => (
     <View style={{ flexDirection: "row", gap: 8 }}>
@@ -357,7 +359,7 @@ export default function VenuePage() {
   return (
     <>
       {/* The name moves up into the bar once it has scrolled out of sight. */}
-      <Stack.Screen options={{ title: nameInBar ? venue.name : "", headerRight: images.length ? undefined : () => cornerIcons(false) }} />
+      <Stack.Screen options={{ title: nameInBar ? venue.name : "", headerRight: images.length ? undefined : () => cornerIcons(false), ...homeBackOption() }} />
       <Animated.ScrollView
         style={{ flex: 1, backgroundColor: c.background }}
         contentContainerStyle={{ paddingBottom: insets.bottom + space.xxl }}

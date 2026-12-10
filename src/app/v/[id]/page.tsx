@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { AppOnly } from "@/components/shared/AppOnly";
+import { appBanner } from "@/lib/links";
 import { createServiceClient } from "@/lib/supabase/server";
 
 export const revalidate = 3600;
@@ -25,7 +26,7 @@ export async function generateMetadata({ params }: { params: { id: string } }): 
   const base: Metadata = { robots: { index: false, follow: false } };
   if (!v) return { ...base, title: "A place on Duro!" };
   const description = `${v.where ? `${v.where}. ` : ""}See it in Duro!`;
-  return { ...base, title: v.name, description, openGraph: { title: v.name, description, images: v.image ? [v.image] : [] } };
+  return { ...base, title: v.name, description, openGraph: { title: v.name, description, images: v.image ? [v.image] : [] }, itunes: appBanner(`/v/${params.id}`) };
 }
 
 /** A venue shared from the app (aduro://venue/<id>). */

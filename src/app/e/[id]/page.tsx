@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { AppOnly } from "@/components/shared/AppOnly";
+import { appBanner } from "@/lib/links";
 import { createServiceClient } from "@/lib/supabase/server";
 import { longDate, time12 } from "@/lib/format";
 
@@ -37,7 +38,7 @@ export async function generateMetadata({ params }: { params: { id: string } }): 
   const base: Metadata = { robots: { index: false, follow: false } };
   if (!e) return { ...base, title: "An event on Duro!" };
   const description = `${e.where}. See it in Duro!`;
-  return { ...base, title: e.name, description, openGraph: { title: e.name, description, images: e.image ? [e.image] : [] } };
+  return { ...base, title: e.name, description, openGraph: { title: e.name, description, images: e.image ? [e.image] : [] }, itunes: appBanner(`/e/${params.id}`) };
 }
 
 export default async function SharedEventPage({ params }: { params: { id: string } }) {

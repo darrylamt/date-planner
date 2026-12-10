@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { AppOnly } from "@/components/shared/AppOnly";
+import { appBanner } from "@/lib/links";
 import { createServiceClient } from "@/lib/supabase/server";
 import { photoCredit, type Destination } from "@/lib/trips";
 
@@ -17,7 +18,7 @@ export async function generateMetadata({ params }: { params: { slug: string } })
   const base: Metadata = { robots: { index: false, follow: false } };
   if (!d) return { ...base, title: "A trip on Duro!" };
   const description = `${d.region}. Plan a trip there in Duro!`;
-  return { ...base, title: d.name, description, openGraph: { title: d.name, description, images: d.hero_image ? [d.hero_image] : [] } };
+  return { ...base, title: d.name, description, openGraph: { title: d.name, description, images: d.hero_image ? [d.hero_image] : [] }, itunes: appBanner(`/place/${d.slug}`) };
 }
 
 /** A Trips destination shared from the app (aduro://trip/place/<slug>). */

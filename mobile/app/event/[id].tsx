@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Linking, Pressable, ScrollView, Share, View } from "react-native";
+import { Linking, Pressable, ScrollView, View } from "react-native";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { Image } from "expo-image";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -12,6 +12,8 @@ import { longDate } from "../../src/lib/format";
 import { bookingOf, eventPrice, eventTime, fetchEvent, type EventDetail } from "../../src/lib/events";
 import { startNewPlan } from "../../src/lib/startPlan";
 import { SITE_URL } from "../../src/lib/site";
+import { shareLink } from "../../src/lib/share";
+import { homeBackOption } from "../../src/components/HomeBack";
 import { TicketMark, ticketBrand } from "../../src/components/GaderinMark";
 
 /**
@@ -68,7 +70,7 @@ export default function EventPage() {
 
   return (
     <>
-      <Stack.Screen options={{ title: "" }} />
+      <Stack.Screen options={{ title: "", ...homeBackOption() }} />
       <ScrollView style={{ flex: 1, backgroundColor: c.background }} contentContainerStyle={{ paddingBottom: insets.bottom + space.xxl }}>
         {picture ? (
           <View>
@@ -147,7 +149,7 @@ export default function EventPage() {
               kind="plain"
               icon="square.and.arrow.up"
               // A link to the event on Duro!, not its ticket page (owner, 26 Nov 2026).
-              onPress={() => void Share.share({ message: `${e.title}, ${longDate(e.event_date)}${time ? ` at ${time}` : ""}, on Duro!: ${SITE_URL}/e/${e.id}`, url: `${SITE_URL}/e/${e.id}` })}
+              onPress={() => void shareLink(`${e.title}, ${longDate(e.event_date)}${time ? ` at ${time}` : ""}, on Duro!`, `${SITE_URL}/e/${e.id}`)}
             />
           </View>
         </View>
