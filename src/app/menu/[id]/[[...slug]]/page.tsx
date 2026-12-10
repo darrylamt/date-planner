@@ -3,7 +3,7 @@ import { notFound, permanentRedirect } from "next/navigation";
 import { createCatalogClient } from "@/lib/supabase/server";
 import { storeLink } from "@/lib/links";
 import { describeWeek, parsePeriods } from "@/lib/hours";
-import { MIN_ITEMS, menuPath, menuUrl } from "@/lib/menuPage";
+import { MIN_ITEMS, brandOf, chainPath, loadChain, menuPath, menuUrl, slugify } from "@/lib/menuPage";
 import { SITE_URL } from "@/lib/site";
 import { tidyName } from "@/lib/nudges";
 import { DEFAULT_STYLE, SILHOUETTE, fontStack, fontsHref, palette, safeFont, validHex, type MenuStyle } from "@/lib/menuStyle";
@@ -44,7 +44,7 @@ const SECTION: Record<string, string> = { starter: "Starters", main: "Mains", de
 const ORDER = ["starter", "main", "dessert", "drink", "activity", "other"];
 const TYPE: Record<string, string> = { restaurant: "Restaurant", cafe: "Café", lounge: "Bar and lounge", activity: "Things to do", outdoor: "Outdoors", dessert: "Dessert" };
 
-async function load(id: string): Promise<{ v: V; items: Item[]; style: MenuStyle } | null> {
+async function load(id: string): Promise<{ v: V; items: Item[]; style: MenuStyle; chain: { brand: string; count: number } | null } | null> {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
   const db = createCatalogClient();
   const { data } = await db
@@ -54,10 +54,12 @@ async function load(id: string): Promise<{ v: V; items: Item[]; style: MenuStyle
     .maybeSingle();
   const v = data as unknown as V | null;
   if (!v || !v.is_active || v.type === "stay") return null;
-  const [{ data: rows }, { data: st }] = await Promise.all([
+  const [{ data: rows }, { data: st }, chain] = await Promise.all([
     db.from("menu_items").select("name, category, price_ghs, notes, image_url, updated_at").eq("venue_id", v.menu_shared_from || v.id).gt("price_ghs", 0).order("category").order("price_ghs").limit(600),
     // Before 0111 the table is missing: the default look.
     db.from("venue_menu_style").select("logo_url, cover_url, theme, accent, heading_font, body_font").eq("venue_id", v.id).maybeSingle(),
+    // Other branches of the same brand: the page links to the brand's page (menuPage.ts, chains).
+    loadChain(db, slugify(brandOf(v.name))).catch(() => null),
   ]);
   const s = (st ?? {}) as Partial<MenuStyle>;
   const style: MenuStyle = {
@@ -68,7 +70,7 @@ async function load(id: string): Promise<{ v: V; items: Item[]; style: MenuStyle
     heading_font: safeFont(s.heading_font, DEFAULT_STYLE.heading_font),
     body_font: safeFont(s.body_font, DEFAULT_STYLE.body_font),
   };
-  return { v, items: (rows ?? []) as Item[], style };
+  return { v, items: (rows ?? []) as Item[], style, chain: chain && chain.branches.some((b) => b.id === v.id) ? { brand: chain.brand, count: chain.branches.length } : null };
 }
 
 const ghs = (n: number) => `GH₵${Number.isInteger(n) ? n : n.toFixed(2)}`;
@@ -96,8 +98,23 @@ export async function generateMetadata({ params }: { params: { id: string; slug?
   const area = v.areas?.name ?? "Accra";
   const tail = [" - ", " – ", " — ", ", ", " · ", " | "].map((s) => `${s}${area}`.toLowerCase()).find((s) => name.toLowerCase().endsWith(s));
   const base = (tail ? name.slice(0, -tail.length) : name).trim() || name;
-  const title = `${base} menu and prices, ${area}${latest ? ` (${monthYear(latest).replace(/^(\w{3})\w*/, "$1")})` : ""}`;
-  const description = `${range.trim() ? `${range.trim().replace(/\.$/, "")}, ` : ""}${items.length ? `${items.length} dishes and drinks` : "the full menu"} at ${base}, ${where(v)}. Updated ${latest ? monthYear(latest) : "recently"}. Plan a date or a night out here with Duro!.`;
+  /*
+   * 10 Dec 2026 (Search Console): pages with hundreds of dishes were shown
+   * hundreds of times and clicked twice. The title now says how much is on
+   * the page and the month and year, and the description names real dishes
+   * with their prices.
+   */
+  const when = latest ? monthYear(latest).replace(/^(\w{3})\w*/, "$1") : null;
+  const title = `${base} menu: ${items.length} items with prices, ${area}${when ? ` (${when})` : ""}`;
+  const mains = items.filter((i) => i.category === "main");
+  const pool = (mains.length >= 3 ? mains : items).slice().sort((a, b) => a.price_ghs - b.price_ghs);
+  const picks: Item[] = [];
+  for (const at of [0.25, 0.5, 0.75]) {
+    const i = pool[Math.min(pool.length - 1, Math.floor(pool.length * at))];
+    if (i && !picks.some((p) => p.name.toLowerCase() === i.name.toLowerCase())) picks.push(i);
+  }
+  const sample = picks.length ? ` ${picks.map((i) => `${dishName(i.name).replace(/\s+/g, " ").slice(0, 40)} ${ghs(Number(i.price_ghs))}`).join(", ")}.` : "";
+  const description = `${items.length ? `${items.length} dishes and drinks` : "The full menu"} at ${base}, ${where(v)}${range.trim() ? `, ${range.trim().replace(/^Prices f/, "f").replace(/\.$/, "")}` : ""}.${sample} Updated ${latest ? monthYear(latest) : "recently"}.`;
   const canonical = menuUrl(v.id, v.name, v.areas?.name);
   const image = style.cover_url ?? v.image_url;
   return {
@@ -120,7 +137,7 @@ function Silhouette({ category, color }: { category: string; color: string }) {
 export default async function MenuPage({ params }: { params: { id: string; slug?: string[] } }) {
   const got = await load(params.id);
   if (!got) notFound();
-  const { v, items, style } = got;
+  const { v, items, style, chain } = got;
   const name = tidyName(v.name);
   // One address per menu: old or missing words go to the current ones.
   const path = menuPath(v.id, v.name, v.areas?.name);
@@ -235,6 +252,12 @@ export default async function MenuPage({ params }: { params: { id: string; slug?
             </a>
           ) : null}
         </section>
+
+        {chain ? (
+          <a href={chainPath(chain.brand)} className="mt-4 block rounded-2xl px-4 py-3 text-[14px] font-semibold" style={{ background: c.surface, border: `1px solid ${c.line}` }}>
+            {chain.brand} has {chain.count} branches. See them all <span style={{ color: c.accent }}>→</span>
+          </a>
+        ) : null}
 
         {/* The menu */}
         {sections.length ? (

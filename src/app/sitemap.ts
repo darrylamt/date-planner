@@ -1,6 +1,6 @@
 import type { MetadataRoute } from "next";
 import { createCatalogClient } from "@/lib/supabase/server";
-import { listedMenus, menuUrl } from "@/lib/menuPage";
+import { chainPath, chainsOf, listedMenus, menuUrl } from "@/lib/menuPage";
 import { SITE_URL } from "@/lib/site";
 
 /** For Google: the home page, the blog, and every menu worth a page (menuPage.ts). Rebuilt once a day. */
@@ -22,6 +22,11 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       changeFrequency: "monthly" as const,
       priority: 0.6,
     })),
+    // A brand with several branches has its own page (menuPage.ts, chains).
+    ...chainsOf(menus).map((g) => {
+      const updated = g.branches.map((b) => b.updated ?? "").sort().pop();
+      return { url: `${SITE_URL}${chainPath(g.brand)}`, lastModified: updated ? new Date(updated) : undefined, changeFrequency: "monthly" as const, priority: 0.8 };
+    }),
     ...menus.map((m) => ({
       url: menuUrl(m.id, m.name, m.area),
       lastModified: m.updated ? new Date(m.updated) : undefined,

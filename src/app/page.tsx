@@ -8,7 +8,8 @@ import { ReturnToApp } from "@/components/ReturnToApp";
 import { createServiceClient } from "@/lib/supabase/server";
 import { OCCASIONS } from "@/lib/planConstants";
 import { ghs, shortDate, time12 } from "@/lib/format";
-import { storeLink } from "@/lib/links";
+import { APP_STORE_URL, storeLink } from "@/lib/links";
+import { SITE_URL } from "@/lib/site";
 
 /*
  * Rebuilt hourly, so a seasonal logo (see Logo) arrives and leaves on its
@@ -24,6 +25,39 @@ export const metadata: Metadata = {
 };
 
 const CONTACT = "hello@duroplans.com";
+
+const HOME_LD = {
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Organization",
+      "@id": `${SITE_URL}/#org`,
+      name: "Duro!",
+      url: SITE_URL,
+      logo: `${SITE_URL}/duro-icon.png`,
+      email: CONTACT,
+      areaServed: { "@type": "Country", name: "Ghana" },
+    },
+    {
+      "@type": "WebSite",
+      "@id": `${SITE_URL}/#site`,
+      name: "Duro!",
+      url: SITE_URL,
+      publisher: { "@id": `${SITE_URL}/#org` },
+    },
+    {
+      "@type": "MobileApplication",
+      name: "Duro!",
+      operatingSystem: "iOS",
+      applicationCategory: "LifestyleApplication",
+      installUrl: APP_STORE_URL,
+      downloadUrl: APP_STORE_URL,
+      description: "Plans outings in Ghana stop by stop, from real menus and real prices in Accra and Kumasi.",
+      offers: { "@type": "Offer", price: 0, priceCurrency: "USD" },
+      publisher: { "@id": `${SITE_URL}/#org` },
+    },
+  ],
+};
 
 type Place = { name: string; area: string | null; image: string };
 type SoonEvent = {
@@ -130,6 +164,8 @@ export default async function LandingPage() {
 
   return (
     <main className="relative min-h-screen overflow-x-clip">
+      {/* Who Duro! is and what the app is, for search and AI answers (schema.org). */}
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(HOME_LD).replace(/</g, "\\u003c") }} />
       {/* The evening light: rose from the top left, candle gold from the right. */}
       <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-[760px]">
         <div className="absolute -left-40 -top-40 h-[520px] w-[520px] rounded-full bg-flame/25 blur-[120px]" />

@@ -57,3 +57,70 @@ export async function listedMenus(db: SupabaseClient): Promise<{ id: string; nam
     .filter((x) => (x.c?.n ?? 0) >= MIN_ITEMS)
     .map(({ v, c }) => ({ id: v.id, name: v.name, area: v.areas?.name ?? null, updated: c?.updated ?? null }));
 }
+
+/*
+ * Chains (owner's Search Console, 10 Dec 2026): "flicks and licks menu" was
+ * shown 1,507 times and clicked once, because Google could only offer one
+ * branch's page for a search about the brand. A place with two or more
+ * listed branches gets one page for the brand, /menus/<brand>, which lists
+ * every branch and the menu, and each branch page links to it.
+ */
+
+/** "Flicks & Licks - Mile 7" and "Jamestown Coffee Company (AnC Mall)" -> the brand alone. */
+export function brandOf(name: string): string {
+  return name
+    .replace(/\s*\([^)]*\)\s*/g, " ")
+    .split(/\s+[-–—|·]\s+/)[0]
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export const chainPath = (brand: string) => `/menus/${slugify(brandOf(brand))}`;
+
+type Listed = Awaited<ReturnType<typeof listedMenus>>[number];
+
+/** Brands with two or more listed branches, from listedMenus' result (no extra reads). */
+export function chainsOf(menus: Listed[]): { brand: string; slug: string; branches: Listed[] }[] {
+  const by = new Map<string, { brand: string; slug: string; branches: Listed[] }>();
+  for (const m of menus) {
+    const brand = brandOf(m.name);
+    const slug = slugify(brand);
+    if (!slug) continue;
+    const g = by.get(slug) ?? { brand, slug, branches: [] };
+    g.branches.push(m);
+    by.set(slug, g);
+  }
+  return [...by.values()].filter((g) => g.branches.length > 1).sort((a, b) => b.branches.length - a.branches.length || a.brand.localeCompare(b.brand));
+}
+
+export type Branch = { id: string; name: string; area: string | null; city: string | null; source: string; google_maps_url: string | null; phone: string | null };
+
+/**
+ * The branches of a brand, from its slug, read straight from the catalogue
+ * (a name search, not the whole menu table). Only branches with a menu worth
+ * a page count, and a brand needs two of them to be a chain.
+ */
+export async function loadChain(db: SupabaseClient, slug: string): Promise<{ brand: string; branches: (Branch & { n: number })[] } | null> {
+  if (!/^[a-z0-9-]{2,70}$/.test(slug)) return null;
+  const pattern = `${slug.replace(/-and-/g, "%").replace(/-/g, "%")}%`;
+  const { data } = await db
+    .from("venues")
+    .select("id, name, menu_shared_from, google_maps_url, phone, type, areas(name, city)")
+    .eq("is_active", true)
+    .neq("type", "stay")
+    .ilike("name", pattern)
+    .limit(40);
+  const rows = ((data ?? []) as unknown as { id: string; name: string; menu_shared_from: string | null; google_maps_url: string | null; phone: string | null; areas: { name: string; city: string | null } | null }[]).filter(
+    (v) => slugify(brandOf(v.name)) === slug,
+  );
+  if (rows.length < 2) return null;
+  const sources = [...new Set(rows.map((v) => v.menu_shared_from || v.id))];
+  const counts = await Promise.all(sources.map(async (s) => [s, (await db.from("menu_items").select("id", { count: "exact", head: true }).eq("venue_id", s).gt("price_ghs", 0)).count ?? 0] as const));
+  const n = new Map(counts);
+  const branches = rows
+    .map((v) => ({ id: v.id, name: v.name, area: v.areas?.name ?? null, city: v.areas?.city ?? null, source: v.menu_shared_from || v.id, google_maps_url: v.google_maps_url, phone: v.phone, n: n.get(v.menu_shared_from || v.id) ?? 0 }))
+    .filter((b) => b.n >= MIN_ITEMS)
+    .sort((a, b) => (a.area ?? "").localeCompare(b.area ?? "") || a.name.localeCompare(b.name));
+  if (branches.length < 2) return null;
+  return { brand: brandOf(rows[0].name), branches };
+}

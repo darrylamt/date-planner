@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/server";
 import { writeDailyPost, type BlogKind } from "@/lib/blog";
+import { freshUrls, pingIndexNow } from "@/lib/indexnow";
 
 /**
  * The daily blog post (src/lib/blog.ts), 06:00 every day from vercel.json.
@@ -19,6 +20,10 @@ export async function GET(req: Request) {
   }
   const url = new URL(req.url);
   const kind = KINDS.find((k) => k === url.searchParams.get("kind"));
-  const result = await writeDailyPost(createServiceClient(), new Date(), { dry: url.searchParams.get("dry") === "1", ...(kind ? { kind } : {}) });
-  return NextResponse.json(result.ok ? { ok: true, slug: result.post.slug, title: result.post.title } : result);
+  const db = createServiceClient();
+  const dry = url.searchParams.get("dry") === "1";
+  const result = await writeDailyPost(db, new Date(), { dry, ...(kind ? { kind } : {}) });
+  // Then tell Bing and the other IndexNow engines what is new since yesterday's run (lib/indexnow.ts).
+  const indexnow = dry ? null : await pingIndexNow(await freshUrls(db, new Date(Date.now() - 25 * 3600 * 1000)).catch(() => [])).catch(() => null);
+  return NextResponse.json(result.ok ? { ok: true, slug: result.post.slug, title: result.post.title, indexnow } : { ...result, indexnow });
 }

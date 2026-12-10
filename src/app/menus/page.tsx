@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Logo } from "@/components/Logo";
 import { createCatalogClient } from "@/lib/supabase/server";
-import { listedMenus, menuPath } from "@/lib/menuPage";
+import { chainPath, chainsOf, listedMenus, menuPath } from "@/lib/menuPage";
 import { tidyName } from "@/lib/nudges";
 import { SITE_URL } from "@/lib/site";
 
@@ -27,6 +27,7 @@ export default async function MenusPage() {
     const a = m.area ?? "Elsewhere";
     byArea.set(a, [...(byArea.get(a) ?? []), m]);
   }
+  const chains = chainsOf(menus);
   const areas = [...byArea.entries()].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]));
 
   return (
@@ -47,6 +48,21 @@ export default async function MenusPage() {
           </a>
         ))}
       </nav>
+      {chains.length ? (
+        <section className="mt-8">
+          <h2 className="text-[20px] font-bold">Places with more than one branch</h2>
+          <ul className="mt-2 grid gap-x-6 gap-y-1.5 sm:grid-cols-2">
+            {chains.map((g) => (
+              <li key={g.slug}>
+                <Link href={chainPath(g.brand)} className="text-[15px] hover:text-flame hover:underline">
+                  {g.brand} menu
+                </Link>{" "}
+                <span className="text-[13px] text-mutedbrown">{g.branches.length} branches</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
       <div className="mt-8 grid gap-8">
         {areas.map(([a, list]) => (
           <section key={a} id={encodeURIComponent(a)}>

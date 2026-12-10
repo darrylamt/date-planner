@@ -25,11 +25,15 @@ async function load(slug: string): Promise<Post | null> {
 export async function generateMetadata({ params }: { params: { slug: string } }): Promise<Metadata> {
   const p = await load(params.slug);
   if (!p) return { title: "Duro! blog" };
+  // Every post of a kind had the same sentence (Search Console, 10 Dec 2026): name the places in this one.
+  // A spotlight's headings are its menu sections ("Mains"), so it keeps its own sentence.
+  const names = (p.slug.startsWith("spotlight-") ? [] : p.body?.items ?? []).map((i) => i.heading.trim()).filter(Boolean).slice(0, 4);
+  const description = names.length ? `${p.description} ${names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names[0]}.` : p.description;
   return {
     title: p.title,
-    description: p.description,
+    description,
     alternates: { canonical: `${SITE_URL}/blog/${p.slug}` },
-    openGraph: { title: p.title, description: p.description, type: "article", ...(p.hero_image ? { images: [p.hero_image] } : {}) },
+    openGraph: { title: p.title, description, type: "article", ...(p.hero_image ? { images: [p.hero_image] } : {}) },
   };
 }
 
