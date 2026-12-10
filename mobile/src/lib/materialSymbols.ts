@@ -138,6 +138,18 @@ export const MATERIAL: Record<string, AndroidSymbol> = {
   xmark: "close",
   "xmark.circle": "cancel",
   "xmark.circle.fill": "cancel",
+  // The trip guides (trip/guide/[slug]).
+  "person.text.rectangle.fill": "badge",
+  "cross.case.fill": "vaccines",
+  "banknote.fill": "payments",
+  "character.bubble.fill": "translate",
+  "simcard.fill": "sim_card",
+  "building.columns.fill": "account_balance",
+  "bag.fill": "shopping_bag",
+  "beach.umbrella.fill": "beach_access",
+  "arrow.uturn.backward": "u_turn_left",
+  "arrow.down.app.fill": "download",
+  "lightbulb.fill": "lightbulb",
 };
 
 export const FALLBACK: AndroidSymbol = "circle";

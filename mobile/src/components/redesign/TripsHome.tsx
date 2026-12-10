@@ -8,6 +8,7 @@ import { Symbol } from "../Symbol";
 import { GUTTER } from "../../theme";
 import { useLook } from "../../lib/appearance";
 import { fetchTripPlaces, type TripPlace } from "../../lib/api";
+import { FEATURED_GUIDE } from "../../lib/guides";
 import { Body, Display } from "../look";
 
 /** A researched destination (0101): its photo, its name, and how far it is. */
@@ -27,6 +28,44 @@ export function PlaceTile({ p, width, height, onPress }: { p: TripPlace; width: 
         <Body size={13} weight="600" color="rgba(255,255,255,0.88)">
           {p.roadKmFromAccra ? `${p.region} · ${p.roadKmFromAccra} km` : p.region}
         </Body>
+      </LinearGradient>
+    </Pressable>
+  );
+}
+
+/** The featured day-trip guide (guides.ts), a photo banner that opens its page. */
+function GuideBanner() {
+  const g = FEATURED_GUIDE;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${g.kicker}: ${g.title}. ${g.teaser}`}
+      onPress={() => {
+        void Haptics.selectionAsync();
+        router.push(`/trip/guide/${g.slug}`);
+      }}
+      style={({ pressed }) => ({ height: 200, borderRadius: 28, overflow: "hidden", backgroundColor: "#2A2620", transform: [{ scale: pressed ? 0.985 : 1 }] })}
+    >
+      <Image source={g.hero.uri} style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }} contentFit="cover" transition={200} />
+      <LinearGradient colors={["rgba(0,0,0,0.05)", "rgba(0,0,0,0.78)"]} locations={[0.25, 1]} style={{ flex: 1, padding: 18, justifyContent: "space-between" }}>
+        <View style={{ alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: "rgba(255,255,255,0.92)", borderRadius: 999, paddingHorizontal: 11, paddingVertical: 5 }}>
+          <Body size={12} weight="700" color="#1A1A1A">
+            {`🇹🇬  ${g.kicker}`}
+          </Body>
+        </View>
+        <View style={{ gap: 2 }}>
+          <Display size={28} weight="800" color="#FFFFFF">
+            {g.title}
+          </Display>
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+            <Body size={14} weight="600" color="rgba(255,255,255,0.9)" style={{ flex: 1 }}>
+              {g.teaser}
+            </Body>
+            <View style={{ width: 34, height: 34, borderRadius: 17, backgroundColor: "#FFFFFF", alignItems: "center", justifyContent: "center" }}>
+              <Symbol name="arrow.right" size={16} color="#1A1A1A" />
+            </View>
+          </View>
+        </View>
       </LinearGradient>
     </Pressable>
   );
@@ -74,6 +113,7 @@ export function TripsHome() {
           Getting there, where to stay, and every day planned.
         </Body>
       </Pressable>
+      <GuideBanner />
       <Display size={20} weight="700">
         Where to?
       </Display>
