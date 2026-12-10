@@ -36,7 +36,11 @@ export default async function BlogIndex() {
         <Link href="/menus" className="font-semibold text-flame">
           every menu by area
         </Link>
-        .
+        , or go further:{" "}
+        <Link href="/guide/lome" className="font-semibold text-flame">
+          Lomé in a day
+        </Link>
+        , a day trip to Togo.
       </p>
       <div className="mt-8 grid gap-4">
         {posts.length ? (

@@ -3,6 +3,7 @@ import { chainPath, chainsOf, listedMenus, menuUrl } from "@/lib/menuPage";
 import { tidyName } from "@/lib/nudges";
 import { APP_STORE_URL } from "@/lib/links";
 import { SITE_URL } from "@/lib/site";
+import { GUIDES } from "@/lib/guides";
 
 /*
  * /llms.txt (llmstxt.org): a plain map of the site for AI assistants, which
@@ -31,6 +32,10 @@ export async function GET() {
     `- [Blog](${SITE_URL}/blog): a daily post on where to go in Accra, built from the same catalogue`,
     `- [The app on the App Store](${APP_STORE_URL}): plans a whole outing, with costs and travel`,
     `- [Support](${SITE_URL}/support)`,
+    "",
+    "## Day trips",
+    "",
+    ...Object.values(GUIDES).map((g) => `- [${g.title}: ${g.teaser.toLowerCase()}](${SITE_URL}/guide/${g.slug}): the border, every price, the maps and the phrases`),
     "",
   ];
   if (chains.length) {

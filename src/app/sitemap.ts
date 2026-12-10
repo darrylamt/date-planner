@@ -2,6 +2,7 @@ import type { MetadataRoute } from "next";
 import { createCatalogClient } from "@/lib/supabase/server";
 import { chainPath, chainsOf, listedMenus, menuUrl } from "@/lib/menuPage";
 import { SITE_URL } from "@/lib/site";
+import { GUIDES } from "@/lib/guides";
 
 /** For Google: the home page, the blog, and every menu worth a page (menuPage.ts). Rebuilt once a day. */
 export const revalidate = 86400;
@@ -16,6 +17,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${SITE_URL}/support`, changeFrequency: "yearly", priority: 0.2 },
     { url: `${SITE_URL}/blog`, changeFrequency: "daily", priority: 0.6 },
     { url: `${SITE_URL}/menus`, changeFrequency: "daily", priority: 0.8 },
+    // Day-trip guides, public since 10 Dec 2026 (guide/[slug]/page.tsx).
+    ...Object.keys(GUIDES).map((slug) => ({ url: `${SITE_URL}/guide/${slug}`, changeFrequency: "monthly" as const, priority: 0.8 })),
     ...((posts ?? []) as { slug: string; published_at: string }[]).map((p) => ({
       url: `${SITE_URL}/blog/${p.slug}`,
       lastModified: new Date(p.published_at),
