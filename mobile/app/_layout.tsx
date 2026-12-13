@@ -7,6 +7,7 @@ import { startNewPlan } from "../src/lib/startPlan";
 import { OCCASION_IDS } from "../src/lib/planConstants";
 import type { Occasion, PlanEntry } from "../src/lib/types";
 import { refreshWidgets } from "../src/lib/widgets";
+import { updateOnLaunch, updateOnReturn } from "../src/lib/freshUpdate";
 import { recordOpen } from "../src/lib/usage";
 import { refreshLiveActivity, unfollow } from "../src/lib/liveActivity";
 import { supabase } from "../src/lib/supabase";
@@ -46,6 +47,10 @@ import {
 // Hold the splash until the face is ready, so the first frame is not set in a
 // fallback font and then reflowed.
 void SplashScreen.preventAutoHideAsync();
+
+// A newer update, if there is one, is fetched and started behind the splash
+// (freshUpdate.ts): people run the latest without closing and reopening.
+const launchReady = updateOnLaunch();
 
 // Every uncaught error goes to the admin's Issues, with its message (crashReport.ts).
 installCrashReporter();
@@ -139,8 +144,12 @@ function RootShell() {
   useEffect(() => {
     // Hide on error too, a missing font should degrade to the system face,
     // never leave someone staring at a splash screen forever.
-    if (fontsLoaded || fontError) void SplashScreen.hideAsync();
+    // ...and after the update check at launch, which waits 3 seconds at most.
+    if (fontsLoaded || fontError) void launchReady.then(() => SplashScreen.hideAsync());
   }, [fontsLoaded, fontError]);
+
+  // Back after half an hour or more: the newest update, if there is one.
+  useEffect(() => updateOnReturn(), []);
 
   /*
    * How a reminder behaves, and where tapping one goes.
