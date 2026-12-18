@@ -42,6 +42,7 @@ export const ADMIN_GROUPS: { label: string; links: AdminLink[] }[] = [
       { href: "/admin/reviews", label: "Reviews", icon: "flag", badge: "reviewsWaiting", urgent: true, keywords: "reviews reported held moderation would go back" },
       { href: "/admin/phones", label: "Phone review", icon: "phone", badge: "phonesPending", urgent: true, keywords: "numbers approve" },
       { href: "/admin/unpriced", label: "Unpriced venues", icon: "tag", badge: "unpriced", keywords: "price missing", roles: ["menus"] },
+      { href: "/admin/events/unplanned", label: "Events without plans", icon: "calendar", badge: "eventsUnplanned", keywords: "events unplanned no price no venue ticket not in plans", roles: ["events"] },
       { href: "/admin/menus", label: "Thin menus", icon: "list", badge: "thinMenus", keywords: "few dishes", roles: ["menus"] },
       { href: "/admin/prices", label: "Bulk price edit", icon: "pencil", badge: "staleMenus", keywords: "stale prices", roles: ["menus"] },
       { href: "/admin/kitchens", label: "Kitchens", icon: "chef", keywords: "shared menu branches", roles: ["menus"] },

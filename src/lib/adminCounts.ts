@@ -1,4 +1,5 @@
 import { waitingOnPrice } from "./budget";
+import { EVENT_PLAN_DAYS, EVENT_PLAN_REASONS, eventPlanReason } from "./eventPlanStatus";
 import { cache } from "react";
 import { createServiceClient } from "./supabase/server";
 import { menuStats } from "./menuStats";
@@ -56,6 +57,8 @@ export interface AdminCounts {
   reviewsWaiting: number;
   /** Cake and flower shops waiting on an answer (0078). Zero before it runs. */
   vendorApplications: number;
+  /** Upcoming events no plan can include: no venue, no price, or a venue switched off (eventPlanStatus.ts). */
+  eventsUnplanned: number;
 }
 
 const STALE_DAYS = 90;
@@ -69,7 +72,9 @@ const STALE_DAYS = 90;
  */
 export const adminCounts = cache(async (): Promise<AdminCounts> => {
   const supabase = createServiceClient();
-  const [{ data: venues }, stats, { data: reports }, { data: issues }, { count: gaderinWaiting }, { count: vendorApplications }, { count: listingsWaiting }, { count: reviewsWaiting }] =
+  const today = new Date().toISOString().slice(0, 10);
+  const until = new Date(Date.now() + EVENT_PLAN_DAYS * 86400000).toISOString().slice(0, 10);
+  const [{ data: venues }, stats, { data: reports }, { data: issues }, { count: gaderinWaiting }, { count: vendorApplications }, { count: listingsWaiting }, { count: reviewsWaiting }, { data: unpricedEvents }, { data: closedEvents }] =
     await Promise.all([
       /*
        * Deliberately `*` rather than a column list. Naming is_free here would
@@ -101,6 +106,28 @@ export const adminCounts = cache(async (): Promise<AdminCounts> => {
       supabase.from("ticket_listings").select("id", { count: "exact", head: true }).eq("status", "new").gte("starts_at", new Date().toISOString()),
       // Null before 0120 runs: the badge stays off.
       supabase.from("venue_reviews").select("id", { count: "exact", head: true }).eq("status", "held"),
+      /*
+       * For Events without plans, only the month's events that could be on
+       * it, not all of them: those missing a venue or a ticket price, and
+       * those at a venue switched off or a place to stay. A read of every
+       * event would pass the database's 1,000-row cap within the month.
+       */
+      supabase
+        .from("events")
+        .select("id, venue_id, cost_ghs")
+        .eq("is_active", true)
+        .gte("event_date", today)
+        .lte("event_date", until)
+        .or("venue_id.is.null,cost_ghs.is.null")
+        .limit(1000),
+      supabase
+        .from("events")
+        .select("id, venue_id, cost_ghs, venues!inner(is_active, type)")
+        .eq("is_active", true)
+        .gte("event_date", today)
+        .lte("event_date", until)
+        .or("is_active.eq.false,type.eq.stay", { referencedTable: "venues" })
+        .limit(1000),
     ]);
 
   const menuCount = new Map<string, number>();
@@ -117,12 +144,19 @@ export const adminCounts = cache(async (): Promise<AdminCounts> => {
 
   const rows = venues ?? [];
   const active = rows.filter((v: any) => v.is_active);
+  const venueById = new Map(rows.map((v: any) => [v.id as string, v]));
 
   return {
     gaderinWaiting: gaderinWaiting ?? 0,
     listingsWaiting: listingsWaiting ?? 0,
     reviewsWaiting: reviewsWaiting ?? 0,
     vendorApplications: vendorApplications ?? 0,
+    // The same rule as the page (eventPlanStatus.ts): only what keeps an event out of every plan.
+    eventsUnplanned: [
+      ...new Map(
+        ([...(unpricedEvents ?? []), ...(closedEvents ?? [])] as { id: string; venue_id: string | null; cost_ghs: number | null }[]).map((e) => [e.id, e])
+      ).values(),
+    ].filter((e) => EVENT_PLAN_REASONS[eventPlanReason(e, e.venue_id ? venueById.get(e.venue_id) : null, (id) => (menuCount.get(id) ?? 0) > 0)].blocks).length,
     venues: rows.length,
     /*
      * `?? false` so this reads correctly before migration 0005 adds the column.

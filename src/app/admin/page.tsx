@@ -153,6 +153,7 @@ function queues(c: AdminCounts): { waiting: Queue[]; backlog: Queue[] } {
     { href: "/admin/venues?filter=no-hours", label: "No opening hours", blurb: "Could be planned on a day they're shut.", icon: "calendar", n: c.noHours },
     { href: "/admin/prices", label: "Stale menus", blurb: "Prices not touched in 90 days.", icon: "pencil", n: c.staleMenus },
     { href: "/admin/gaderin", label: "Gaderin activities", blurb: "Still needing a venue.", icon: "sparkles", n: c.gaderinWaiting },
+    { href: "/admin/events/unplanned", label: "Events without plans", blurb: "No venue or no price: no plan can include them.", icon: "calendar", n: c.eventsUnplanned },
   ];
   return { waiting, backlog };
 }
