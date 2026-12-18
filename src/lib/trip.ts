@@ -537,6 +537,8 @@ export async function buildTrip(db: SupabaseClient, inputs: TripInputs): Promise
       visitor: inputs.visitor,
       vibes: inputs.vibes,
       occasion: party === 1 ? "solo_day" : "friend_outing",
+      // A trip day is for the sights: no film unless one is added by hand (movies.ts, filmByDefault).
+      movie: false,
       ai: false,
       /*
        * Outside Accra few places publish a menu, so a trip day there may use a

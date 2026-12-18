@@ -127,16 +127,17 @@ export async function checkPlan(
    * Events are mostly the planner's own choice (a Gaderin night that fitted
    * the vibe), and one that is wrong for the occasion is the commonest thing
    * the check catches: a Saturday hype party in a first date. A film is
-   * different: "Catch a movie" was asked for, so it stays and the check's
-   * point about it is only recorded.
+   * different when "Catch a movie" was asked for: it stays and the check's
+   * point about it is only recorded. A film the planner added unasked
+   * (movies.ts, filmByDefault) is its own choice like any other event.
    */
   const targets = [
     ...new Set(
       problems
         .filter((p) => {
           const ev = plan.stops[p.stop - 1].event;
-          // A film was asked for, and a spotlit night (spotlight.ts) is offered on purpose: both stay; the person can swap it.
-          return p.severity === "serious" && !ev?.id.startsWith("movie:") && !(ev && SPOTLIGHT_EVENT_IDS.has(ev.id));
+          // A film asked for, and a spotlit night (spotlight.ts) offered on purpose: both stay; the person can swap it.
+          return p.severity === "serious" && !(ev?.id.startsWith("movie:") && inputs.movie) && !(ev && SPOTLIGHT_EVENT_IDS.has(ev.id));
         })
         .map((p) => p.stop)
     ),

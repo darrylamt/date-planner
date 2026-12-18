@@ -515,7 +515,8 @@ function toPlanInputs(args: BuildPlanArgs, areas: ResolvedAreas, start: string):
     crew: args.crew,
     occasion: args.occasion ?? "date_night",
     occasionDetail: {},
-    ...(args.movie ? { movie: true, movieGenres: args.movie_genres ?? [] } : {}),
+    // False rather than absent: an evening Durobot builds gets a film only when one was asked for (movies.ts, filmByDefault).
+    ...(args.movie ? { movie: true, movieGenres: args.movie_genres ?? [] } : { movie: false }),
     ...(args.events_night ? { eventNight: true } : {}),
     ...(args.driving ? { driving: true } : {}),
     partner: {

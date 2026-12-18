@@ -5,7 +5,7 @@ import { dishMatchesCuisine } from "./cuisineDishes";
 import { MENU_ONLY_TYPES, freeToVisit, isDriving } from "./budget";
 import { expandVibes, loungeFloor } from "./catalog";
 import { isOpenAt, isOpenThroughout, parsePeriods, weekdayOf } from "./hours";
-import { genreFits } from "./movies";
+import { FILM_DEFAULT_KM, familyFilm, filmByDefault, genreFits } from "./movies";
 import { insightScore, isSignature, noiseWanted } from "./insights";
 import { pullScore } from "./pull";
 import { dishTaste } from "./taste";
@@ -2110,11 +2110,26 @@ function planWith(
    * any of the three is worse than leaving it out.
    */
   type Anchor = { event: EventRow; venue: Venue; at: number | null };
-  /** Every showing in reach, best first, when a film was asked for: the next one is tried when the first will not fit. */
+  /** Every showing in reach, best first, when a film is in the plan: the next one is tried when the first will not fit. */
   let filmOrder: Anchor[] = [];
+  /*
+   * A film nobody asked for (movies.ts, filmByDefault), and the night it
+   * took the place of: that night is tried when no showing fits, before an
+   * evening with nothing on at all.
+   */
+  const unaskedFilm = filmByDefault(inputs);
+  /** What to try, in turn, when the evening cannot be built round the anchor: other showings, or the night a film displaced. */
+  let fallbacks: Anchor[] = [];
+  /** When the evening they asked for ends. */
+  const windowEnd = startMinutes + Math.round(inputs.hours * 60);
+  /** How far past that a film nobody asked for may run the evening. */
+  const FILM_OVERRUN_MINS = 45;
+  /** A film early in the evening with time for dinner straight after it, sat down by nine. */
+  const filmFirstFits = (x: { event: EventRow; at: number | null }) =>
+    x.at != null && x.at <= startMinutes + 45 && x.at + (x.event.runtime_mins ?? 120) + 20 + 15 <= 21 * 60;
   const anchor: Anchor | null = (() => {
     const byId = new Map(candidates.venues.map((v) => [v.id, v]));
-    const endMinutes = startMinutes + Math.round(inputs.hours * 60);
+    const endMinutes = windowEnd;
 
     const placeable = candidates.events
       .map((event) => ({
@@ -2163,33 +2178,41 @@ function planWith(
       .sort((a, b) => b.fit - a.fit || (a.at ?? startMinutes) - (b.at ?? startMinutes));
 
     /*
-     * A film, when one was asked for, and only then.
+     * How far a cinema is from the plan: from the point of a "near me" plan,
+     * otherwise from the middle of the places in the areas asked for.
      *
-     * The showings are only loaded on request (movies.ts), and asked for,
-     * the film is the point: it outranks any other night. Among showings,
-     * the genres asked for first, then one that leaves room for something
-     * before it (an hour in, near enough), then the earliest. A film at the
-     * very start of the outing is fine when it is the only one that fits.
+     * Showings were ranked by genre and time alone, so with two cinemas an
+     * Osu plan was handed West Hills, an hour's ride away; the film could
+     * not be reached in time and the plan quietly dropped it (15 Nov 2026).
+     */
+    const here = candidates.venues.filter((v) => v.lat != null && v.lng != null && (!inputs.areaIds?.length || inputs.areaIds.includes(v.area_id)));
+    const centre =
+      inputs.near ??
+      (here.length
+        ? { lat: here.reduce((s, v) => s + Number(v.lat), 0) / here.length, lng: here.reduce((s, v) => s + Number(v.lng), 0) / here.length }
+        : null);
+    const kmAway = (x: Anchor) =>
+      centre && x.venue.lat != null && x.venue.lng != null ? haversineKm(centre, { lat: Number(x.venue.lat), lng: Number(x.venue.lng) }) : 0;
+    // In 2 km steps, so the time still decides between near ones.
+    const away = (x: Anchor) => Math.round(kmAway(x) / 2);
+
+    /*
+     * A film, when one was asked for.
+     *
+     * Asked for, the film is the point: it outranks any other night. Among
+     * showings, the genres asked for first, then the nearer cinema, then one
+     * that leaves room for something before it (an hour in, near enough). A
+     * film at the very start of the outing is fine when it is the only one
+     * that fits.
      */
     if (inputs.movie) {
       const films = placeable.filter((x) => x.event.kind === "movie" && (x.at == null || x.at >= startMinutes));
       if (films.length) {
         const room = (x: Anchor) => Math.abs((x.at ?? startMinutes) - (startMinutes + 60));
         const fits = (x: Anchor) => genreFits(x.event.vibe_tags, inputs.movieGenres);
-        /*
-         * The nearer cinema, too. Showings were ranked by genre and time
-         * alone, so with two cinemas an Osu plan was handed West Hills, an
-         * hour's ride away; the film could not be reached in time and the
-         * plan quietly dropped it (15 Nov 2026). Distance from where the plan
-         * is, in 2 km steps so the time still decides between near ones.
-         */
-        const here = candidates.venues.filter((v) => v.lat != null && v.lng != null && (!inputs.areaIds?.length || inputs.areaIds.includes(v.area_id)));
-        const centre = here.length
-          ? { lat: here.reduce((s, v) => s + Number(v.lat), 0) / here.length, lng: here.reduce((s, v) => s + Number(v.lng), 0) / here.length }
-          : null;
-        const away = (x: Anchor) =>
-          centre && x.venue.lat != null && x.venue.lng != null ? Math.round(haversineKm(centre, { lat: Number(x.venue.lat), lng: Number(x.venue.lng) }) / 2) : 0;
         filmOrder = [...films].sort((a, b) => fits(b) - fits(a) || away(a) - away(b) || room(a) - room(b));
+        // The first can fail for reasons the ranking cannot see (the ride there, the stop before it).
+        fallbacks = filmOrder.slice(1, 10);
         return filmOrder[0];
       }
     }
@@ -2212,9 +2235,67 @@ function planWith(
         /party|rave|club|turn ?up|hype|vibes?\b|nights?\b.*dj|\bdj\b|amapiano|afrobeats/i.test(`${x.event.title} ${x.event.category} ${x.event.description ?? ""}`)
       );
     };
-    return (
-      placeable.find((x) => x.event.kind !== "movie" && (x.event.id === inputs.eventId || SPOTLIGHT_EVENT_IDS.has(x.event.id) || !(talking && !wantsNoise && tooLoud(x)))) ?? null
-    );
+    const pick =
+      placeable.find((x) => x.event.kind !== "movie" && (x.event.id === inputs.eventId || SPOTLIGHT_EVENT_IDS.has(x.event.id) || !(talking && !wantsNoise && tooLoud(x)))) ?? null;
+
+    /*
+     * A film nobody asked for (movies.ts, filmByDefault: an open evening,
+     * four hours or more, in Accra, with money for a proper meal as well).
+     *
+     * Only when nothing better is on. A night that happens once, one that is
+     * spotlit or the one the plan was built round keeps the evening, and so
+     * does a regular night that matches a vibe they asked for: a pottery
+     * class for an artsy date is what they said. The film is then the next
+     * thing tried if that night cannot be fitted. A regular night matching
+     * nothing asked for gives way to the film, and is tried after five
+     * showings have failed.
+     *
+     * Among showings: a cinema within FILM_DEFAULT_KM, the nearer first; a
+     * film that ends by the time they gave, or at most FILM_OVERRUN_MINS
+     * after; not a children's film unless it is a family day; and one of two
+     * shapes of evening. Best, the film where the evening's stop for
+     * something to do falls, which on an evening is after dinner: dinner and
+     * a film, starting no more than three quarters of an hour after dinner
+     * would end (a family brunch at eleven was followed by a film at a
+     * quarter past two). Next, the film first and dinner straight after it,
+     * when that dinner starts by nine (the meal moves behind it, as for any
+     * night out, in attempt). A film between the two can only be reached by
+     * cutting dinner short, and is not offered: the owner's rule, meals are
+     * intentional, and the film never takes the meal's stop either.
+     */
+    if (unaskedFilm) {
+      // Where the stop for something to do falls, by the stop lengths (15 minutes a ride, TRAVEL_ALLOWANCE below).
+      const seq = roleSequence(startHour, stopCountFor(inputs.hours, focusesOf(inputs), inputs.vibes, inputs.stops), focusesOf(inputs), inputs.vibes);
+      const doing = seq.indexOf("activity");
+      const ideal = startMinutes + seq.slice(0, Math.max(0, doing)).reduce((t, r) => t + ROLE_MINUTES[r] + 15, 0);
+      const kids = (x: Anchor) => (inputs.occasion !== "family_day" && familyFilm(x.event.vibe_tags) ? 1 : 0);
+      const after = (x: Anchor) => x.at! >= ideal - 15 && x.at! <= ideal + 45;
+      // In half-hour steps within each shape.
+      const slot = (x: Anchor) => (after(x) ? Math.round(Math.abs(x.at! - ideal) / 30) : 10 + Math.round((x.at! - startMinutes) / 30));
+      filmOrder = placeable
+        .filter(
+          (x) =>
+            x.event.kind === "movie" &&
+            x.at != null &&
+            x.at >= startMinutes &&
+            // Not a morning showing: a coffee date at nine was sent to Avengers at ten.
+            x.at >= 12 * 60 &&
+            x.at + (x.event.runtime_mins ?? 120) + 20 <= windowEnd + FILM_OVERRUN_MINS &&
+            kmAway(x) <= FILM_DEFAULT_KM &&
+            (after(x) || filmFirstFits(x))
+        )
+        .sort((a, b) => away(a) - away(b) || kids(a) - kids(b) || slot(a) - slot(b) || a.at! - b.at!);
+      const keeps = pick && (pick.fit > 0 || pick.event.id === inputs.eventId || SPOTLIGHT_EVENT_IDS.has(pick.event.id));
+      if (keeps) {
+        fallbacks = filmOrder.slice(0, 4);
+        return pick;
+      }
+      if (filmOrder.length) {
+        fallbacks = [...filmOrder.slice(1, 5), ...(pick ? [pick] : [])];
+        return filmOrder[0];
+      }
+    }
+    return pick;
   })();
 
   /** Every way one slot could be filled, cheapest order first within a venue. */
@@ -2754,7 +2835,8 @@ function planWith(
      * which has its own placing.
      */
     // Not for a meeting or a narrowed focus, where the event is only placed in a stop of its own kind.
-    if (!named && pin && pin.event.kind !== "movie" && roles.length > 1 && !meetingRole(inputs) && !focusTypes.length) {
+    // For a film nobody asked for, only when dinner after it is sat down by nine (filmFirstFits).
+    if (!named && pin && (pin.event.kind !== "movie" || (unaskedFilm && filmFirstFits(pin))) && roles.length > 1 && !meetingRole(inputs) && !focusTypes.length) {
       const at = pin.at ?? startMinutes;
       const byTime = roles
         .map((role, i) => ({ role, i, gap: Math.abs(nominalStart(roles, i) - at) }))
@@ -2801,6 +2883,19 @@ function planWith(
      * an event's slot offered nothing, and was most of the Swap taps that
      * said "Nothing else fits here".
      */
+    /*
+     * A film nobody asked for never makes the meal the modest order (tier
+     * 0, what the walk down to the budget ends on). A solo evening of GHS
+     * 400 bought the ticket and was left a shrimp sandwich for dinner, where
+     * without the film it had an oxtail lasagne (18 Dec 2026). So the meal's
+     * stop offers only full orders, and the budget walk finds a place where
+     * one fits alongside the ticket, or the film does not go in.
+     */
+    if (unaskedFilm && pin?.event.kind === "movie") {
+      roles.forEach((role, i) => {
+        if (role === "meal") slots[i] = slots[i].filter((o) => o.tier > 0);
+      });
+    }
     const swapPools = slots.slice();
 
     /*
@@ -3192,7 +3287,9 @@ function planWith(
          */
         const late = laid[pinnedIndex].arrivalMinutes - pin.at;
         const before = laid[pinnedIndex - 1];
-        if (pin.event.kind === "movie" && late > 0 && before && before.durationMins - late >= 40) {
+        // Unasked, the film never rushes dinner: an hour and five minutes at the table at least.
+        const least = unaskedFilm && before?.role === "meal" ? 65 : 40;
+        if (pin.event.kind === "movie" && late > 0 && before && before.durationMins - late >= least) {
           before.durationMins -= late;
           for (let i = pinnedIndex; i < laid.length; i++) laid[i].arrivalMinutes -= late;
         }
@@ -3200,8 +3297,17 @@ function planWith(
       return { stops: laid, hops: rides };
     };
     let { stops, hops } = lay();
+    /*
+     * And a film nobody asked for keeps to the hours they gave, give or
+     * take FILM_OVERRUN_MINS. Asked for, a film may run the evening late;
+     * unasked, a plan that does is tried with one stop fewer, then another
+     * showing, then without the film.
+     */
     const filmMissed = () =>
-      pinnedIndex >= 0 && pin?.event.kind === "movie" && pin.at != null && stops[pinnedIndex].arrivalMinutes > pin.at;
+      pinnedIndex >= 0 &&
+      pin?.event.kind === "movie" &&
+      ((pin.at != null && stops[pinnedIndex].arrivalMinutes > pin.at) ||
+        (unaskedFilm && stops[stops.length - 1].arrivalMinutes + stops[stops.length - 1].durationMins > windowEnd + FILM_OVERRUN_MINS));
     if (filmMissed()) return null;
 
     /*
@@ -3526,60 +3632,81 @@ function planWith(
           charges: p.charges,
           tier: p.tier,
           basis: p.basis ?? "menu",
+          // Runners-up for an instant swap (placeSwaps).
           /*
-           * Runners-up this slot could have had, for an instant swap, near the
-           * stop they would replace. Price was once the only test, so a free
-           * castle in Cape Coast was offered as the swap for an Osu stop; a
-           * swap is the same evening with a different place in it.
-           *
-           * Two passes. First the ones that keep the whole plan inside the
-           * budget (what it leaves unspent, not "no dearer than this stop",
-           * which left half of all stops with nothing) within SWAP_RADIUS_KM.
-           * Then, to fill the rest, a little over budget and a little further
-           * (swapStretch, SWAP_FAR_KM). Measured on replayed real plans with
-           * scripts/swap-check.ts.
+           * A film asked for swaps to another film. One nobody asked for
+           * swaps to the places the slot had first, a film every other
+           * swap: the first tap is the evening without a film.
            */
-          alternates: onTonight?.kind === "movie" ? filmSwaps(p, onTonight) : (() => {
-            const pool = swapPools[i].filter((o) => o.venue.id !== p.venue.id && !taken.has(brandOf(o.venue)));
-            /*
-             * Near the stop it replaces, or no further from where they are
-             * coming from than this stop already is.
-             *
-             * Near the stop alone failed whenever the stop itself was far:
-             * a 6 am Saturday sent somebody 25 km out to We-Ape's zipline,
-             * and every other place open that early was more than 8 km from
-             * the zipline, so Swap said "Nothing else fits here" on a plan
-             * that was already making the trip. The neighbour is the stop
-             * before, or after for the first one.
-             */
-            const from = picks[i - 1]?.venue ?? picks[i + 1]?.venue ?? null;
-            const reach = from ? kmBetween(from, p.venue) : 0;
-            const near = (o: Option, km: number) =>
-              kmBetween(o.venue, p.venue) <= km || (from != null && kmBetween(o.venue, from) <= Math.max(km, reach));
-            const strict = pool.filter((o) => o.cost <= p.cost + headroom + 1 && near(o, SWAP_RADIUS_KM));
-            const loose = pool.filter((o) => o.cost <= p.cost + headroom + swapStretch(inputs.budget) && near(o, SWAP_FAR_KM));
-            const list = [...strict, ...loose].filter((o, idx, arr) => arr.findIndex((x) => x.venue.id === o.venue.id) === idx);
-            /*
-             * The last of the four is kept for the best place with no menu,
-             * when they asked for those (PlanInputs.estimates). In the plan
-             * itself they seldom win a slot, being thinner on record, so the
-             * swap is where somebody who switched them on finds them.
-             */
-            const guess = list.findIndex((o) => o.venue.estimate);
-            if (guess >= SWAP_OPTIONS) list.splice(SWAP_OPTIONS - 1, 0, ...list.splice(guess, 1));
-            return list;
-          })()
-            .slice(0, SWAP_OPTIONS)
-            .map((o) => ({
-              venue: o.venue,
-              orders: o.orders,
-              cost: o.cost,
-              charges: o.charges,
-              // The heading this venue would have had in this slot, so a swap changes it too.
-              label: headingFor(role, i, o.venue, o.orders),
-            })),
+          alternates:
+            onTonight?.kind === "movie"
+              ? unaskedFilm
+                ? interleave(placeSwaps(p, i, role, picks, taken, headroom), filmSwaps(p, onTonight)).slice(0, SWAP_OPTIONS)
+                : filmSwaps(p, onTonight)
+              : placeSwaps(p, i, role, picks, taken, headroom),
         };
       });
+    }
+
+    /** Two lists taken in turn, the first first. */
+    function interleave<T>(a: T[], b: T[]): T[] {
+      const out: T[] = [];
+      for (let k = 0; k < Math.max(a.length, b.length); k++) {
+        if (k < a.length) out.push(a[k]);
+        if (k < b.length) out.push(b[k]);
+      }
+      return out;
+    }
+
+    /*
+     * Runners-up this slot could have had, for an instant swap, near the
+     * stop they would replace. Price was once the only test, so a free
+     * castle in Cape Coast was offered as the swap for an Osu stop; a
+     * swap is the same evening with a different place in it.
+     *
+     * Two passes. First the ones that keep the whole plan inside the
+     * budget (what it leaves unspent, not "no dearer than this stop",
+     * which left half of all stops with nothing) within SWAP_RADIUS_KM.
+     * Then, to fill the rest, a little over budget and a little further
+     * (swapStretch, SWAP_FAR_KM). Measured on replayed real plans with
+     * scripts/swap-check.ts.
+     */
+    function placeSwaps(p: Option, i: number, role: Role, picks: Option[], taken: Set<string>, headroom: number): PlannedStop["alternates"] {
+      const pool = swapPools[i].filter((o) => o.venue.id !== p.venue.id && !taken.has(brandOf(o.venue)));
+      /*
+       * Near the stop it replaces, or no further from where they are
+       * coming from than this stop already is.
+       *
+       * Near the stop alone failed whenever the stop itself was far:
+       * a 6 am Saturday sent somebody 25 km out to We-Ape's zipline,
+       * and every other place open that early was more than 8 km from
+       * the zipline, so Swap said "Nothing else fits here" on a plan
+       * that was already making the trip. The neighbour is the stop
+       * before, or after for the first one.
+       */
+      const from = picks[i - 1]?.venue ?? picks[i + 1]?.venue ?? null;
+      const reach = from ? kmBetween(from, p.venue) : 0;
+      const near = (o: Option, km: number) =>
+        kmBetween(o.venue, p.venue) <= km || (from != null && kmBetween(o.venue, from) <= Math.max(km, reach));
+      const strict = pool.filter((o) => o.cost <= p.cost + headroom + 1 && near(o, SWAP_RADIUS_KM));
+      const loose = pool.filter((o) => o.cost <= p.cost + headroom + swapStretch(inputs.budget) && near(o, SWAP_FAR_KM));
+      const list = [...strict, ...loose].filter((o, idx, arr) => arr.findIndex((x) => x.venue.id === o.venue.id) === idx);
+      /*
+       * The last of the four is kept for the best place with no menu,
+       * when they asked for those (PlanInputs.estimates). In the plan
+       * itself they seldom win a slot, being thinner on record, so the
+       * swap is where somebody who switched them on finds them.
+       */
+      const guess = list.findIndex((o) => o.venue.estimate);
+      if (guess >= SWAP_OPTIONS) list.splice(SWAP_OPTIONS - 1, 0, ...list.splice(guess, 1));
+      return list.slice(0, SWAP_OPTIONS).map((o) => ({
+        venue: o.venue,
+        orders: o.orders,
+        cost: o.cost,
+        charges: o.charges,
+        // The heading this venue would have had in this slot, so a swap changes it too.
+        label: headingFor(role, i, o.venue, o.orders),
+      }));
     }
   };
 
@@ -3609,14 +3736,16 @@ function planWith(
    * try again without the pin rather than report that nothing fits.
    */
   /*
-   * A film asked for: the next showings in turn before giving the film up.
-   * The first can fail for reasons the ranking cannot see (the ride there,
-   * the stop before it), and another time or the other cinema often fits.
+   * Then the anchor's fallbacks, in turn (see the anchor): for a film asked
+   * for, the next showings before giving the film up, since another time or
+   * the other cinema often fits; for a film nobody asked for, four more
+   * showings and then the night it displaced; for a night that kept the
+   * evening from a film, four showings.
    */
   if (anchor && !named) {
-    for (const film of filmOrder.slice(1, 10)) {
+    for (const next of fallbacks) {
       for (let count = wanted; count >= floor; count--) {
-        const plan = attempt(count, film);
+        const plan = attempt(count, next);
         if (plan) return plan;
       }
     }
