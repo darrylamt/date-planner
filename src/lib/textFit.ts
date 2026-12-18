@@ -162,7 +162,7 @@ export interface Fitted {
  */
 export function fitText(
   text: string,
-  o: { face: Face; width: number; max: number; min: number; lines?: number; step?: number },
+  o: { face: Face; width: number; max: number; min: number; lines?: number; step?: number; balance?: boolean },
 ): Fitted {
   const maxLines = o.lines ?? 1;
   const width = o.width * 0.98; // kerning and rounding: never right up to the edge
@@ -170,7 +170,23 @@ export function fitText(
   const clean = text.replace(/\s+/g, " ").trim();
   for (let px = Math.round(o.max); px >= Math.round(o.min); px -= step) {
     const w = wrap(clean, px, o.face, width);
-    if (!w.broke && w.lines.length <= maxLines) return { size: px, lines: w.lines, cut: false };
+    if (!w.broke && w.lines.length <= maxLines) {
+      if (!o.balance || w.lines.length < 2) return { size: px, lines: w.lines, cut: false };
+      /*
+       * Balanced: the narrowest width that still takes the same number of
+       * lines, so the lines come out about even and a title never ends on
+       * one short word ("Horns in the Sun: Vol." over "3").
+       */
+      let lo = width * 0.35;
+      let hi = width;
+      for (let i = 0; i < 14; i++) {
+        const mid = (lo + hi) / 2;
+        const t = wrap(clean, px, o.face, mid);
+        if (!t.broke && t.lines.length === w.lines.length) hi = mid;
+        else lo = mid;
+      }
+      return { size: px, lines: wrap(clean, px, o.face, hi).lines, cut: false };
+    }
   }
   const px = Math.round(o.min);
   const face = o.face;

@@ -1,8 +1,12 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { fetchAllRows } from "./fetchAll";
 import { tidyName } from "./nudges";
 import { menuUrl } from "./menuPage";
 import type { WeekendPick } from "./weekendPost";
-import type { FlyerFormat, FlyerRow, FlyerSection, FlyerSpec, FlyerTheme } from "./flyer";
+import type { FlyerFormat, FlyerRow, FlyerSpec, FlyerTheme } from "./flyer";
+import { DAY, addDays, shortDate, weekday, type LineupItem } from "./lineupText";
+
+export { lineupCaption, lineupSections, rangeLabel, type LineupItem } from "./lineupText";
 
 /*
  * What the social team posts (owner, 15 Nov 2026): the weekend post, and
@@ -11,39 +15,38 @@ import type { FlyerFormat, FlyerRow, FlyerSection, FlyerSpec, FlyerTheme } from 
  * news in a lineup.
  */
 
-const DAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const MONTH = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-const at = (iso: string) => new Date(`${iso}T12:00:00Z`);
-const shortDate = (iso: string) => at(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
-const addDays = (iso: string, n: number) => new Date(at(iso).getTime() + n * 864e5).toISOString().slice(0, 10);
-
-export interface LineupItem {
-  title: string;
-  first: string;
-  last: string;
-  where: string | null;
-  price: string | null;
-  eventId: string;
-}
-
 /**
  * One-off events from `from` to `to`, first date first. An event is one-off
  * when its dates run without a gap (a two-day festival counts), looked at a
  * month either side so a weekly night is seen for what it is. At most `max`,
  * preferring ones with a place, a price and a picture.
  */
-export async function lineup(db: SupabaseClient, from: string, to: string, max = 16): Promise<{ items: LineupItem[]; total: number }> {
-  const { data } = await db
-    .from("events")
-    .select("id, title, event_date, cost_ghs, image_url, audience, venue_id, venues(name, areas(name)), areas(name)")
-    .eq("is_active", true)
-    .gte("event_date", addDays(from, -28))
-    .lte("event_date", addDays(to, 28))
-    .order("event_date")
-    .limit(5000);
-  type E = { id: string; title: string; event_date: string; cost_ghs: number | null; image_url: string | null; audience: string | null; venue_id: string | null; venues: { name: string; areas: { name: string } | null } | null; areas: { name: string } | null };
+export async function lineup(
+  db: SupabaseClient,
+  from: string,
+  to: string,
+  max = 16
+): Promise<{ items: LineupItem[]; total: number; top: (n: number) => LineupItem[] }> {
+  type E = { id: string; title: string; event_date: string; start_time: string | null; cost_ghs: number | null; image_url: string | null; audience: string | null; venue_id: string | null; venues: { name: string; areas: { name: string } | null } | null; areas: { name: string } | null };
+  /*
+   * In pages. One read asked for 5,000 rows and the database gives 1,000 at
+   * most: two months of events around the dates are more than that since
+   * Gaderin's daily activities, so the read ended mid-December and every
+   * lineup from 18 Dec said nothing was on (fixed 18 Dec 2026).
+   */
+  const data = await fetchAllRows<E>((a, b) =>
+    db
+      .from("events")
+      .select("id, title, event_date, start_time, cost_ghs, image_url, audience, venue_id, venues(name, areas(name)), areas(name)")
+      .eq("is_active", true)
+      .gte("event_date", addDays(from, -28))
+      .lte("event_date", addDays(to, 28))
+      .order("event_date")
+      .order("id")
+      .range(a, b) as unknown as PromiseLike<{ data: E[] | null; error: unknown }>
+  ).catch(() => [] as E[]);
   const byTitle = new Map<string, E[]>();
-  for (const e of (data ?? []) as unknown as E[]) {
+  for (const e of data) {
     if (e.audience && e.audience !== "everyone") continue;
     const key = e.title.trim().toLowerCase();
     byTitle.set(key, [...(byTitle.get(key) ?? []), e]);
@@ -65,65 +68,23 @@ export async function lineup(db: SupabaseClient, from: string, to: string, max =
       score: (e.venue_id ? 1 : 0) + (price ? 1 : 0) + (e.image_url ? 1 : 0),
     });
   }
-  const total = items.length;
-  const kept = [...items].sort((a, b) => b.score - a.score || a.first.localeCompare(b.first)).slice(0, max);
-  return { items: kept.sort((a, b) => a.first.localeCompare(b.first) || a.title.localeCompare(b.title)).map(({ score: _s, ...i }) => i), total };
+  const ranked = [...items].sort((a, b) => b.score - a.score || a.first.localeCompare(b.first));
+  // The n best, in date order: a shorter picture from the same read.
+  const top = (n: number) => ranked.slice(0, n).sort((a, b) => a.first.localeCompare(b.first) || a.title.localeCompare(b.title)).map(({ score: _s, ...i }) => i);
+  return { items: top(max), total: items.length, top };
 }
 
-/** "26–27 Dec" and "Sat–Sun" for a run of days; "20 Nov" and "Fri" for one. */
-function datesOf(first: string, last: string): { date: string; day: string } {
-  if (first === last) return { date: shortDate(first), day: DAY[at(first).getUTCDay()] };
-  const a = at(first);
-  const b = at(last);
-  const date = a.getUTCMonth() === b.getUTCMonth() ? `${a.getUTCDate()}–${shortDate(last)}` : `${shortDate(first)}–${shortDate(last)}`;
-  return { date, day: `${DAY[a.getUTCDay()]}–${DAY[b.getUTCDay()]}` };
-}
-
-export function lineupSections(items: LineupItem[]): FlyerSection[] {
-  const sections: FlyerSection[] = [];
-  for (const it of items) {
-    const heading = MONTH[at(it.first).getUTCMonth()];
-    let s = sections.find((x) => x.heading === heading);
-    if (!s) sections.push((s = { heading, rows: [] }));
-    const { date, day } = datesOf(it.first, it.last);
-    s.rows.push({ date, title: it.title, day, sub: [it.where, it.price].filter(Boolean).join(" · ") || undefined });
-  }
-  // One month needs no heading.
-  if (sections.length === 1) sections[0].heading = undefined;
-  return sections;
-}
-
-/** "Nov – Dec 2026", "December 2026". */
-export function rangeLabel(from: string, to: string): string {
-  const a = at(from);
-  const b = at(to);
-  if (a.getUTCMonth() === b.getUTCMonth()) return `${MONTH[a.getUTCMonth()]} ${a.getUTCFullYear()}`;
-  return `${MONTH[a.getUTCMonth()].slice(0, 3)} – ${MONTH[b.getUTCMonth()].slice(0, 3)} ${b.getUTCFullYear()}`;
-}
-
-export function lineupCaption(title: string, from: string, to: string, items: LineupItem[]): string {
-  return [
-    `${title} ${rangeLabel(from, to)}.`,
-    "",
-    ...items.map((i) => `${datesOf(i.first, i.last).date}: ${i.title}${i.where ? `, ${i.where}` : ""}`),
-    "",
-    "Plan the whole night around any of these, with real menu prices and the ride there: link in bio.",
-    "",
-    "#Accra #ThingsToDoInAccra #AccraNightlife #DettyDecember #Ghana #DuroPlans",
-  ].join("\n");
-}
-
-/** The weekend post's cover as a list flyer: a line per pick. */
+/** The weekend post's cover as a schedule: a ribbon per pick. */
 export function weekendSpec(days: string[], picks: WeekendPick[], theme: FlyerTheme = "rose", format: FlyerFormat = "post"): FlyerSpec {
   // Events in date order first, then the film and the places.
   const ordered = [...picks].sort((a, b) => (a.iso ?? "9").localeCompare(b.iso ?? "9"));
   const rows: FlyerRow[] = ordered.map((p) => {
     const sub = [p.where, p.kind === "event" ? p.when.split(", ")[1] : p.when, p.price].filter(Boolean).join(" · ");
-    if (p.kind === "event" && p.iso) return { date: shortDate(p.iso), title: p.title, day: DAY[at(p.iso).getUTCDay()], sub };
+    if (p.kind === "event" && p.iso) return { date: shortDate(p.iso), title: p.title, day: DAY[weekday(p.iso)], sub };
     return { date: p.kind === "film" ? "Showing" : "Any night", title: p.title, sub: [p.where, p.price].filter(Boolean).join(" · ") };
   });
   return {
-    layout: "list",
+    layout: "schedule",
     theme,
     format,
     eyebrow: `${shortDate(days[0])} – ${shortDate(days[2])}`,
@@ -184,7 +145,7 @@ export async function quickFlyer(db: SupabaseClient, kind: "venue" | "event", id
     if (!e) return null;
     const title = tidyName(e.title);
     const place = [e.venues?.name ? tidyName(e.venues.name) : null, e.venues?.areas?.name ?? e.areas?.name ?? null].filter(Boolean).join(", ");
-    const when = [`${LONG_DAY[at(e.event_date).getUTCDay()]} ${shortDate(e.event_date)}`, time12(e.start_time)].filter(Boolean).join(", ");
+    const when = [`${LONG_DAY[weekday(e.event_date)]} ${shortDate(e.event_date)}`, time12(e.start_time)].filter(Boolean).join(", ");
     const price = e.cost_ghs == null ? null : Number(e.cost_ghs) === 0 ? "Free entry" : `GHS ${Math.round(Number(e.cost_ghs))} a person`;
     const caption = [
       `${title}${place ? ` at ${place}` : ""}, ${when}.${price ? ` ${price}.` : ""}${tag(e.venues?.instagram_handle)}`,

@@ -2,7 +2,7 @@ import Link from "next/link";
 import { adminDataClient } from "@/lib/adminAuth";
 import { weekendCaptions, weekendPicks } from "@/lib/weekendPost";
 import { lineup, lineupCaption, lineupSections, rangeLabel } from "@/lib/socialPosts";
-import { THEMES, SIZES, type FlyerFormat, type FlyerSpec, type FlyerTheme } from "@/lib/flyer";
+import { SCHEDULE_ROWS, THEMES, SIZES, type FlyerFormat, type FlyerSpec, type FlyerTheme } from "@/lib/flyer";
 import { flyerParam } from "@/lib/flyerLink";
 import { CopyBox } from "@/components/admin/CopyBox";
 
@@ -33,15 +33,24 @@ export default async function SocialPage({ searchParams }: { searchParams: { the
   const nm = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
   const nmEnd = iso(new Date(Date.UTC(nm.getUTCFullYear(), nm.getUTCMonth() + 1, 0)));
   const monthName = MONTH[nm.getUTCMonth()];
-  const max = format === "story" ? 18 : format === "square" ? 9 : 13;
+  /*
+   * Each lineup as a schedule (owner, 18 Dec 2026: ribbons, a date block
+   * each), which holds fewer dates than a list; the list of up to 13 stays a
+   * link for when more should go on one picture.
+   */
+  const longMax = format === "story" ? 18 : format === "square" ? 9 : 13;
   const lineups = await Promise.all(
     [
       { key: "next4", title: "Coming up", title2: "in Accra.", from: today, to: in4 },
       { key: "month", title: monthName, title2: "in Accra.", from: iso(nm), to: nmEnd },
     ].map(async (l) => {
-      const { items, total } = await lineup(db, l.from, l.to, max);
-      const spec: FlyerSpec = { layout: "list", theme, format, eyebrow: rangeLabel(l.from, l.to), title: l.title, title2: l.title2, sections: lineupSections(items), cta: "Plan it on the Duro! app" };
-      return { ...l, items, total, d: flyerParam(spec), caption: lineupCaption(`${l.title} ${l.title2.replace(/\.$/, "")},`, l.from, l.to, items) };
+      const { items: long, total, top } = await lineup(db, l.from, l.to, longMax);
+      // The schedule's dates are the best of the same read: those with a place, a price and a photo first.
+      const items = top(SCHEDULE_ROWS[format]);
+      const common = { theme, format, eyebrow: rangeLabel(l.from, l.to), title: l.title, title2: l.title2, cta: "Plan it on the Duro! app" };
+      const spec: FlyerSpec = { ...common, layout: "schedule", sections: lineupSections(items) };
+      const listSpec: FlyerSpec = { ...common, layout: "list", sections: lineupSections(long) };
+      return { ...l, items, long, total, d: flyerParam(spec), listD: flyerParam(listSpec), caption: lineupCaption(`${l.title} ${l.title2.replace(/\.$/, "")},`, l.from, l.to, items) };
     })
   );
   // The blog (0116): the newest posts, to share each morning.
@@ -135,7 +144,7 @@ export default async function SocialPage({ searchParams }: { searchParams: { the
           </h2>
           <p className="mt-1 text-[13px] text-mutedbrown">
             {l.items.length
-              ? `One-off events only, weekly nights left out. ${l.total > l.items.length ? `${l.items.length} of ${l.total} fit on the picture; the ones with a place, a price and a photo come first.` : `All ${l.total}.`}`
+              ? `One-off events only, weekly nights left out. ${l.total > l.items.length ? `${l.items.length} of ${l.total} fit on the picture; the ones with a place, a price and a photo come first. The list version holds ${l.long.length}.` : `All ${l.total}.`}`
               : "Nothing one-off listed for these dates yet."}
           </p>
           {l.items.length ? (
@@ -145,13 +154,18 @@ export default async function SocialPage({ searchParams }: { searchParams: { the
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={`/api/flyer?d=${l.d}`} alt={`${l.title} ${l.title2}`} className={`${aspect} w-full object-cover`} loading="lazy" />
                 </a>
-                <div className="mt-2 flex gap-2">
+                <div className="mt-2 flex flex-wrap gap-2">
                   <a href={`/api/flyer?d=${l.d}&download=1`} className="btn btnsm">
                     Download
                   </a>
                   <Link href={`/admin/social/flyers?d=${l.d}`} className="btn2 btnsm">
                     Edit in Flyer maker
                   </Link>
+                  {l.total > l.items.length ? (
+                    <a href={`/api/flyer?d=${l.listD}`} target="_blank" rel="noopener" className="btn2 btnsm">
+                      As a list of {l.long.length}
+                    </a>
+                  ) : null}
                 </div>
               </div>
               <CopyBox title="Caption" text={l.caption} />

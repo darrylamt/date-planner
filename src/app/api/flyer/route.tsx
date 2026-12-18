@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { NextResponse } from "next/server";
 import { requireStaff } from "@/lib/adminAuth";
-import { renderFlyer, type FlyerSpec } from "@/lib/flyer";
+import { FLYER_FORMATS, FLYER_THEMES, renderFlyer, type FlyerSpec } from "@/lib/flyer";
 
 /*
  * The Flyer maker's picture (Admin → Social). Staff with the social role, and
@@ -18,14 +18,16 @@ export const dynamic = "force-dynamic";
 // Shortened, not refused: a long name from the catalogue still draws (the renderer adds the …).
 const text = (n: number) => z.string().transform((s) => s.trim().slice(0, n));
 const common = {
-  theme: z.enum(["rose", "night", "gold", "green"]).default("rose"),
-  format: z.enum(["post", "story", "square"]).default("post"),
+  theme: z.enum(FLYER_THEMES).default("rose"),
+  format: z.enum(FLYER_FORMATS).default("post"),
   eyebrow: text(60).optional(),
   cta: text(50).optional(),
 };
 const row = z.object({ date: text(16), title: text(60), day: text(12).optional(), sub: text(80).optional() });
+const lineup = { title: text(30), title2: text(30).optional(), sections: z.array(z.object({ heading: text(20).optional(), rows: z.array(row).max(24) })).max(4) };
 const spec = z.discriminatedUnion("layout", [
-  z.object({ ...common, layout: z.literal("list"), title: text(30), title2: text(30).optional(), sections: z.array(z.object({ heading: text(20).optional(), rows: z.array(row).max(24) })).max(4) }),
+  z.object({ ...common, layout: z.literal("list"), ...lineup }),
+  z.object({ ...common, layout: z.literal("schedule"), ...lineup }),
   z.object({
     ...common,
     layout: z.literal("photo"),
