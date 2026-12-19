@@ -1,0 +1,454 @@
+<Rive version="1" kind="fragment">
+    <!--
+        Duro! onboarding character (19 Dec 2026). An original round mascot, drawn by hand
+        in shapes. The app sets the Onboarding view model:
+          step   0 waves hello, 1 holds a map pin, 2 flips a coin (real prices)
+          cheer  fire it on "Get started": a jump and confetti
+          accent the body and arms, so the character wears the app's colour
+        The words and buttons stay in the app, as native text.
+    -->
+    <Artboard defaultStateMachineId="0:7" styleId="0:5" viewModelId="0:40" viewModelInstanceId="0:41" width="360" height="360" name="Onboarding" id="0:2">
+        <LayoutComponentStyle name="Artboard Style" id="0:5"/>
+
+        <!-- Confetti, in front of everything; hidden until cheer. -->
+        <Node x="180" y="130" opacity="0" name="Confetti" id="0:30">
+            <Shape name="C1" id="0:31">
+                <Rectangle width="10" height="16" cornerRadiusTL="2" name="Path"/>
+                <Fill name="Fill"><SolidColor colorValue="FFF5B02E" name="C"/></Fill>
+            </Shape>
+            <Shape name="C2" id="0:32">
+                <Rectangle width="10" height="16" cornerRadiusTL="2" name="Path"/>
+                <Fill name="Fill"><SolidColor colorValue="FF2BB673" name="C"/></Fill>
+            </Shape>
+            <Shape name="C3" id="0:33">
+                <Ellipse width="12" height="12" name="Path"/>
+                <Fill name="Fill"><SolidColor colorValue="FFE5484D" name="C"/></Fill>
+            </Shape>
+            <Shape name="C4" id="0:34">
+                <Rectangle width="10" height="16" cornerRadiusTL="2" name="Path"/>
+                <Fill name="Fill"><SolidColor colorValue="FF3B82F6" name="C"/></Fill>
+            </Shape>
+            <Shape name="C5" id="0:35">
+                <Ellipse width="12" height="12" name="Path"/>
+                <Fill name="Fill"><SolidColor colorValue="FFF5B02E" name="C"/></Fill>
+            </Shape>
+            <Shape name="C6" id="0:36">
+                <Rectangle width="10" height="16" cornerRadiusTL="2" name="Path"/>
+                <Fill name="Fill"><SolidColor colorValue="FFE5484D" name="C"/></Fill>
+            </Shape>
+        </Node>
+
+        <!-- Step 1: a map pin over the right hand. -->
+        <Node x="262" y="92" opacity="0" name="Pin" id="0:20">
+            <Shape y="-6" name="Pin Dot">
+                <Ellipse width="14" height="14" name="Path"/>
+                <Fill name="Fill"><SolidColor colorValue="FFFFFFFF" name="C"/></Fill>
+            </Shape>
+            <Shape y="-6" name="Pin Head">
+                <Ellipse width="40" height="40" name="Path"/>
+                <Fill name="Fill"><SolidColor colorValue="FFE5484D" name="C"/></Fill>
+            </Shape>
+            <Shape y="18" rotation="3.1415927" name="Pin Tip">
+                <Triangle width="26" height="22" name="Path"/>
+                <Fill name="Fill"><SolidColor colorValue="FFE5484D" name="C"/></Fill>
+            </Shape>
+        </Node>
+
+        <!-- Step 2: a coin over the left hand. -->
+        <Node x="96" y="96" opacity="0" name="Coin" id="0:21">
+            <Shape name="Coin Face">
+                <Ellipse width="30" height="30" name="Path"/>
+                <Fill name="Fill"><SolidColor colorValue="FFE09A1A" name="C"/></Fill>
+            </Shape>
+            <Shape name="Coin Rim">
+                <Ellipse width="46" height="46" name="Path"/>
+                <Fill name="Fill"><SolidColor colorValue="FFF5B02E" name="C"/></Fill>
+            </Shape>
+        </Node>
+
+        <!-- The character. -->
+        <Node x="180" y="200" name="Duro" id="0:10">
+            <Node y="-20" name="Eyes" id="0:13">
+                <Shape x="-26" y="4" name="Pupil L" id="0:14">
+                    <Ellipse width="16" height="18" name="Path"/>
+                    <Fill name="Fill"><SolidColor colorValue="FF1F1A17" name="C"/></Fill>
+                </Shape>
+                <Shape x="30" y="4" name="Pupil R" id="0:15">
+                    <Ellipse width="16" height="18" name="Path"/>
+                    <Fill name="Fill"><SolidColor colorValue="FF1F1A17" name="C"/></Fill>
+                </Shape>
+                <Shape x="-28" name="Eye L">
+                    <Ellipse width="34" height="40" name="Path"/>
+                    <Fill name="Fill"><SolidColor colorValue="FFFFFFFF" name="C"/></Fill>
+                </Shape>
+                <Shape x="28" name="Eye R">
+                    <Ellipse width="34" height="40" name="Path"/>
+                    <Fill name="Fill"><SolidColor colorValue="FFFFFFFF" name="C"/></Fill>
+                </Shape>
+            </Node>
+            <!-- A smile: the mouth's top half hidden under a patch of body colour. -->
+            <Shape y="20" name="Smile Cover" id="0:19">
+                <Ellipse width="44" height="18" name="Path"/>
+                <Fill name="Fill">
+                    <SolidColor colorValue="FFFF6B3D" name="Cover Colour">
+                        <DataBindContext sourcePathIds="0:40-0:44" propertyKey="37"/>
+                    </SolidColor>
+                </Fill>
+            </Shape>
+            <Shape y="26" name="Mouth" id="0:16">
+                <Ellipse width="36" height="22" name="Path"/>
+                <Fill name="Fill"><SolidColor colorValue="FF1F1A17" name="C"/></Fill>
+            </Shape>
+            <Shape x="-50" y="24" name="Cheek L">
+                <Ellipse width="18" height="10" name="Path"/>
+                <Fill name="Fill"><SolidColor colorValue="66FF7A8A" name="C"/></Fill>
+            </Shape>
+            <Shape x="50" y="24" name="Cheek R">
+                <Ellipse width="18" height="10" name="Path"/>
+                <Fill name="Fill"><SolidColor colorValue="66FF7A8A" name="C"/></Fill>
+            </Shape>
+            <Shape y="56" name="Belly">
+                <Ellipse width="84" height="34" name="Path"/>
+                <Fill name="Fill"><SolidColor colorValue="40FFFFFF" name="C"/></Fill>
+            </Shape>
+            <Shape name="Body" id="0:11">
+                <Rectangle width="150" height="150" cornerRadiusTL="64" name="Path"/>
+                <Fill name="Fill">
+                    <SolidColor colorValue="FFFF6B3D" name="Body Colour">
+                        <DataBindContext sourcePathIds="0:40-0:44" propertyKey="37"/>
+                    </SolidColor>
+                </Fill>
+            </Shape>
+            <!-- Arms pivot at the shoulder: the rectangle hangs down from the shape's origin. -->
+            <Shape x="70" y="0" name="Arm R" id="0:18">
+                <Rectangle width="24" height="58" cornerRadiusTL="12" originY="0" name="Path"/>
+                <Fill name="Fill">
+                    <SolidColor colorValue="FFFF6B3D" name="Arm Colour">
+                        <DataBindContext sourcePathIds="0:40-0:44" propertyKey="37"/>
+                    </SolidColor>
+                </Fill>
+            </Shape>
+            <Shape x="-70" y="0" name="Arm L" id="0:17">
+                <Rectangle width="24" height="58" cornerRadiusTL="12" originY="0" name="Path"/>
+                <Fill name="Fill">
+                    <SolidColor colorValue="FFFF6B3D" name="Arm Colour">
+                        <DataBindContext sourcePathIds="0:40-0:44" propertyKey="37"/>
+                    </SolidColor>
+                </Fill>
+            </Shape>
+        </Node>
+
+        <!-- Ground shadow, behind it all; it shrinks as the character rises. -->
+        <Shape x="180" y="292" name="Shadow" id="0:9">
+            <Ellipse width="120" height="16" name="Path"/>
+            <Fill name="Fill"><SolidColor colorValue="22000000" name="C"/></Fill>
+        </Shape>
+
+        <StateMachine name="Onboarding" id="0:7">
+            <!-- Which page: a pose per step, chosen by the step number. -->
+            <StateMachineLayer name="Step" id="0:8">
+                <AnyState x="0" y="-150"/>
+                <ExitState x="600" y="-150"/>
+                <EntryState x="0" y="0">
+                    <StateTransition stateToId="0:70"/>
+                </EntryState>
+                <AnimationState x="200" y="0" animationId="0:60" id="0:70">
+                    <StateTransition stateToId="0:71" duration="350" enableEarlyExit="true">
+                        <TransitionViewModelCondition opValue="equal">
+                            <TransitionPropertyViewModelComparator>
+                                <BindablePropertyNumber><DataBindContext sourcePathIds="0:40-0:42" propertyKey="636"/></BindablePropertyNumber>
+                            </TransitionPropertyViewModelComparator>
+                            <TransitionValueNumberComparator value="1"/>
+                        </TransitionViewModelCondition>
+                    </StateTransition>
+                    <StateTransition stateToId="0:72" duration="350" enableEarlyExit="true">
+                        <TransitionViewModelCondition opValue="equal">
+                            <TransitionPropertyViewModelComparator>
+                                <BindablePropertyNumber><DataBindContext sourcePathIds="0:40-0:42" propertyKey="636"/></BindablePropertyNumber>
+                            </TransitionPropertyViewModelComparator>
+                            <TransitionValueNumberComparator value="2"/>
+                        </TransitionViewModelCondition>
+                    </StateTransition>
+                </AnimationState>
+                <AnimationState x="400" y="0" animationId="0:61" id="0:71">
+                    <StateTransition stateToId="0:70" duration="350" enableEarlyExit="true">
+                        <TransitionViewModelCondition opValue="equal">
+                            <TransitionPropertyViewModelComparator>
+                                <BindablePropertyNumber><DataBindContext sourcePathIds="0:40-0:42" propertyKey="636"/></BindablePropertyNumber>
+                            </TransitionPropertyViewModelComparator>
+                            <TransitionValueNumberComparator value="0"/>
+                        </TransitionViewModelCondition>
+                    </StateTransition>
+                    <StateTransition stateToId="0:72" duration="350" enableEarlyExit="true">
+                        <TransitionViewModelCondition opValue="equal">
+                            <TransitionPropertyViewModelComparator>
+                                <BindablePropertyNumber><DataBindContext sourcePathIds="0:40-0:42" propertyKey="636"/></BindablePropertyNumber>
+                            </TransitionPropertyViewModelComparator>
+                            <TransitionValueNumberComparator value="2"/>
+                        </TransitionViewModelCondition>
+                    </StateTransition>
+                </AnimationState>
+                <AnimationState x="600" y="0" animationId="0:62" id="0:72">
+                    <StateTransition stateToId="0:70" duration="350" enableEarlyExit="true">
+                        <TransitionViewModelCondition opValue="equal">
+                            <TransitionPropertyViewModelComparator>
+                                <BindablePropertyNumber><DataBindContext sourcePathIds="0:40-0:42" propertyKey="636"/></BindablePropertyNumber>
+                            </TransitionPropertyViewModelComparator>
+                            <TransitionValueNumberComparator value="0"/>
+                        </TransitionViewModelCondition>
+                    </StateTransition>
+                    <StateTransition stateToId="0:71" duration="350" enableEarlyExit="true">
+                        <TransitionViewModelCondition opValue="equal">
+                            <TransitionPropertyViewModelComparator>
+                                <BindablePropertyNumber><DataBindContext sourcePathIds="0:40-0:42" propertyKey="636"/></BindablePropertyNumber>
+                            </TransitionPropertyViewModelComparator>
+                            <TransitionValueNumberComparator value="1"/>
+                        </TransitionViewModelCondition>
+                    </StateTransition>
+                </AnimationState>
+            </StateMachineLayer>
+
+            <!-- Blinking, all the time, on its own layer. -->
+            <StateMachineLayer name="Blink" id="0:80">
+                <AnyState x="0" y="-150"/>
+                <ExitState x="400" y="-150"/>
+                <EntryState x="0" y="0">
+                    <StateTransition stateToId="0:81"/>
+                </EntryState>
+                <AnimationState x="200" y="0" animationId="0:63" id="0:81"/>
+            </StateMachineLayer>
+
+            <!-- Cheer: rests until the trigger, jumps once, rests again. Later layer, so it wins the jump. -->
+            <StateMachineLayer name="Cheer" id="0:90">
+                <AnyState x="0" y="-150"/>
+                <ExitState x="600" y="-150"/>
+                <EntryState x="0" y="0">
+                    <StateTransition stateToId="0:91"/>
+                </EntryState>
+                <AnimationState x="200" y="0" animationId="0:65" id="0:91">
+                    <StateTransition stateToId="0:92">
+                        <TransitionViewModelCondition>
+                            <TransitionPropertyViewModelComparator>
+                                <BindablePropertyTrigger><DataBindContext sourcePathIds="0:40-0:43" propertyKey="686"/></BindablePropertyTrigger>
+                            </TransitionPropertyViewModelComparator>
+                            <TransitionValueTriggerComparator/>
+                        </TransitionViewModelCondition>
+                    </StateTransition>
+                </AnimationState>
+                <AnimationState x="400" y="0" animationId="0:64" reset="true" id="0:92">
+                    <StateTransition stateToId="0:91" enableExitTime="true" exitTimeIsPercetange="true" exitTime="100"/>
+                </AnimationState>
+            </StateMachineLayer>
+        </StateMachine>
+
+        <!-- Step 0: a bob and a wave of the right arm. -->
+        <LinearAnimation loopValue="loop" duration="120" name="Wave" id="0:60">
+            <KeyedObject objectId="0:10">
+                <KeyedProperty property="y">
+                    <KeyFrameDouble value="200" frame="0" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble value="194" frame="60" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble value="200" frame="120" interpolationType="linear"/>
+                </KeyedProperty>
+            </KeyedObject>
+            <KeyedObject objectId="0:18">
+                <KeyedProperty property="rotation">
+                    <KeyFrameDouble value="-2.1" frame="0" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble value="-2.75" frame="30" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble value="-2.1" frame="60" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble value="-2.75" frame="90" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble value="-2.1" frame="120" interpolationType="linear"/>
+                </KeyedProperty>
+            </KeyedObject>
+            <KeyedObject objectId="0:17">
+                <KeyedProperty property="rotation"><KeyFrameDouble value="0.15" frame="0" interpolationType="hold"/></KeyedProperty>
+            </KeyedObject>
+            <KeyedObject objectId="0:20">
+                <KeyedProperty property="opacity"><KeyFrameDouble value="0" frame="0" interpolationType="hold"/></KeyedProperty>
+            </KeyedObject>
+            <KeyedObject objectId="0:21">
+                <KeyedProperty property="opacity"><KeyFrameDouble value="0" frame="0" interpolationType="hold"/></KeyedProperty>
+            </KeyedObject>
+        </LinearAnimation>
+
+        <!-- Step 1: the right arm holds up a map pin that bobs. -->
+        <LinearAnimation loopValue="loop" duration="120" name="Pin" id="0:61">
+            <KeyedObject objectId="0:10">
+                <KeyedProperty property="y">
+                    <KeyFrameDouble value="200" frame="0" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble value="196" frame="60" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble value="200" frame="120" interpolationType="linear"/>
+                </KeyedProperty>
+            </KeyedObject>
+            <KeyedObject objectId="0:18">
+                <KeyedProperty property="rotation"><KeyFrameDouble value="-2.55" frame="0" interpolationType="hold"/></KeyedProperty>
+            </KeyedObject>
+            <KeyedObject objectId="0:17">
+                <KeyedProperty property="rotation"><KeyFrameDouble value="0.15" frame="0" interpolationType="hold"/></KeyedProperty>
+            </KeyedObject>
+            <KeyedObject objectId="0:20">
+                <KeyedProperty property="opacity"><KeyFrameDouble value="1" frame="0" interpolationType="hold"/></KeyedProperty>
+                <KeyedProperty property="y">
+                    <KeyFrameDouble value="92" frame="0" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble value="84" frame="60" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble value="92" frame="120" interpolationType="linear"/>
+                </KeyedProperty>
+            </KeyedObject>
+            <KeyedObject objectId="0:21">
+                <KeyedProperty property="opacity"><KeyFrameDouble value="0" frame="0" interpolationType="hold"/></KeyedProperty>
+            </KeyedObject>
+            <!-- Looks up at the pin. -->
+            <KeyedObject objectId="0:14">
+                <KeyedProperty property="y"><KeyFrameDouble value="-2" frame="0" interpolationType="hold"/></KeyedProperty>
+                <KeyedProperty property="x"><KeyFrameDouble value="-22" frame="0" interpolationType="hold"/></KeyedProperty>
+            </KeyedObject>
+            <KeyedObject objectId="0:15">
+                <KeyedProperty property="y"><KeyFrameDouble value="-2" frame="0" interpolationType="hold"/></KeyedProperty>
+                <KeyedProperty property="x"><KeyFrameDouble value="34" frame="0" interpolationType="hold"/></KeyedProperty>
+            </KeyedObject>
+        </LinearAnimation>
+
+        <!-- Step 2: the left arm flips a coin: real prices. -->
+        <LinearAnimation loopValue="loop" duration="120" name="Coin" id="0:62">
+            <KeyedObject objectId="0:10">
+                <KeyedProperty property="y">
+                    <KeyFrameDouble value="200" frame="0" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble value="196" frame="60" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble value="200" frame="120" interpolationType="linear"/>
+                </KeyedProperty>
+            </KeyedObject>
+            <KeyedObject objectId="0:17">
+                <KeyedProperty property="rotation"><KeyFrameDouble value="2.55" frame="0" interpolationType="hold"/></KeyedProperty>
+            </KeyedObject>
+            <KeyedObject objectId="0:18">
+                <KeyedProperty property="rotation"><KeyFrameDouble value="-0.15" frame="0" interpolationType="hold"/></KeyedProperty>
+            </KeyedObject>
+            <KeyedObject objectId="0:20">
+                <KeyedProperty property="opacity"><KeyFrameDouble value="0" frame="0" interpolationType="hold"/></KeyedProperty>
+            </KeyedObject>
+            <KeyedObject objectId="0:21">
+                <KeyedProperty property="opacity"><KeyFrameDouble value="1" frame="0" interpolationType="hold"/></KeyedProperty>
+                <KeyedProperty property="scaleX">
+                    <KeyFrameDouble value="1" frame="0" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble value="0.12" frame="30" interpolationType="cubic"><CubicEaseInterpolator x1="0.42" y1="0" x2="0.58" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble value="1" frame="60" interpolationType="linear"/>
+                    <KeyFrameDouble value="1" frame="120" interpolationType="linear"/>
+                </KeyedProperty>
+                <KeyedProperty property="y">
+                    <KeyFrameDouble value="96" frame="0" interpolationType="cubic"><CubicEaseInterpolator x1="0.2" y1="0" x2="0.4" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble value="60" frame="30" interpolationType="cubic"><CubicEaseInterpolator x1="0.6" y1="0" x2="0.8" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble value="96" frame="60" interpolationType="linear"/>
+                    <KeyFrameDouble value="96" frame="120" interpolationType="linear"/>
+                </KeyedProperty>
+            </KeyedObject>
+            <!-- Watches the coin. -->
+            <KeyedObject objectId="0:14">
+                <KeyedProperty property="x"><KeyFrameDouble value="-32" frame="0" interpolationType="hold"/></KeyedProperty>
+                <KeyedProperty property="y"><KeyFrameDouble value="-2" frame="0" interpolationType="hold"/></KeyedProperty>
+            </KeyedObject>
+            <KeyedObject objectId="0:15">
+                <KeyedProperty property="x"><KeyFrameDouble value="24" frame="0" interpolationType="hold"/></KeyedProperty>
+                <KeyedProperty property="y"><KeyFrameDouble value="-2" frame="0" interpolationType="hold"/></KeyedProperty>
+            </KeyedObject>
+        </LinearAnimation>
+
+        <!-- A blink every four seconds. -->
+        <LinearAnimation loopValue="loop" duration="240" name="Blink" id="0:63">
+            <KeyedObject objectId="0:13">
+                <KeyedProperty property="scaleY">
+                    <KeyFrameDouble value="1" frame="0" interpolationType="linear"/>
+                    <KeyFrameDouble value="1" frame="200" interpolationType="linear"/>
+                    <KeyFrameDouble value="0.1" frame="206" interpolationType="linear"/>
+                    <KeyFrameDouble value="1" frame="212" interpolationType="linear"/>
+                    <KeyFrameDouble value="1" frame="240" interpolationType="linear"/>
+                </KeyedProperty>
+            </KeyedObject>
+        </LinearAnimation>
+
+        <!-- The jump on cheer, with confetti bursting out and falling away. -->
+        <LinearAnimation duration="66" name="Cheer" id="0:64">
+            <KeyedObject objectId="0:10">
+                <KeyedProperty property="y">
+                    <KeyFrameDouble value="200" frame="0" interpolationType="cubic"><CubicEaseInterpolator x1="0.2" y1="0" x2="0.4" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble value="150" frame="20" interpolationType="cubic"><CubicEaseInterpolator x1="0.6" y1="0" x2="0.8" y2="1"/></KeyFrameDouble>
+                    <KeyFrameDouble value="200" frame="40" interpolationType="linear"/>
+                    <KeyFrameDouble value="200" frame="66" interpolationType="linear"/>
+                </KeyedProperty>
+                <KeyedProperty property="scaleY">
+                    <KeyFrameDouble value="0.88" frame="0" interpolationType="linear"/>
+                    <KeyFrameDouble value="1.06" frame="10" interpolationType="linear"/>
+                    <KeyFrameDouble value="1" frame="20" interpolationType="linear"/>
+                    <KeyFrameDouble value="0.9" frame="40" interpolationType="linear"/>
+                    <KeyFrameDouble value="1" frame="50" interpolationType="linear"/>
+                </KeyedProperty>
+            </KeyedObject>
+            <KeyedObject objectId="0:18">
+                <KeyedProperty property="rotation"><KeyFrameDouble value="-2.7" frame="0" interpolationType="hold"/></KeyedProperty>
+            </KeyedObject>
+            <KeyedObject objectId="0:17">
+                <KeyedProperty property="rotation"><KeyFrameDouble value="2.7" frame="0" interpolationType="hold"/></KeyedProperty>
+            </KeyedObject>
+            <KeyedObject objectId="0:16">
+                <KeyedProperty property="scaleY">
+                    <KeyFrameDouble value="1.6" frame="0" interpolationType="hold"/>
+                    <KeyFrameDouble value="1" frame="50" interpolationType="hold"/>
+                </KeyedProperty>
+            </KeyedObject>
+            <KeyedObject objectId="0:9">
+                <KeyedProperty property="scaleX">
+                    <KeyFrameDouble value="1" frame="0" interpolationType="linear"/>
+                    <KeyFrameDouble value="0.6" frame="20" interpolationType="linear"/>
+                    <KeyFrameDouble value="1" frame="40" interpolationType="linear"/>
+                </KeyedProperty>
+            </KeyedObject>
+            <KeyedObject objectId="0:30">
+                <KeyedProperty property="opacity">
+                    <KeyFrameDouble value="1" frame="0" interpolationType="linear"/>
+                    <KeyFrameDouble value="1" frame="40" interpolationType="linear"/>
+                    <KeyFrameDouble value="0" frame="66" interpolationType="linear"/>
+                </KeyedProperty>
+            </KeyedObject>
+            <KeyedObject objectId="0:31">
+                <KeyedProperty property="x"><KeyFrameDouble value="0" frame="0" interpolationType="linear"/><KeyFrameDouble value="-110" frame="66" interpolationType="linear"/></KeyedProperty>
+                <KeyedProperty property="y"><KeyFrameDouble value="0" frame="0" interpolationType="linear"/><KeyFrameDouble value="-70" frame="24" interpolationType="linear"/><KeyFrameDouble value="40" frame="66" interpolationType="linear"/></KeyedProperty>
+                <KeyedProperty property="rotation"><KeyFrameDouble value="0" frame="0" interpolationType="linear"/><KeyFrameDouble value="6" frame="66" interpolationType="linear"/></KeyedProperty>
+            </KeyedObject>
+            <KeyedObject objectId="0:32">
+                <KeyedProperty property="x"><KeyFrameDouble value="0" frame="0" interpolationType="linear"/><KeyFrameDouble value="110" frame="66" interpolationType="linear"/></KeyedProperty>
+                <KeyedProperty property="y"><KeyFrameDouble value="0" frame="0" interpolationType="linear"/><KeyFrameDouble value="-80" frame="24" interpolationType="linear"/><KeyFrameDouble value="30" frame="66" interpolationType="linear"/></KeyedProperty>
+                <KeyedProperty property="rotation"><KeyFrameDouble value="0" frame="0" interpolationType="linear"/><KeyFrameDouble value="-5" frame="66" interpolationType="linear"/></KeyedProperty>
+            </KeyedObject>
+            <KeyedObject objectId="0:33">
+                <KeyedProperty property="x"><KeyFrameDouble value="0" frame="0" interpolationType="linear"/><KeyFrameDouble value="-50" frame="66" interpolationType="linear"/></KeyedProperty>
+                <KeyedProperty property="y"><KeyFrameDouble value="0" frame="0" interpolationType="linear"/><KeyFrameDouble value="-100" frame="24" interpolationType="linear"/><KeyFrameDouble value="10" frame="66" interpolationType="linear"/></KeyedProperty>
+            </KeyedObject>
+            <KeyedObject objectId="0:34">
+                <KeyedProperty property="x"><KeyFrameDouble value="0" frame="0" interpolationType="linear"/><KeyFrameDouble value="55" frame="66" interpolationType="linear"/></KeyedProperty>
+                <KeyedProperty property="y"><KeyFrameDouble value="0" frame="0" interpolationType="linear"/><KeyFrameDouble value="-105" frame="24" interpolationType="linear"/><KeyFrameDouble value="0" frame="66" interpolationType="linear"/></KeyedProperty>
+                <KeyedProperty property="rotation"><KeyFrameDouble value="0" frame="0" interpolationType="linear"/><KeyFrameDouble value="4" frame="66" interpolationType="linear"/></KeyedProperty>
+            </KeyedObject>
+            <KeyedObject objectId="0:35">
+                <KeyedProperty property="x"><KeyFrameDouble value="0" frame="0" interpolationType="linear"/><KeyFrameDouble value="-140" frame="66" interpolationType="linear"/></KeyedProperty>
+                <KeyedProperty property="y"><KeyFrameDouble value="0" frame="0" interpolationType="linear"/><KeyFrameDouble value="-40" frame="24" interpolationType="linear"/><KeyFrameDouble value="70" frame="66" interpolationType="linear"/></KeyedProperty>
+            </KeyedObject>
+            <KeyedObject objectId="0:36">
+                <KeyedProperty property="x"><KeyFrameDouble value="0" frame="0" interpolationType="linear"/><KeyFrameDouble value="140" frame="66" interpolationType="linear"/></KeyedProperty>
+                <KeyedProperty property="y"><KeyFrameDouble value="0" frame="0" interpolationType="linear"/><KeyFrameDouble value="-45" frame="24" interpolationType="linear"/><KeyFrameDouble value="80" frame="66" interpolationType="linear"/></KeyedProperty>
+                <KeyedProperty property="rotation"><KeyFrameDouble value="0" frame="0" interpolationType="linear"/><KeyFrameDouble value="-6" frame="66" interpolationType="linear"/></KeyedProperty>
+            </KeyedObject>
+        </LinearAnimation>
+
+        <!-- Nothing: the cheer layer waits here. -->
+        <LinearAnimation duration="1" name="Rest" id="0:65"/>
+    </Artboard>
+
+    <ViewModel defaultInstanceId="0:41" name="Onboarding" id="0:40">
+        <ViewModelPropertyNumber name="step" id="0:42"/>
+        <ViewModelPropertyTrigger name="cheer" id="0:43"/>
+        <ViewModelPropertyColor name="accent" id="0:44"/>
+        <ViewModelInstance exports="true" name="Default" id="0:41">
+            <ViewModelInstanceNumber propertyValue="0" viewModelPropertyId="0:42"/>
+            <ViewModelInstanceTrigger viewModelPropertyId="0:43"/>
+            <ViewModelInstanceColor propertyValue="FFFF6B3D" viewModelPropertyId="0:44"/>
+        </ViewModelInstance>
+    </ViewModel>
+</Rive>
