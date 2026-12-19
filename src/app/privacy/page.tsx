@@ -9,7 +9,7 @@ export const metadata = {
   description: "What Duro collects, why, and how to get rid of it.",
 };
 
-const UPDATED = "30 October 2026";
+const UPDATED = "19 December 2026";
 const CONTACT = "support@duroplans.com";
 
 /**
@@ -98,7 +98,11 @@ export default function PrivacyPage() {
           sends it to our server to find the trotro stops and taxi routes, or
           the places, near you. It is used for that one answer and not
           stored. If you open Yango from a plan, the start point is passed to
-          Yango. Duro never reads your location in the background.
+          Yango. In Durobot, it is read only when you tap Share my location:
+          our server turns it into the names of the nearest areas for that one
+          reply, and only those names, never your position, reach the AI
+          provider that writes it. Neither is saved with the conversation.
+          Duro never reads your location in the background.
         </p>
         <p>
           <strong>When you talk to Durobot instead of typing:</strong> the app
