@@ -2688,10 +2688,19 @@ function planWith(
      * lounge can still win an evening slot on score alone, and a family with
      * a seven-year-old sent to a cocktail bar is a plan nobody would keep.
      */
-    const venuesHere =
+    /*
+     * Nor an ice-cream shop past half eleven, standing in for something else.
+     * The late dessert slot becomes a last drink (attempt), but when no bar
+     * fitted, the drink's fallback took any kind of place, and a Christmas
+     * date from 23:30 ended at a frozen-yogurt bar at ten past one (19 Dec
+     * 2026). A dessert stop somebody named keeps its place.
+     */
+    const lateSweet = slotStart >= 23 * 60 + 30 && role !== "dessert";
+    const venuesHere = (
       inputs.occasion === "family_day"
         ? candidates.venues.filter((v) => v.type !== "lounge" || v.vibe_tags.includes("family_friendly"))
-        : candidates.venues;
+        : candidates.venues
+    ).filter((v) => !(lateSweet && v.type === "dessert"));
     const pool = focusTypes.length
       ? venuesHere.filter((v) => focusTypes.includes(v.type))
       : venuesHere.filter((v) => roleTypes.includes(v.type));
@@ -2786,7 +2795,15 @@ function planWith(
          */
         !(beforeMeal && v.type === "dessert")
     );
-    const order = FALLBACK_TYPES[role];
+    /*
+     * And past half eleven the stand-in is a last drink, as the late dessert
+     * slot already is (attempt), where a bar suits the outing: with nothing
+     * left open to do at one in the morning, "something to do" fell back to
+     * a cafe's brownies and milkshakes, labelled dessert (19 Dec 2026).
+     */
+    const lastDrink =
+      lateSweet && role !== "lounge" && role !== "meal" && inputs.occasion !== "family_day" && inputs.occasion !== "business_meeting" && inputs.alcohol !== "none";
+    const order: VenueType[] = lastDrink ? ["lounge", ...FALLBACK_TYPES[role].filter((t) => t !== "lounge")] : FALLBACK_TYPES[role];
     const rank = (t: VenueType) => {
       const i = order.indexOf(t);
       return i === -1 ? order.length : i;
@@ -2804,7 +2821,7 @@ function planWith(
      * close, so it kept winning the dessert stop from behind. So a bar is in a
      * non-bar slot's list only when nothing else could fill it at all.
      */
-    if (role !== "lounge" && !barsMayStandIn) {
+    if (role !== "lounge" && !barsMayStandIn && !lastDrink) {
       return [...preferred, ...rest.filter((o) => o.venue.type !== "lounge")];
     }
     return [...preferred, ...rest];
@@ -2826,6 +2843,16 @@ function planWith(
       if (roles[i] !== "dessert" || nominalStart(roles, i) < 23 * 60 + 30) continue;
       if (inputs.occasion === "family_day" || inputs.occasion === "business_meeting" || inputs.alcohol === "none") roles.splice(i, 1);
       else roles[i] = "lounge";
+    }
+    /*
+     * Nor is something to do, with nothing left open to do: past half eleven
+     * that slot is a last drink too, where a bar suits the outing. Left as it
+     * was, it fell back to a cafe's brownies at one in the morning, labelled
+     * dessert (19 Dec 2026). An event that night still takes its slot over.
+     */
+    const lastDrinkSuits = inputs.occasion !== "family_day" && inputs.occasion !== "business_meeting" && inputs.alcohol !== "none";
+    for (let i = 0; i < roles.length && !named && lastDrinkSuits && !focusTypes.length; i++) {
+      if (roles[i] === "activity" && nominalStart(roles, i) >= 23 * 60 + 30) roles[i] = "lounge";
     }
 
     /*

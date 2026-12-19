@@ -18,6 +18,7 @@ import { checkPlan } from "@/lib/planCheck";
 import { tasteFor, type Taste } from "@/lib/taste";
 import { getCaller } from "@/lib/supabase/server";
 import { BUDGET_MAX, freeToVisit } from "@/lib/budget";
+import { budgetThatWorks, fillsAt } from "@/lib/budgetSearch";
 import { DEFAULT_RADIUS_KM, DEFAULT_WELLNESS_KIND, REACH_FALLBACK_KM, WELLNESS_KINDS, wellnessAllowed } from "@/lib/planConstants";
 import type {
   GenerateResponse,
@@ -55,7 +56,9 @@ async function reachFurther(
   supabase: SupabaseClient,
   inputs: PlanInputs,
   requestStart: number = Date.now(),
-  taste: Taste | null = null
+  taste: Taste | null = null,
+  /** Said first in the plan's note: why this plan is shorter than asked (lateNote). */
+  lead?: string
 ): Promise<NextResponse<GenerateResponse> | null> {
   if (inputs.surpriseMe || inputs.near || !inputs.areaIds.length) return null;
   const chosen = inputs.radiusKm ?? DEFAULT_RADIUS_KM;
@@ -97,6 +100,7 @@ async function reachFurther(
   }
   const missed = movieNotice(wider, plan);
   if (missed) itinerary.notice = itinerary.notice ? `${missed} ${itinerary.notice}` : missed;
+  if (lead) itinerary.notice = itinerary.notice ? `${lead} ${itinerary.notice}` : lead;
   return NextResponse.json({
     status: "ok",
     itinerary,
@@ -120,11 +124,14 @@ async function closestFit(
   supabase: SupabaseClient,
   inputs: PlanInputs,
   requestStart: number,
-  taste: Taste | null
+  taste: Taste | null,
+  /** Said first in the plan's note: why this plan is shorter than asked (lateNote). */
+  lead?: string
 ): Promise<NextResponse<GenerateResponse> | null> {
   if (inputs.budget <= 0 || inputs.eventNight || inputs.occasion === "business_meeting" || (inputs.wellness && wellnessAllowed(inputs))) return null;
   const city = inputs.city || "Accra";
-  const here = inputs.surpriseMe ? city : inputs.near ? "near you" : `in ${listOf(inputs.areaNames)}`;
+  // "In Accra", not "Accra": the note read "wasn't enough for a whole evening Accra".
+  const here = inputs.surpriseMe ? `in ${city}` : inputs.near ? "near you" : `in ${listOf(inputs.areaNames)}`;
   const wide: PlanInputs | null = inputs.surpriseMe ? null : { ...inputs, surpriseMe: true, near: undefined };
   const budgets = [...new Set(CLOSEST_MULTIPLIERS.map((m) => Math.min(BUDGET_MAX, Math.ceil((inputs.budget * m) / 50) * 50)))].filter((b) => b > inputs.budget);
 
@@ -161,9 +168,92 @@ async function closestFit(
           : `This is the closest we could make${elsewhere ? ` across ${city}` : ""}.`;
     const missed = movieNotice(t.inputs, plan);
     if (missed) itinerary.notice = `${missed} ${itinerary.notice}`;
+    if (lead) itinerary.notice = `${lead} ${itinerary.notice}`;
     return NextResponse.json({ status: "ok", itinerary });
   }
   return null;
+}
+
+/*
+ * A late start keeps to the two hours still open, all the way down (owner,
+ * 19 Dec 2026). The shorter evening was always tried first, but the last
+ * retries went back to the four hours asked for. On Christmas night from
+ * 23:30 that meant places open until half past three, so nothing fitted at
+ * any budget, while the two hours that are open fitted at GHS 550.
+ */
+function lateStart(inputs: PlanInputs): boolean {
+  const [h, m] = inputs.startTime.split(":").map(Number);
+  return h * 60 + m >= 20 * 60 && inputs.hours > 2;
+}
+const lateNote = (startTime: string) => `Most places close not long after ${startTime}, so this plan covers the two hours that are still open.`;
+
+type Suggestion = Extract<GenerateResponse, { status: "no_match" }>["suggestions"][number];
+
+/** The old guess, half as much again: only for when there was no time left to find the real figure. */
+const guessedNudge = (budget: number) => Math.min(BUDGET_MAX, Math.max(200, Math.ceil((budget * 1.5) / 50) * 50));
+
+/**
+ * The budget button, at a figure that works (budgetThatWorks): none when no
+ * budget would, and the old guess only when there was no time to look.
+ */
+function raiseTo(found: number | null | undefined, budget: number): Suggestion[] {
+  if (found === null) return [];
+  const to = found ?? guessedNudge(budget);
+  return to > budget ? [{ label: `Nudge budget to GHS ${to.toLocaleString()}`, action: "raise_budget", value: to }] : [];
+}
+
+/**
+ * The last answer, when every retry has failed: what would fill it, found by
+ * trying (owner, 19 Dec 2026). It used to say "the spots there run pricier"
+ * and offer half as much again, which sent somebody in Cape Coast round
+ * nine budgets to GHS 10,000 in a town where we price one place.
+ *
+ * Searched across the whole city, because that is the retry's own first
+ * move (closestFit), and above two and a half times the budget, which
+ * closestFit has already tried. When no budget fills it, the gap is ours and
+ * is said so, with "places without menus" only if that would fill it.
+ */
+async function nothingFits(
+  supabase: SupabaseClient,
+  inputs: PlanInputs,
+  areaLabel: string,
+  requestStart: number,
+  taste: Taste | null
+): Promise<NextResponse<GenerateResponse>> {
+  const city = inputs.city || "Accra";
+  const wide: PlanInputs = { ...inputs, surpriseMe: true, near: undefined };
+  const tried = inputs.budget > 0 ? Math.ceil((inputs.budget * 2.5) / 50) * 50 : 0;
+  const found = await budgetThatWorks(supabase, wide, tried, requestStart, taste);
+  // A free plan skips closestFit, so for one, the whole city is still untried.
+  const widen: Suggestion[] =
+    inputs.surpriseMe || (inputs.budget > 0 && found !== undefined) ? [] : [{ label: `Look across all of ${city}`, action: "widen_area" }];
+  const headline = `We couldn't fill the whole evening in ${areaLabel} ${inputs.budget > 0 ? `at GHS ${inputs.budget.toLocaleString()}` : "for free"}.`;
+
+  if (found === undefined) {
+    return NextResponse.json({
+      status: "no_match",
+      headline,
+      message: "Honestly? The spots there run pricier. Try one of these:",
+      suggestions: [...widen, ...raiseTo(undefined, inputs.budget), ...withoutMenus(inputs)],
+    });
+  }
+  if (found !== null) {
+    return NextResponse.json({
+      status: "no_match",
+      headline,
+      message: `GHS ${found.toLocaleString()} is the least we found that fills it.`,
+      suggestions: [...raiseTo(found, inputs.budget), ...widen, ...withoutMenus(inputs)],
+    });
+  }
+  const estimatesWould = inputs.estimates === false && (await fillsAt(supabase, { ...wide, estimates: true, budget: BUDGET_MAX }, requestStart, taste)) === true;
+  return NextResponse.json({
+    status: "no_match",
+    headline: `We don't hold enough prices in ${city} for this one yet.`,
+    message:
+      "No budget would fill it there today, so raising yours won't help." +
+      (estimatesWould ? " Places without menus can, at an estimate." : " We're adding menus every week."),
+    suggestions: [...widen, ...(estimatesWould ? withoutMenus(inputs) : [])],
+  });
 }
 
 /**
@@ -325,6 +415,8 @@ async function generate(req: Request): Promise<NextResponse<GenerateResponse>> {
     if (free < 2) {
       const reached = await reachFurther(supabase, inputs, requestStart, taste);
       if (reached) return reached;
+      // The least that fills it, across the city, rather than a GHS 200 that might not (budgetThatWorks).
+      const found = await budgetThatWorks(supabase, { ...inputs, surpriseMe: true, near: undefined }, 0, requestStart, taste);
       return NextResponse.json({
         status: "no_match",
         headline:
@@ -332,21 +424,26 @@ async function generate(req: Request): Promise<NextResponse<GenerateResponse>> {
             ? `We have no free places recorded in ${areaLabel} yet.`
             : `We only have one free place recorded in ${areaLabel}.`,
         message:
-          "A day out can genuinely cost nothing, but we will not put a venue in a free plan until somebody has confirmed it is free. That is a gap in our catalogue rather than in your answers, and even a small budget opens up the rest of it.",
+          "A day out can genuinely cost nothing, but we will not put a venue in a free plan until somebody has confirmed it is free. That is a gap in our catalogue rather than in your answers" +
+          (found === null ? "." : ", and a small budget opens up the rest of it."),
         suggestions: [
           ...(inputs.surpriseMe
             ? []
             : ([{ label: `Look across all of ${city}`, action: "widen_area" }] as const)),
-          { label: "Nudge budget to GHS 200", action: "raise_budget", value: 200 },
+          ...raiseTo(found, 0),
         ],
       });
     }
   }
 
+  // A late start's retries keep to the two hours still open (lateStart).
+  const retry: PlanInputs = lateStart(inputs) && !inputs.eventNight ? { ...inputs, hours: 2 } : inputs;
+  const lead = retry !== inputs ? lateNote(inputs.startTime) : undefined;
+
   if (candidates.venues.length < 2) {
-    const reached = await reachFurther(supabase, inputs, requestStart, taste);
+    const reached = await reachFurther(supabase, retry, requestStart, taste, lead);
     if (reached) return reached;
-    const closest = await closestFit(supabase, inputs, requestStart, taste);
+    const closest = await closestFit(supabase, retry, requestStart, taste, lead);
     if (closest) return closest;
     /*
      * The whole city already searched and still nothing: a city we are only
@@ -361,20 +458,7 @@ async function generate(req: Request): Promise<NextResponse<GenerateResponse>> {
         suggestions: withoutMenus(inputs),
       });
     }
-    const suggestions: Extract<GenerateResponse, { status: "no_match" }>["suggestions"] = [];
-    // Tapping it searches all of this city (the app sets surpriseMe), so it says so.
-    suggestions.push({ label: `Look across all of ${city}`, action: "widen_area" });
-    const nudge = Math.min(BUDGET_MAX, Math.ceil((inputs.budget * 1.5) / 50) * 50);
-    if (nudge > inputs.budget) {
-      suggestions.push({ label: `Nudge budget to GHS ${nudge}`, action: "raise_budget", value: nudge });
-    }
-    suggestions.push(...withoutMenus(inputs));
-    return NextResponse.json({
-      status: "no_match",
-      headline: `We couldn't fill the whole evening in ${areaLabel} at GHS ${inputs.budget}.`,
-      message: "Honestly? The spots there run pricier. Try one of these:",
-      suggestions,
-    });
+    return nothingFits(supabase, retry, areaLabel, requestStart, taste);
   }
 
   let plan = planItinerary(inputs, candidates);
@@ -409,15 +493,13 @@ async function generate(req: Request): Promise<NextResponse<GenerateResponse>> {
    */
   let softer: string | null = null;
   if (!plan && !inputs.eventNight) {
-    const [sh, sm] = inputs.startTime.split(":").map(Number);
-    const start = sh * 60 + sm;
-    if (start >= 20 * 60 && inputs.hours > 2) {
+    if (lateStart(inputs)) {
       const shorter: PlanInputs = { ...inputs, hours: 2 };
       const p = planItinerary(shorter, candidates);
       if (p) {
         plan = p;
         inputs = shorter;
-        softer = `Most places close not long after ${inputs.startTime}, so this plan covers the two hours that are still open.`;
+        softer = lateNote(inputs.startTime);
       }
     }
     if (!plan && inputs.budget > 0 && inputs.stops !== 1) {
@@ -434,25 +516,10 @@ async function generate(req: Request): Promise<NextResponse<GenerateResponse>> {
   // No arrangement of real venues fits, so say so rather than trimming into
   // something nobody would want. First, the next neighbourhood over.
   if (!plan) {
-    const reached = await reachFurther(supabase, inputs, requestStart, taste);
+    const reached = await reachFurther(supabase, retry, requestStart, taste, lead);
     if (reached) return reached;
-    /*
-     * A floor under the nudge, because half again of nothing is nothing.
-     * A zero budget used to be offered only "widen the area", which cannot
-     * help: the whole of Accra at GHS 0 is the same answer as one suburb
-     * at GHS 0.
-     */
-    const nudge = Math.min(
-      BUDGET_MAX,
-      Math.max(200, Math.ceil((inputs.budget * 1.5) / 50) * 50)
-    );
     // Only when there is wider to go: the whole city searched already has no further to widen.
-    const suggestions: Extract<GenerateResponse, { status: "no_match" }>["suggestions"] = inputs.surpriseMe
-      ? []
-      : [{ label: `Look across all of ${city}`, action: "widen_area" }];
-    if (nudge > inputs.budget) {
-      suggestions.push({ label: `Nudge budget to GHS ${nudge}`, action: "raise_budget", value: nudge });
-    }
+    const widen: Suggestion[] = inputs.surpriseMe ? [] : [{ label: `Look across all of ${city}`, action: "widen_area" }];
 
     /*
      * A narrowed focus usually fails for a different reason than money: we
@@ -467,8 +534,15 @@ async function generate(req: Request): Promise<NextResponse<GenerateResponse>> {
      * catalogue and plenty of money, and telling that person to spend more
      * sends them round a loop with no exit.
      */
+    /*
+     * Only when most really are shut (owner, 19 Dec 2026). Ho was told most
+     * of its places were closed on a Saturday at 17:30 when one of the two we
+     * price was: a thin catalogue, not the clock. And "places without menus"
+     * is kept here, which would have planned Ho at the budget it was given.
+     */
     const hours = openOnDate(candidates.venues, inputs.date, inputs.startTime, inputs.hours);
-    if (hours.closed > 0 && hours.open + hours.unknown < stopCountFor(inputs.hours, focusesOf(inputs), inputs.vibes, inputs.stops)) {
+    const reachable = hours.open + hours.unknown;
+    if (hours.closed > reachable && reachable < stopCountFor(inputs.hours, focusesOf(inputs), inputs.vibes, inputs.stops)) {
       const weekday = new Date(`${inputs.date}T12:00:00`).toLocaleDateString("en-GB", {
         weekday: "long",
       });
@@ -477,7 +551,7 @@ async function generate(req: Request): Promise<NextResponse<GenerateResponse>> {
         headline: `Most places in ${areaLabel} are closed ${weekday} at ${inputs.startTime}.`,
         message:
           "Nothing to do with your budget. Another day or an earlier start would both work.",
-        suggestions: suggestions.filter((sug) => sug.action === "widen_area"),
+        suggestions: [...widen, ...withoutMenus(inputs)],
       });
     }
 
@@ -489,6 +563,8 @@ async function generate(req: Request): Promise<NextResponse<GenerateResponse>> {
      * what happened and offer the evening without it as a choice.
      */
     if (inputs.wellness && wellnessAllowed(inputs)) {
+      // The least that fits the spa and the evening together: a spa date at GHS 800 was offered 1,200 and needed about 1,800.
+      const found = await budgetThatWorks(supabase, retry, retry.budget, requestStart, taste);
       return NextResponse.json({
         status: "no_match",
         headline:
@@ -498,11 +574,9 @@ async function generate(req: Request): Promise<NextResponse<GenerateResponse>> {
                 WELLNESS_KINDS.find((k) => k.id === (inputs.wellnessKind ?? DEFAULT_WELLNESS_KIND))?.label ?? "spa"
               ).toLowerCase()} into this one.`,
         message:
-          "Either no spa we hold offers it then, or the treatment and the rest of the evening do not fit the budget together. We would rather say so than book a different treatment without telling you.",
-        suggestions: [
-          { label: "Plan it without the spa", action: "clear_wellness" },
-          ...suggestions.filter((sug) => sug.action === "raise_budget"),
-        ],
+          "Either no spa we hold offers it then, or the treatment and the rest of the evening do not fit the budget together. We would rather say so than book a different treatment without telling you." +
+          (typeof found === "number" ? ` At GHS ${found.toLocaleString()} both fit.` : ""),
+        suggestions: [{ label: "Plan it without the spa", action: "clear_wellness" }, ...raiseTo(found, inputs.budget)],
       });
     }
 
@@ -516,14 +590,12 @@ async function generate(req: Request): Promise<NextResponse<GenerateResponse>> {
       const kind = { cafe: "cafe", lounge: "lounge", restaurant: "restaurant" }[
         inputs.occasionDetail?.setting ?? "cafe"
       ] ?? "cafe";
+      const found = await budgetThatWorks(supabase, retry, retry.budget, requestStart, taste);
       return NextResponse.json({
         status: "no_match",
         headline: `No ${kind} we hold fits GHS ${inputs.budget} for ${inputs.partySize}.`,
         message: `Either none is open then or the order for everyone runs over. We would rather say so than put the meeting somewhere that is not a ${kind}.`,
-        suggestions: [
-          ...suggestions.filter((sug) => sug.action === "raise_budget" || sug.action === "widen_area"),
-          ...withoutMenus(inputs),
-        ],
+        suggestions: [...raiseTo(found, inputs.budget), ...widen, ...withoutMenus(inputs)],
       });
     }
 
@@ -547,22 +619,17 @@ async function generate(req: Request): Promise<NextResponse<GenerateResponse>> {
           message:
             "That is a gap in our catalog, not in your budget, we would rather say so than send you somewhere that does not fit.",
           suggestions: [
-            { label: "Plan a bit of everything instead", action: "clear_focus" }, ...suggestions.filter((sug) => sug.action === "widen_area"),
+            { label: "Plan a bit of everything instead", action: "clear_focus" }, ...widen,
             ...withoutMenus(inputs),
           ],
         });
       }
     }
 
-    const closest = await closestFit(supabase, inputs, requestStart, taste);
+    const closest = await closestFit(supabase, retry, requestStart, taste, lead);
     if (closest) return closest;
 
-    return NextResponse.json({
-      status: "no_match",
-      headline: `We couldn't fill the whole evening in ${areaLabel} at GHS ${inputs.budget}.`,
-      message: "Honestly? The spots there run pricier. Try one of these:",
-      suggestions: [...suggestions, ...withoutMenus(inputs)],
-    });
+    return nothingFits(supabase, retry, areaLabel, requestStart, taste);
   }
 
   // The plan is already valid at this point, so failing the request over prose

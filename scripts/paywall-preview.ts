@@ -49,8 +49,17 @@ async function main() {
     { auth: { persistSession: false } }
   );
 
-  const { data: users } = await admin.auth.admin.listUsers({ perPage: 200 });
-  const user = users?.users.find((u) => u.email?.toLowerCase() === email.toLowerCase());
+  // Every page: past 200 accounts the first page alone said "No account" for the demo login (19 Dec 2026).
+  let user: { id: string; email?: string } | undefined;
+  for (let page = 1; !user; page++) {
+    const { data, error } = await admin.auth.admin.listUsers({ page, perPage: 200 });
+    if (error) {
+      console.error("Could not list accounts:", error.message);
+      process.exit(1);
+    }
+    user = data.users.find((u) => u.email?.toLowerCase() === email.toLowerCase());
+    if (data.users.length < 200) break;
+  }
   if (!user) {
     console.error(`No account for ${email}.`);
     process.exit(1);
