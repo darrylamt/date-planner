@@ -1,10 +1,11 @@
 import Link from "next/link";
 import { adminDataClient } from "@/lib/adminAuth";
 import { weekendCaptions, weekendPicks } from "@/lib/weekendPost";
-import { lineup, lineupCaption, lineupSections, rangeLabel } from "@/lib/socialPosts";
+import { editableCard, lineup, lineupCaption, lineupSections, rangeLabel, weekendSpec } from "@/lib/socialPosts";
 import { SCHEDULE_ROWS, THEMES, SIZES, type FlyerFormat, type FlyerSpec, type FlyerTheme } from "@/lib/flyer";
 import { flyerParam } from "@/lib/flyerLink";
 import { CopyBox } from "@/components/admin/CopyBox";
+import { FlyerImage } from "@/components/admin/FlyerImage";
 
 export const dynamic = "force-dynamic";
 
@@ -57,14 +58,17 @@ export default async function SocialPage({ searchParams }: { searchParams: { the
   const { data: postRows } = await db.from("blog_posts").select("slug, title, published_at, status").order("published_at", { ascending: false }).limit(7);
   const posts = (postRows ?? []) as { slug: string; title: string; published_at: string; status: string }[];
   const cards = [0, ...picks.map((_, n) => n + 1)];
+  // Each picture as the Flyer maker opens it, to change before posting (owner, 18 Dec 2026).
+  const editLink = (spec: unknown) => `/admin/social/flyers?d=${flyerParam(spec)}`;
   const aspect = format === "story" ? "aspect-[9/16]" : format === "square" ? "aspect-square" : "aspect-[4/5]";
 
   return (
     <div className="max-w-[1100px]">
       <h1>Social posts</h1>
       <p className="mt-1 max-w-[760px] text-[14px] text-mutedbrown">
-        Ready to post. Every picture is made from what Duro! holds, so names, dates and prices are right. Tap a picture to download it; copy the caption
-        beside it. To change the words or make something else, open it in the{" "}
+        Ready to post. Every picture is made from what Duro! holds, so names, dates and prices are right. Tap a picture to see it large; on a phone,
+        press and hold it there to save it to Photos, or use Save, which opens the share sheet. Edit changes any picture&apos;s words, dates and rows
+        before you post it. To make something else, use the{" "}
         <Link href="/admin/social/flyers" className="font-semibold text-flame">
           Flyer maker
         </Link>
@@ -97,11 +101,18 @@ export default async function SocialPage({ searchParams }: { searchParams: { the
               {cards.map((i) => {
                 const src = `/api/weekend-card?i=${i}&theme=${theme}&format=${format}`;
                 return (
-                  <a key={i} href={src} download={`duro-weekend-${days[0]}-${i}.png`} className="block overflow-hidden rounded-xl ring-1 ring-black/10">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={src} alt={i === 0 ? "Cover" : picks[i - 1].title} className={`${aspect} w-full object-cover`} loading="lazy" />
-                    <span className="block px-2 py-1.5 text-[12px] font-semibold">{i === 0 ? "Cover" : `${i}. ${picks[i - 1].title}`}</span>
-                  </a>
+                  <FlyerImage
+                    key={i}
+                    src={src}
+                    name={`duro-weekend-${days[0]}-${i}.png`}
+                    alt={i === 0 ? "Cover" : picks[i - 1].title}
+                    aspect={aspect}
+                    label={i === 0 ? "Cover" : `${i}. ${picks[i - 1].title}`}
+                  >
+                    <Link href={editLink(i === 0 ? weekendSpec(days, picks, theme, format) : editableCard(picks, i, theme, format))} className="btn2 btnsm">
+                      Edit
+                    </Link>
+                  </FlyerImage>
                 );
               })}
             </div>
@@ -149,25 +160,16 @@ export default async function SocialPage({ searchParams }: { searchParams: { the
           </p>
           {l.items.length ? (
             <div className="mt-3 grid gap-4 lg:grid-cols-[320px_1fr]">
-              <div>
-                <a href={`/api/flyer?d=${l.d}&download=1`} className="block overflow-hidden rounded-xl ring-1 ring-black/10">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={`/api/flyer?d=${l.d}`} alt={`${l.title} ${l.title2}`} className={`${aspect} w-full object-cover`} loading="lazy" />
-                </a>
-                <div className="mt-2 flex flex-wrap gap-2">
-                  <a href={`/api/flyer?d=${l.d}&download=1`} className="btn btnsm">
-                    Download
-                  </a>
-                  <Link href={`/admin/social/flyers?d=${l.d}`} className="btn2 btnsm">
-                    Edit in Flyer maker
+              <FlyerImage src={`/api/flyer?d=${l.d}`} name={`duro-${l.key}-${today}.png`} alt={`${l.title} ${l.title2}`} aspect={aspect}>
+                <Link href={`/admin/social/flyers?d=${l.d}`} className="btn2 btnsm">
+                  Edit
+                </Link>
+                {l.total > l.items.length ? (
+                  <Link href={`/admin/social/flyers?d=${l.listD}`} className="btn2 btnsm">
+                    As a list of {l.long.length}
                   </Link>
-                  {l.total > l.items.length ? (
-                    <a href={`/api/flyer?d=${l.listD}`} target="_blank" rel="noopener" className="btn2 btnsm">
-                      As a list of {l.long.length}
-                    </a>
-                  ) : null}
-                </div>
-              </div>
+                ) : null}
+              </FlyerImage>
               <CopyBox title="Caption" text={l.caption} />
             </div>
           ) : null}

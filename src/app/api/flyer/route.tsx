@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { NextResponse } from "next/server";
 import { requireStaff } from "@/lib/adminAuth";
+import { createServiceClient } from "@/lib/supabase/server";
 import { FLYER_FORMATS, FLYER_THEMES, renderFlyer, type FlyerSpec } from "@/lib/flyer";
 
 /*
@@ -9,8 +10,8 @@ import { FLYER_FORMATS, FLYER_THEMES, renderFlyer, type FlyerSpec } from "@/lib/
  * under it. The spec comes as ?d=<base64url JSON>, so an <img> can preview it
  * and a link can download it.
  *
- * A photo is never a URL from the request. The spec names a venue or an
- * event, and its own catalogue picture is looked up here.
+ * A photo is never a URL from the request. The spec names a venue, an
+ * event or a film showing, and its own catalogue picture is looked up here.
  */
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -37,6 +38,8 @@ const spec = z.discriminatedUnion("layout", [
     badge: text(50).optional(),
     venueId: z.string().uuid().optional(),
     eventId: z.string().uuid().optional(),
+    // A showing's poster: the weekend post's film card, opened in the Flyer maker.
+    filmId: z.string().uuid().optional(),
   }),
   z.object({ ...common, layout: z.literal("text"), title: text(50), title2: text(50).optional(), body: text(240).optional() }),
 ]);
@@ -54,9 +57,13 @@ export async function GET(req: Request) {
 
   let flyer: FlyerSpec;
   if (parsed.layout === "photo") {
-    const { venueId, eventId, ...rest } = parsed;
+    const { venueId, eventId, filmId, ...rest } = parsed;
     let image: string | null = null;
-    if (eventId) {
+    if (filmId) {
+      // Showtimes are service-role only (0080); only the poster of one showing is read.
+      const { data } = await createServiceClient().from("cinema_showtimes").select("poster_url").eq("id", filmId).maybeSingle();
+      image = (data as { poster_url: string | null } | null)?.poster_url ?? null;
+    } else if (eventId) {
       const { data } = await auth.supabase.from("events").select("image_url, venues(image_url)").eq("id", eventId).maybeSingle();
       const e = data as { image_url: string | null; venues: { image_url: string | null } | null } | null;
       image = e?.image_url ?? e?.venues?.image_url ?? null;

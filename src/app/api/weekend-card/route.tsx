@@ -1,8 +1,7 @@
 import { createCatalogClient } from "@/lib/supabase/server";
 import { weekendPicks } from "@/lib/weekendPost";
-import { weekendSpec } from "@/lib/socialPosts";
+import { weekendCardSpec, weekendSpec } from "@/lib/socialPosts";
 import { FLYER_FORMATS, FLYER_THEMES, renderFlyer } from "@/lib/flyer";
-import { shortDate } from "@/lib/lineupText";
 
 /*
  * The weekend post's pictures: ?i=0 is the cover, a line per pick in the
@@ -22,23 +21,6 @@ export async function GET(req: Request) {
   const format = FLYER_FORMATS.find((f) => f === url.searchParams.get("format")) ?? "post";
   const { days, picks } = await weekendPicks(createCatalogClient());
 
-  const p = picks[i - 1];
-  if (i === 0 || !p) return renderFlyer(weekendSpec(days, picks, theme, format), url.origin);
-  // "Saturday, 8pm" and the date make "Saturday 19 Dec, 8pm", which the flyer draws as a sticker.
-  const [dayName, time] = p.when.split(", ");
-  const dated = p.kind === "event" && p.iso ? `${dayName} ${shortDate(p.iso)}${time ? `, ${time}` : ""}` : null;
-  return renderFlyer(
-    {
-      layout: "photo",
-      theme,
-      format,
-      badge: dated ?? `${i} of ${picks.length} · This weekend in Accra`,
-      eyebrow: dated ? `${i} of ${picks.length} · This weekend in Accra` : p.kind === "film" ? "At the cinema" : "Dinner any night",
-      title: p.title,
-      sub: p.where ?? undefined,
-      chip: p.price ?? undefined,
-      image: p.image,
-    },
-    url.origin
-  );
+  if (i === 0 || !picks[i - 1]) return renderFlyer(weekendSpec(days, picks, theme, format), url.origin);
+  return renderFlyer(weekendCardSpec(picks, i, theme, format), url.origin);
 }

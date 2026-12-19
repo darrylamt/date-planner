@@ -3,10 +3,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { flyerParam } from "@/lib/flyerLink";
 import { CopyBox } from "@/components/admin/CopyBox";
+import { FlyerImage } from "@/components/admin/FlyerImage";
 import { foldIncludes } from "@/lib/fold";
-import { DAY, MONTH, SCHEDULE_ROWS, addDays, lineupCaption, lineupSections, monthOf, rangeLabel, shortDate, weekday, type LineupItem } from "@/lib/lineupText";
+import { DAY, MONTH, SCHEDULE_ROWS, addDays, datesOf, lineupCaption, lineupSections, monthOf, rangeLabel, shortDate, weekday, type LineupItem } from "@/lib/lineupText";
 
-export type PhotoChoice = { kind: "event" | "venue"; id: string; label: string };
+/** A film's poster comes only from the weekend post's film card, by its showing. */
+export type PhotoChoice = { kind: "event" | "venue" | "film"; id: string; label: string };
 
 /** An event to pick: one entry however many dates it has. */
 export type EventChoice = {
@@ -72,7 +74,7 @@ function Choices<T extends string>({ label, value, onChange, options }: { label:
  * and sent to /api/flyer, which draws the same picture the download gives.
  * The preview waits half a second after typing, so it is not redrawn per key.
  */
-function Editor({ photos, initial }: { photos: PhotoChoice[]; initial: unknown }) {
+function Editor({ photos, events, initial }: { photos: PhotoChoice[]; events: EventChoice[]; initial: unknown }) {
   const start = (initial ?? {}) as Record<string, unknown>;
   const [layout, setLayout] = useState<Layout>((["schedule", "list", "photo", "text"] as const).find((l) => l === start.layout) ?? "schedule");
   const [theme, setTheme] = useState<string>(typeof start.theme === "string" ? start.theme : "rose");
@@ -91,6 +93,7 @@ function Editor({ photos, initial }: { photos: PhotoChoice[]; initial: unknown }
   const [badge, setBadge] = useState(typeof start.badge === "string" ? start.badge : "");
   const [body, setBody] = useState(typeof start.body === "string" ? start.body : "");
   const [photo, setPhoto] = useState<PhotoChoice | null>(() => {
+    if (typeof start.filmId === "string") return { kind: "film", id: start.filmId, label: "The film's poster" };
     const id = typeof start.eventId === "string" ? start.eventId : typeof start.venueId === "string" ? start.venueId : null;
     if (!id) return null;
     return photos.find((p) => p.id === id) ?? { kind: typeof start.eventId === "string" ? "event" : "venue", id, label: "The chosen photo" };
@@ -122,19 +125,15 @@ function Editor({ photos, initial }: { photos: PhotoChoice[]; initial: unknown }
         sub: sub || undefined,
         chip: chip || undefined,
         badge: badge || undefined,
-        ...(photo ? (photo.kind === "event" ? { eventId: photo.id } : { venueId: photo.id }) : {}),
+        ...(photo ? (photo.kind === "event" ? { eventId: photo.id } : photo.kind === "film" ? { filmId: photo.id } : { venueId: photo.id }) : {}),
       };
     }
     return { ...common, layout, title, title2: title2 || undefined, body: body || undefined };
   }, [layout, theme, format, eyebrow, cta, title, title2, sections, sub, chip, badge, body, photo]);
 
   const [shown, setShown] = useState(() => flyerParam(spec));
-  const [loading, setLoading] = useState(true);
   useEffect(() => {
-    const t = setTimeout(() => {
-      setShown(flyerParam(spec));
-      setLoading(true);
-    }, 500);
+    const t = setTimeout(() => setShown(flyerParam(spec)), 500);
     return () => clearTimeout(t);
   }, [spec]);
 
@@ -147,6 +146,40 @@ function Editor({ photos, initial }: { photos: PhotoChoice[]; initial: unknown }
 
   const setRow = (si: number, ri: number, patch: Partial<Row>) =>
     setSections((cur) => cur.map((s, i) => (i === si ? { ...s, rows: s.rows.map((r, j) => (j === ri ? { ...r, ...patch } : r)) } : s)));
+  /** A line moved up (-1) or down (+1) within its section. */
+  const moveRow = (si: number, ri: number, by: -1 | 1) =>
+    setSections((cur) =>
+      cur.map((s, i) => {
+        if (i !== si || ri + by < 0 || ri + by >= s.rows.length) return s;
+        const rows = [...s.rows];
+        [rows[ri], rows[ri + by]] = [rows[ri + by], rows[ri]];
+        return { ...s, rows };
+      })
+    );
+
+  /*
+   * An event from Duro! as a line, filled in as a lineup fills it: its dates,
+   * its day, where and the price. Into an empty line if there is one, else at
+   * the end of the last section.
+   */
+  const [rowQuery, setRowQuery] = useState("");
+  const rowMatches =
+    rowQuery.trim().length >= 2 ? events.filter((e) => foldIncludes(`${e.title} ${e.venue ?? ""} ${e.area ?? ""}`, rowQuery.trim())).slice(0, 8) : [];
+  const totalRows = sections.reduce((n, x) => n + x.rows.length, 0);
+  function addEvent(e: EventChoice) {
+    const first = e.on[0].date;
+    const last = e.run ? e.on[e.on.length - 1].date : first;
+    const { date, day } = datesOf(first, last);
+    const row: Row = { date, title: e.title, day, sub: [[e.venue, e.area].filter(Boolean).join(", "), e.price].filter(Boolean).join(" · ") };
+    setSections((cur) => {
+      const si = cur.length - 1;
+      const empty = cur[si].rows.findIndex((r) => !r.title.trim());
+      return cur.map((x, i) =>
+        i !== si ? x : { ...x, rows: empty >= 0 ? x.rows.map((r, j) => (j === empty ? row : r)) : [...x.rows, row] }
+      );
+    });
+    setRowQuery("");
+  }
 
   return (
     <div className="mt-3 grid gap-6 lg:grid-cols-[1fr_380px]">
@@ -273,7 +306,7 @@ function Editor({ photos, initial }: { photos: PhotoChoice[]; initial: unknown }
                     </button>
                   ) : null}
                 </div>
-                <div className="hidden grid-cols-[110px_1fr_80px_1fr_32px] gap-2 text-[11px] font-bold uppercase text-mutedbrown sm:grid">
+                <div className="hidden grid-cols-[110px_1fr_70px_1fr_96px] gap-2 text-[11px] font-bold uppercase text-mutedbrown sm:grid">
                   <span>Date</span>
                   <span>Name</span>
                   <span>Day</span>
@@ -281,19 +314,35 @@ function Editor({ photos, initial }: { photos: PhotoChoice[]; initial: unknown }
                   <span />
                 </div>
                 {s.rows.map((r, ri) => (
-                  <div key={ri} className="grid grid-cols-2 gap-2 sm:grid-cols-[110px_1fr_80px_1fr_32px]">
+                  <div key={ri} className="grid grid-cols-2 gap-2 border-b border-black/5 pb-2 last:border-0 sm:grid-cols-[110px_1fr_70px_1fr_96px] sm:border-0 sm:pb-0">
                     <input className={input} value={r.date} maxLength={16} placeholder="20 Nov" onChange={(e) => setRow(si, ri, { date: e.target.value })} />
                     <input className={input} value={r.title} maxLength={60} placeholder="Name" onChange={(e) => setRow(si, ri, { title: e.target.value })} />
                     <input className={input} value={r.day} maxLength={12} placeholder="Fri" onChange={(e) => setRow(si, ri, { day: e.target.value })} />
                     <input className={input} value={r.sub} maxLength={80} placeholder="Where · price" onChange={(e) => setRow(si, ri, { sub: e.target.value })} />
-                    <button
-                      type="button"
-                      aria-label="Remove line"
-                      className="text-[18px] text-mutedbrown"
-                      onClick={() => setSections((cur) => cur.map((x, i) => (i === si ? { ...x, rows: x.rows.filter((_, j) => j !== ri) } : x)))}
-                    >
-                      ×
-                    </button>
+                    <div className="col-span-2 flex items-center justify-end gap-1 sm:col-span-1">
+                      <button type="button" aria-label="Move line up" title="Move up" disabled={ri === 0} className="h-8 w-8 rounded-md text-[16px] text-mutedbrown hover:bg-black/[0.05] disabled:opacity-30" onClick={() => moveRow(si, ri, -1)}>
+                        ↑
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="Move line down"
+                        title="Move down"
+                        disabled={ri === s.rows.length - 1}
+                        className="h-8 w-8 rounded-md text-[16px] text-mutedbrown hover:bg-black/[0.05] disabled:opacity-30"
+                        onClick={() => moveRow(si, ri, 1)}
+                      >
+                        ↓
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="Remove line"
+                        title="Remove"
+                        className="h-8 w-8 rounded-md text-[18px] text-mutedbrown hover:bg-black/[0.05]"
+                        onClick={() => setSections((cur) => cur.map((x, i) => (i === si ? { ...x, rows: x.rows.filter((_, j) => j !== ri) } : x)))}
+                      >
+                        ×
+                      </button>
+                    </div>
                   </div>
                 ))}
                 <div className="flex gap-2">
@@ -313,20 +362,39 @@ function Editor({ photos, initial }: { photos: PhotoChoice[]; initial: unknown }
                 + Section (a month, say)
               </button>
             ) : null}
+            <div className="card grid gap-2 p-4">
+              <span className={label}>Add an event from Duro!</span>
+              <input
+                className={input}
+                value={rowQuery}
+                disabled={totalRows >= 24}
+                onChange={(e) => setRowQuery(e.target.value)}
+                placeholder={totalRows >= 24 ? "24 lines is the most a picture holds" : "Search the next 60 days by name, place or area"}
+              />
+              {rowMatches.length ? (
+                <div className="grid gap-1 rounded-lg border border-black/10 bg-white p-1">
+                  {rowMatches.map((e) => (
+                    <button key={e.on[0].id} type="button" className="rounded-md px-2 py-1.5 text-left text-[14px] hover:bg-black/[0.04]" onClick={() => addEvent(e)}>
+                      <span className="mr-2 text-[12px] font-semibold text-flame">{dateLabel(e.on[0].date, e.run ? e.on[e.on.length - 1].date : e.on[0].date)}</span>
+                      <span className="font-semibold">{e.title}</span>
+                      <span className="text-mutedbrown">{[e.venue, e.price].filter(Boolean).length ? ` · ${[e.venue, e.price].filter(Boolean).join(" · ")}` : ""}</span>
+                    </button>
+                  ))}
+                </div>
+              ) : rowQuery.trim().length >= 2 ? (
+                <div className="text-[13px] text-mutedbrown">Nothing on by that name in the next 60 days.</div>
+              ) : null}
+            </div>
           </div>
         ) : null}
       </div>
 
       <div className="lg:sticky lg:top-4 lg:self-start">
-        <div className={`relative overflow-hidden rounded-xl bg-black/5 ring-1 ring-black/10 ${aspect}`}>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={`/api/flyer?d=${shown}`} alt="Flyer preview" className="h-full w-full object-cover" onLoad={() => setLoading(false)} onError={() => setLoading(false)} />
-          {loading ? <div className="absolute right-2 top-2 rounded-full bg-black/60 px-2 py-0.5 text-[12px] font-semibold text-white">Drawing…</div> : null}
-        </div>
-        <a href={`/api/flyer?d=${shown}&download=1`} className="btn mt-3 w-full justify-center">
-          Download PNG
-        </a>
-        <p className="mt-2 text-[12px] text-mutedbrown">Long names are shortened with … to fit. Prices show as GHS, because the font has no cedi sign.</p>
+        <FlyerImage src={`/api/flyer?d=${shown}`} name={`duro-${layout}-${new Date().toISOString().slice(0, 10)}.png`} alt="Flyer preview" aspect={aspect} wide />
+        <p className="mt-2 text-[12px] text-mutedbrown">
+          Tap the picture to see it large; on a phone, press and hold it there to save it to Photos. Long names are shortened with … to fit. Prices show as GHS, because
+          the font has no cedi sign.
+        </p>
       </div>
     </div>
   );
@@ -389,6 +457,11 @@ export function FlyerMaker({
   today: string;
 }) {
   const [seed, setSeed] = useState<{ n: number; spec: unknown; caption: string | null }>({ n: 0, spec: initial, caption: null });
+  // Opened from Edit on Social posts: straight to the editor, past the picker.
+  const editing = initial != null;
+  useEffect(() => {
+    if (editing) document.getElementById("flyer-editor")?.scrollIntoView({ block: "start" });
+  }, [editing]);
   // Venue outreach's "Make their flyer" opens here on that place.
   const [tab, setTab] = useState<"events" | "places">(pickPlace ? "places" : "events");
   const [theme, setTheme] = useState<string>("rose");
@@ -695,9 +768,9 @@ export function FlyerMaker({
       ) : null}
 
       <div id="flyer-editor" className="mt-6 scroll-mt-4 text-[13px] font-bold uppercase tracking-[0.08em] text-mutedbrown">
-        {seed.n ? "Change anything" : "Or make one from blank"}
+        {seed.n || editing ? "Change anything" : "Or make one from blank"}
       </div>
-      <Editor key={seed.n} photos={photos} initial={seed.spec} />
+      <Editor key={seed.n} photos={photos} events={events} initial={seed.spec} />
     </>
   );
 }

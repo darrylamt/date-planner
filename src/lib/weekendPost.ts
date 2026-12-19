@@ -22,6 +22,14 @@ export type WeekendPick = {
   link: string;
   /** The event's date, for the flyer's date column. */
   iso?: string;
+  /*
+   * What the picture is of, so the card can be opened in the Flyer maker
+   * (owner, 18 Dec 2026: let the weekend post be edited): the maker looks a
+   * photo up by these and never takes a picture's address.
+   */
+  eventId?: string;
+  venueId?: string;
+  filmId?: string;
 };
 
 const DAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -57,7 +65,7 @@ export async function weekendPicks(db: SupabaseClient, now = new Date()): Promis
     .limit(3000);
   const runs = new Map<string, number>();
   for (const r of (around ?? []) as { title: string }[]) runs.set(r.title.trim().toLowerCase(), (runs.get(r.title.trim().toLowerCase()) ?? 0) + 1);
-  type E = { title: string; category: string; source_url: string | null; is_activity?: boolean | null; event_date: string; start_time: string | null; cost_ghs: number | null; image_url: string | null; audience: string | null; venue_id: string | null; venues: { name: string; image_url: string | null; areas: { name: string } | null } | null; areas: { name: string } | null };
+  type E = { id: string; title: string; category: string; source_url: string | null; is_activity?: boolean | null; event_date: string; start_time: string | null; cost_ghs: number | null; image_url: string | null; audience: string | null; venue_id: string | null; venues: { name: string; image_url: string | null; areas: { name: string } | null } | null; areas: { name: string } | null };
   const events = ((ev ?? []) as unknown as E[])
     .filter((e) => (!e.audience || e.audience === "everyone") && !isActivity(e))
     .map((e) => {
@@ -82,20 +90,31 @@ export async function weekendPicks(db: SupabaseClient, now = new Date()): Promis
       image: e.image_url ?? e.venues?.image_url ?? null,
       link: SITE_URL,
       iso: e.event_date,
+      eventId: e.id,
     });
   }
 
   // ── a film that opened recently, else a weekly night ─────────────────
   const { data: films } = await db
     .from("cinema_showtimes")
-    .select("title, cinema_name, show_date, poster_url, release_date")
+    .select("id, venue_id, title, cinema_name, show_date, poster_url, release_date")
     .eq("is_active", true)
     .in("show_date", days)
     .order("release_date", { ascending: false })
     .limit(50);
-  const film = ((films ?? []) as { title: string; cinema_name: string | null; show_date: string; poster_url: string | null }[])[0];
+  const film = ((films ?? []) as { id: string; venue_id: string | null; title: string; cinema_name: string | null; show_date: string; poster_url: string | null }[])[0];
   if (film) {
-    picks.push({ kind: "film", title: film.title, where: film.cinema_name || "Silverbird Cinemas", when: "All weekend", price: "About GH₵130 a person with snacks, estimated", image: film.poster_url, link: SITE_URL });
+    picks.push({
+      kind: "film",
+      title: film.title,
+      where: film.cinema_name || "Silverbird Cinemas",
+      when: "All weekend",
+      price: "About GH₵130 a person with snacks, estimated",
+      image: film.poster_url,
+      link: SITE_URL,
+      filmId: film.id,
+      venueId: film.venue_id ?? undefined,
+    });
   }
 
   // ── two places people keep, with dinner for two from the menu ────────
@@ -123,6 +142,7 @@ export async function weekendPicks(db: SupabaseClient, now = new Date()): Promis
         price: `Two mains from about ${ghs(typical * 2)}`,
         image: v.image_url,
         link: menuUrl(v.id, v.name, v.areas?.name),
+        venueId: v.id,
       });
     }
   }

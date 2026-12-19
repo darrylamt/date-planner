@@ -95,6 +95,37 @@ export function weekendSpec(days: string[], picks: WeekendPick[], theme: FlyerTh
   };
 }
 
+/**
+ * Card i (1 to 5) of the weekend post: one pick and its photo. An event's
+ * date becomes the sticker ("Saturday 19 Dec, 8pm"). The picture route draws
+ * it with `image`; Admin → Social opens it in the Flyer maker by the pick's
+ * ids instead (editableCard), since the maker never takes a picture's address.
+ */
+export function weekendCardSpec(picks: WeekendPick[], i: number, theme: FlyerTheme, format: FlyerFormat): Extract<FlyerSpec, { layout: "photo" }> {
+  const p = picks[i - 1];
+  const [dayName, time] = p.when.split(", ");
+  const dated = p.kind === "event" && p.iso ? `${dayName} ${shortDate(p.iso)}${time ? `, ${time}` : ""}` : null;
+  return {
+    layout: "photo",
+    theme,
+    format,
+    badge: dated ?? `${i} of ${picks.length} · This weekend in Accra`,
+    eyebrow: dated ? `${i} of ${picks.length} · This weekend in Accra` : p.kind === "film" ? "At the cinema" : "Dinner any night",
+    title: p.title,
+    sub: p.where ?? undefined,
+    chip: p.price ?? undefined,
+    image: p.image,
+  };
+}
+
+/** A weekend card as the Flyer maker takes it: the photo named by id (a film's poster by its showing). */
+export function editableCard(picks: WeekendPick[], i: number, theme: FlyerTheme, format: FlyerFormat): Record<string, unknown> {
+  const { image: _image, ...rest } = weekendCardSpec(picks, i, theme, format);
+  const p = picks[i - 1];
+  const photo = p.eventId ? { eventId: p.eventId } : p.filmId ? { filmId: p.filmId } : p.venueId ? { venueId: p.venueId } : {};
+  return { ...rest, ...photo };
+}
+
 /*
  * Quick flyers (owner, 15 Nov 2026): pick a place or an event and a kind of
  * post, and the flyer and its caption come filled in from what Duro! holds.
