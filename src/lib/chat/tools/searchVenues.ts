@@ -137,7 +137,23 @@ export const searchVenues: ChatTool<SearchVenuesArgs> = {
   parse: (raw) => argsSchema.parse(raw),
 
   async run(args, ctx): Promise<{ venues: (CompactVenue & { rating?: number | null; reviews?: number; matched_on?: string })[]; note?: string }> {
-    const venues = await load(ctx, args);
+    let venues = await load(ctx, args);
+    /*
+     * No venue by that name: the words are tried as a feature before saying
+     * so. "Is there an arcade?" came in as a name, missed Arcadia's two
+     * branches, and the bot said there were none (Durobot misses, Dec 2026).
+     */
+    let byDescription = false;
+    if (args.name && !venues.length) {
+      const words = keywordPatterns(args.name, KEYWORD_STOP, KEYWORD_ALSO);
+      if (words.length) {
+        const wide = await load(ctx, { ...args, name: undefined });
+        venues = wide.filter((v) =>
+          keywordHits(words, [v.name, v.description, ...(v.vibe_tags ?? []), ...(v.best_for ?? [])].filter(Boolean).join(" ")) === words.length
+        );
+        byDescription = venues.length > 0;
+      }
+    }
     if (!venues.length) {
       /*
        * Noted when a place was asked for by name, or the area is one we do
@@ -167,8 +183,14 @@ export const searchVenues: ChatTool<SearchVenuesArgs> = {
 
     const menus = await menusFor(ctx.catalog, venues);
 
-    // Unpriced is withheld, not shown as free. See isPriced.
-    let priced = venues.filter((v) => isPriced(v, (menus.get(v.id) ?? []).length));
+    /*
+     * Unpriced is withheld, not shown as free. See isPriced. But a place asked
+     * for by name is the answer whether or not we hold its prices: Kuvuki,
+     * Biggie's and Rosé Garden were all in the catalogue, came back empty for
+     * want of a menu, and the bot told people we did not have them.
+     */
+    const unpriced = new Set(venues.filter((v) => !isPriced(v, (menus.get(v.id) ?? []).length)).map((v) => v.id));
+    let priced = args.name && !byDescription ? venues : venues.filter((v) => !unpriced.has(v.id));
 
     /*
      * Asked for by a feature, in the person's own words.
@@ -286,8 +308,20 @@ export const searchVenues: ChatTool<SearchVenuesArgs> = {
     const shown = [...ranked, ...unrated];
 
     const names = new Map(venues.map((v) => [v.id, v.name]));
+    const noPrice = shown.filter((v) => unpriced.has(v.id)).map((v) => v.name);
+    const lookupNote = [
+      byDescription
+        ? `No venue is called "${args.name}"; these are described with those words. Say that in a few words, then offer them.`
+        : "",
+      noPrice.length
+        ? `${noPrice.join(", ")} ${noPrice.length > 1 ? "are" : "is"} in the catalogue, but we hold no prices for ${noPrice.length > 1 ? "them" : "it"} yet. Say it is on Duro! and that its prices are not in yet; never call it absent, and never guess a price.`
+        : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
 
     return {
+      ...(lookupNote && !rankedBy ? { note: lookupNote } : {}),
       venues: shown.map((v) => ({
         ...compactVenue(v, menus.get(v.id) ?? [], {
           date: args.open_on,
