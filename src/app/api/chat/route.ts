@@ -9,6 +9,8 @@ import { unstable_cache } from "next/cache";
 import { SYSTEM, buildOpeningContext, CONTEXT_PREFIX } from "@/lib/chat/system";
 import { runChat } from "@/lib/chat/run";
 import { liveAreas } from "@/lib/coverage";
+import { areaCentroids } from "@/lib/areaCentroids";
+import { haversineKm } from "@/lib/transport";
 
 /**
  * The chat endpoint.
@@ -32,7 +34,21 @@ const bodySchema = z.object({
   season: z.enum(["halloween", "christmas"]).optional(),
   /** 2: the app draws guide facts as cards (13 Nov 2026). */
   cards: z.number().int().min(1).max(9).optional(),
+  /** 1: the app can draw a "Share my location" button for [[share_location]] (19 Dec 2026). */
+  asks_location: z.number().int().min(1).max(9).optional(),
+  /**
+   * Where the phone is, sent only after its owner tapped to share it. Used
+   * for this one message to name the nearest areas, then dropped: neither
+   * the point nor the areas are written anywhere.
+   */
+  near: z.object({ lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180) }).optional(),
 });
+
+/** Said at the end of a reply when the app should offer its "Share my location" button. */
+const SHARE_LOCATION = "[[share_location]]";
+
+/** Within this of the phone, an area counts as where they are. */
+const NEAR_KM = 4;
 
 /** Halloween season, 10 October to 5 November, on Accra's clock (UTC all year). */
 function halloweenNow(at = new Date()): boolean {
@@ -152,7 +168,30 @@ export async function POST(req: Request) {
   // Accra keeps GMT all year, so the UTC clock is the local one.
   const time = now.toISOString().slice(11, 16);
   const christmas = body.season === "christmas" || christmasNow(now);
-  const userContent = `${buildOpeningContext(today, areaNames, { halloween, christmas, time })}\n\n${body.message}`;
+  /*
+   * Where they are, when it matters (owner, 19 Dec 2026). Asked what was
+   * near them, Durobot could only say it did not have their location, with
+   * nothing to tap. Now a build that can ask is told to ask, with a button,
+   * and once they share it the nearest areas are named for this message.
+   * Inside the context line, which is never stored (CONTEXT_PREFIX).
+   */
+  let where = "";
+  if (body.near) {
+    const centres = await centresForChat().catch(() => []);
+    const live = new Set(areas.map((a) => a.id));
+    const nearest = centres
+      .filter((c) => live.has(c.id) && c.lat != null && c.lng != null)
+      .map((c) => ({ name: c.name, km: haversineKm(body.near!, { lat: c.lat!, lng: c.lng! }) }))
+      .sort((a, b) => a.km - b.km);
+    const close = nearest.filter((n) => n.km <= NEAR_KM).slice(0, 4);
+    where = close.length
+      ? ` They shared where they are just now: in or near ${close.map((n) => n.name).join(", ")}, nearest first. For "near me", search those areas.`
+      : ` They shared where they are just now: none of our areas is within ${NEAR_KM} km${nearest[0] ? `; the nearest is ${nearest[0].name}, about ${Math.round(nearest[0].km)} km away` : ""}. Say so, and offer the nearest.`;
+  } else if (body.asks_location) {
+    where = ` You do not know where they are. Only if they ask for something near them or near here, ask in one short sentence to share their location, and end that reply with ${SHARE_LOCATION} on its own line: the app turns it into a button. Never write it otherwise.`;
+  }
+  const opening = buildOpeningContext(today, areaNames, { halloween, christmas, time }).replace(/\]$/, `${where}]`);
+  const userContent = `${opening}\n\n${body.message}`;
 
   const provider = getProvider();
   const encoder = new TextEncoder();
@@ -287,6 +326,9 @@ async function loadHistory(
 
 /** The app's own area list (see /api/areas), held for five minutes rather than rebuilt per message. */
 const areasForChat = unstable_cache(() => liveAreas(createServiceClient()), ["chat-live-areas"], { revalidate: 300 });
+
+/** The middle of each area, for naming the nearest to a shared location: an hour, since areas move only when venues do. */
+const centresForChat = unstable_cache(() => areaCentroids(createServiceClient()), ["chat-area-centres"], { revalidate: 3600 });
 
 /**
  * Write the exchange.
