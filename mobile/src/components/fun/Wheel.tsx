@@ -1,7 +1,7 @@
 import { forwardRef, useImperativeHandle, useMemo, useRef } from "react";
 import { Pressable, View } from "react-native";
 import * as Haptics from "expo-haptics";
-import { Easing, runOnJS, useAnimatedReaction, useDerivedValue, useSharedValue, withTiming } from "react-native-reanimated";
+import { Easing, ReduceMotion, runOnJS, useAnimatedReaction, useDerivedValue, useSharedValue, withTiming } from "react-native-reanimated";
 import { Canvas, Circle, Group, Path, RadialGradient, Skia, Text as SkText, useFont, vec } from "@shopify/react-native-skia";
 import { useLook } from "../../lib/appearance";
 import { KENTE } from "../../lib/looks";
@@ -98,6 +98,12 @@ export const Wheel = forwardRef<WheelHandle, { labels: string[]; size?: number; 
       resolver.current = null;
     };
 
+    const release = () => {
+      spinning.current = false;
+      resolver.current?.(-1);
+      resolver.current = null;
+    };
+
     useImperativeHandle(
       ref,
       () => ({
@@ -113,8 +119,17 @@ export const Wheel = forwardRef<WheelHandle, { labels: string[]; size?: number; 
             const from = angle.value;
             const settle = (((360 - mid - (from % 360)) % 360) + 360) % 360;
             const to = from + (reduced ? 1 : 5 + Math.floor(Math.random() * 2)) * 360 + settle;
-            angle.value = withTiming(to, { duration: reduced ? 900 : 4300 + Math.random() * 700, easing: Easing.out(Easing.cubic) }, (done) => {
-              if (done) runOnJS(finish)();
+            angle.value = withTiming(to, { duration: reduced ? 900 : 4300 + Math.random() * 700, easing: Easing.out(Easing.cubic),
+              /*
+               * Always turns (owner, 19 Dec 2026: "the wheel does not work"). Reanimated's
+               * default follows iOS Reduce Motion and jumps straight to the end, so with it on
+               * the wheel never moved and the answer just appeared. Reduce Motion gets the
+               * gentler single turn above instead.
+               */
+              reduceMotion: ReduceMotion.Never,
+            }, (done) => {
+              // Cut short (the screen left, or a new spin), it lets go, or every later spin was refused.
+              runOnJS(done ? finish : release)();
             });
           }),
       }),

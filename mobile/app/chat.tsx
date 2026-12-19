@@ -39,8 +39,10 @@ import {
   fetchAllowance,
   fetchConversation,
   fetchLatestConversation,
+  SHARE_LOCATION,
   streamChat,
 } from "../src/lib/chat";
+import { currentPlace, locationAvailable } from "../src/lib/location";
 import { SkeletonChat } from "../src/components/Skeleton";
 import { Rise, useReducedMotion } from "../src/components/motion";
 import { useOccasionHue } from "../src/lib/useTheme";
@@ -67,7 +69,12 @@ interface Bubble {
   fresh?: boolean;
   /** The places, events and films this reply named, shown as cards under it. */
   cards?: ChatCard[];
+  /** This reply asked for the phone's location: a "Share my location" button goes under it. */
+  asksLocation?: boolean;
 }
+
+/** The marker taken out of a reply, wherever it lands, so nobody ever reads it. */
+const withoutMarker = (text: string) => text.split(SHARE_LOCATION).join("").replace(/\n{3,}/g, "\n\n").trim();
 
 /** Durobot's face: the mascot on its own (the suited costume is two people). */
 const DUROBOT = "solo_day" as const;
@@ -165,7 +172,7 @@ export default function ChatScreen() {
       if (id) {
         setConversationId(id);
         const past = await fetchConversation(id);
-        if (active) setBubbles(past.map((m) => ({ role: m.role, text: m.text, at: m.at, ...(m.cards?.length ? { cards: m.cards } : {}) })));
+        if (active) setBubbles(past.map((m) => ({ role: m.role, text: withoutMarker(m.text), at: m.at, ...(m.cards?.length ? { cards: m.cards } : {}) })));
       }
       if (active) setLoadingHistory(false);
     })();
@@ -219,7 +226,7 @@ export default function ChatScreen() {
     toBottom();
   }
 
-  async function send(text: string) {
+  async function send(text: string, near?: { lat: number; lng: number }) {
     const message = text.trim();
     if (!message || busy) return;
 
@@ -260,18 +267,21 @@ export default function ChatScreen() {
     let answer = "";
     const push = (chunk: string) => {
       answer = answer ? `${answer}\n\n${chunk}` : chunk;
+      // Asked for where they are: the marker becomes the button under this reply (only where this build can ask).
+      const asks = answer.includes(SHARE_LOCATION) && locationAvailable();
+      const shown = withoutMarker(answer);
       setBubbles((b) => {
         const next = [...b];
         const at = new Date().toISOString();
-        if (next[next.length - 1]?.role === "assistant") next[next.length - 1] = { ...next[next.length - 1], text: answer };
-        else next.push({ role: "assistant", text: answer, at, fresh: true });
+        if (next[next.length - 1]?.role === "assistant") next[next.length - 1] = { ...next[next.length - 1], text: shown, asksLocation: asks };
+        else next.push({ role: "assistant", text: shown, at, fresh: true, asksLocation: asks });
         return next;
       });
       toBottom();
     };
 
     try {
-      for await (const ev of streamChat({ message, conversationId, season })) {
+      for await (const ev of streamChat({ message, conversationId, season, near })) {
         if (ev.type === "conversation") {
           setConversationId(ev.id);
           if (ev.tier === "free") {
@@ -329,6 +339,34 @@ export default function ChatScreen() {
       setStatus(null);
       toBottom();
     }
+  }
+
+  /*
+   * "Share my location", under a reply that asked for it (owner, 19 Dec 2026:
+   * "it just told me it did not have my location"). The phone asks for
+   * permission only now, at the tap, and the place goes with one message.
+   */
+  async function shareLocation() {
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    const here = await currentPlace();
+    if (here === "denied" || here === "unavailable") {
+      setBubbles((b) => [
+        ...b.map((x, i) => (i === b.length - 1 ? { ...x, asksLocation: false } : x)),
+        {
+          role: "assistant",
+          text:
+            here === "denied"
+              ? "Location is off for Duro! in Settings. You can turn it on there, or just tell me the area you're in."
+              : "I couldn't get your location just now. Tell me the area you're in and I'll look there.",
+          at: new Date().toISOString(),
+          fresh: true,
+        },
+      ]);
+      toBottom();
+      return;
+    }
+    setBubbles((b) => b.map((x, i) => (i === b.length - 1 ? { ...x, asksLocation: false } : x)));
+    await send("Here's where I am.", here);
   }
 
   if (authLoading || loadingHistory) {
@@ -409,6 +447,7 @@ export default function ChatScreen() {
                   last={!next || next.role !== b.role || Boolean(dayOf(next.at) && dayOf(next.at) !== day)}
                 />
                 {b.role === "assistant" && b.cards?.length ? <ChatCards cards={b.cards} inset={FACE + space.sm} /> : null}
+                {b.role === "assistant" && b.asksLocation && i === bubbles.length - 1 && !busy ? <ShareLocation onShare={shareLocation} /> : null}
               </View>
             );
           })
@@ -1217,4 +1256,36 @@ function nextMonthStart(): string {
   const now = new Date();
   const next = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
   return next.toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" });
+}
+
+/** The button under a reply that asked where they are. */
+function ShareLocation({ onShare }: { onShare: () => void }) {
+  const c = useTheme();
+  return (
+    <Rise distance={8}>
+      <Pressable
+        onPress={onShare}
+        accessibilityRole="button"
+        accessibilityLabel="Share my location with Durobot"
+        style={({ pressed }) => ({
+          marginLeft: FACE + space.sm,
+          marginBottom: space.lg,
+          alignSelf: "flex-start",
+          flexDirection: "row",
+          alignItems: "center",
+          gap: space.xs + 2,
+          paddingHorizontal: space.md + 2,
+          paddingVertical: space.sm + 2,
+          borderRadius: radius.pill,
+          backgroundColor: c.accent,
+          opacity: pressed ? 0.85 : 1,
+        })}
+      >
+        <Symbol name="location.fill" size={15} color={c.textOnBrand} />
+        <Text variant="subheadline" weight="600" style={{ color: c.textOnBrand }}>
+          Share my location
+        </Text>
+      </Pressable>
+    </Rise>
+  );
 }

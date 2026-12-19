@@ -36,6 +36,9 @@ const streamingFetch = nativeOptional(
  */
 const BASE = (process.env.EXPO_PUBLIC_API_URL ?? "").replace(/\/$/, "");
 
+/** What Durobot writes at the end of a reply that needs the phone's location: drawn as a button, never shown. */
+export const SHARE_LOCATION = "[[share_location]]";
+
 export type ChatEvent =
   | { type: "conversation"; id: string; remaining: number; tier: "free" | "pro" }
   | { type: "tool"; name: string; label: string }
@@ -72,6 +75,8 @@ export async function* streamChat(opts: {
   signal?: AbortSignal;
   /** The season the app is dressed for (its dates or the preview), so Durobot can be too. */
   season?: "christmas" | null;
+  /** Where the phone is, only right after its owner tapped "Share my location". Not stored, here or on the server. */
+  near?: { lat: number; lng: number };
 }): AsyncGenerator<ChatEvent> {
   if (!BASE) throw new Error("EXPO_PUBLIC_API_URL is unset, so chat cannot reach the server.");
 
@@ -94,7 +99,10 @@ export async function* streamChat(opts: {
     },
     body: JSON.stringify({
       cards: 2,
+      // This build draws a "Share my location" button where a reply asks for one (SHARE_LOCATION).
+      asks_location: 1,
       message: opts.message,
+      ...(opts.near ? { near: opts.near } : {}),
       ...(opts.conversationId ? { conversation_id: opts.conversationId } : {}),
       ...(opts.season ? { season: opts.season } : {}),
     }),

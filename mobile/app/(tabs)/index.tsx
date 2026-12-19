@@ -233,7 +233,8 @@ export default function Home() {
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Ask Durobot anything"
-                onPress={() => router.navigate("/durobot")}
+                // Straight to the chat, as the tab does: the Durobot tab is an empty stand-in, and landing on it left a blank screen over the tabs.
+                onPress={() => router.push("/chat")}
                 style={({ pressed }) => ({
                   height: 56,
                   borderRadius: look.id === "daylight" ? 18 : 28,
