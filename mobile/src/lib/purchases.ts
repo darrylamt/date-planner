@@ -34,6 +34,16 @@ const Purchases = nativeOptional<typeof import("react-native-purchases")>(() =>
  * paywall again to somebody who has just paid.
  */
 const ENTITLEMENT = "aduro_pro";
+/**
+ * The group plan (groups, 26 Dec 2026): one person pays and everybody in the
+ * group writes. Its own entitlement, and its own offering of the same name,
+ * so buying it never unlocks Pro and Pro never unlocks it. The server spells
+ * it the same (src/lib/rooms.ts).
+ */
+const GROUP_ENTITLEMENT = "duro_group";
+/** What there is to buy. */
+export type Product = "pro" | "group";
+const entitlementOf = (product: Product) => (product === "group" ? GROUP_ENTITLEMENT : ENTITLEMENT);
 /** INTRO_ELIGIBILITY_STATUS_ELIGIBLE, written out because the module is loaded optionally. */
 const ELIGIBLE = 2;
 
@@ -155,12 +165,13 @@ export interface Offer {
  * disagrees with the store, and it would disagree the moment anybody opened it
  * outside Ghana or the price changed.
  */
-export async function fetchOffer(): Promise<Offer | null> {
+export async function fetchOffer(of: Product = "pro"): Promise<Offer | null> {
   if (!Purchases || !API_KEY) return null;
 
   try {
     const offerings = await Purchases.default.getOfferings();
-    const pkg = offerings.current?.availablePackages?.[0];
+    // Pro is the current offering; the group plan is asked for by name, and is null until it is on sale.
+    const pkg = (of === "group" ? offerings.all?.[GROUP_ENTITLEMENT] : offerings.current)?.availablePackages?.[0];
     if (!pkg) return null;
 
     const product = pkg.product as {
@@ -217,13 +228,13 @@ export async function fetchOffer(): Promise<Offer | null> {
 
 export type PurchaseResult = "bought" | "cancelled" | "failed" | "unavailable";
 
-export async function purchase(offer: Offer): Promise<PurchaseResult> {
+export async function purchase(offer: Offer, of: Product = "pro"): Promise<PurchaseResult> {
   if (!Purchases) return "unavailable";
   try {
     const { customerInfo } = await Purchases.default.purchasePackage(
       offer.raw as Parameters<typeof Purchases.default.purchasePackage>[0]
     );
-    return customerInfo.entitlements.active[ENTITLEMENT] ? "bought" : "failed";
+    return customerInfo.entitlements.active[entitlementOf(of)] ? "bought" : "failed";
   } catch (e) {
     // A cancellation is not an error and must not be reported as one.
     return (e as { userCancelled?: boolean })?.userCancelled ? "cancelled" : "failed";
@@ -237,11 +248,11 @@ export async function purchase(offer: Offer): Promise<PurchaseResult> {
  * who reinstalls or changes phone has already paid, and without this their
  * subscription is invisible to the app.
  */
-export async function restore(): Promise<"restored" | "nothing" | "failed"> {
+export async function restore(of: Product = "pro"): Promise<"restored" | "nothing" | "failed"> {
   if (!Purchases) return "failed";
   try {
     const info = await Purchases.default.restorePurchases();
-    return info.entitlements.active[ENTITLEMENT] ? "restored" : "nothing";
+    return info.entitlements.active[entitlementOf(of)] ? "restored" : "nothing";
   } catch {
     return "failed";
   }
@@ -303,12 +314,12 @@ export interface Membership {
  * known here: no module, no network, or Pro granted on the account rather
  * than bought (an admin grant has no renewal to speak of).
  */
-export async function membership(): Promise<Membership | null> {
+export async function membership(of: Product = "pro"): Promise<Membership | null> {
   if (!purchasesAvailable() || !Purchases) return null;
   try {
     await configurePurchases();
     const info = await Purchases.default.getCustomerInfo();
-    const e = info.entitlements.active[ENTITLEMENT];
+    const e = info.entitlements.active[entitlementOf(of)];
     if (!e) return null;
     const period = String(e.periodType ?? "").toUpperCase();
     return {

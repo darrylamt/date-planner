@@ -61,7 +61,8 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
   const page = after ? rows : rows.slice(0, PAGE).reverse();
   const shown = page.filter((m) => !m.user_id || !hidden.has(m.user_id));
   const people = await peopleOf(db, shown.flatMap((m) => m.user_id ?? []));
-  return yes({ messages: shown, more, people: [...people.values()] });
+  // `from`: where this page starts, so one made wholly of somebody blocked can still be scrolled past.
+  return yes({ messages: shown, more, from: page[0]?.id ?? null, people: [...people.values()] });
 }
 
 const Body = z

@@ -19,7 +19,7 @@ import { NativeSheet } from "./native/NativeSheet";
  * produces a plan. Declining for the assistant means not sending, because the
  * assistant is the model.
  */
-export type ConsentPurpose = "plan" | "chat";
+export type ConsentPurpose = "plan" | "chat" | "group";
 
 export function AiConsentSheet({
   purpose,
@@ -34,6 +34,8 @@ export function AiConsentSheet({
   const what =
     purpose === "chat"
       ? "The assistant is powered by Claude, an AI model made by Anthropic. What you type to it is sent to Anthropic so it can answer."
+      : purpose === "group"
+      ? "Duro is powered by Claude, an AI model made by Anthropic. When you write @Duro, the group's recent messages, with everybody's first names, are sent to Anthropic so it can answer the group. Messages without @Duro are not."
       : "Duro can use Claude, an AI model made by Anthropic, to write your plan's description. To do that, your answers are sent to Anthropic, including any names or preferences you gave us.";
 
   return (

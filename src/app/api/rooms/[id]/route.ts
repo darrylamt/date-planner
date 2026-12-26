@@ -30,7 +30,8 @@ import { stoppedFor } from "@/lib/screenWords";
 /*
  * One group (0123).
  *
- * GET   all of it: who is in it, the last fifty messages, its plans
+ * GET   all of it: who is in it, the last fifty messages, its plans;
+ *       ?brief=1 leaves the messages out, for a phone that is holding them
  * POST  one action. For whoever runs it: rename, when, keep, new_link,
  *       archive, unarchive. For anybody in it: read, mute, leave, pay
  */
@@ -43,11 +44,13 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
   const seat = await seatIn(db, params.id, me);
   if (!seat) return notInRoom();
   const { room } = seat;
+  // Asked after a note ("Kofi joined"), by every phone in the group at once.
+  const brief = new URL(req.url).searchParams.get("brief") === "1";
 
   const [{ data: memberRows }, hidden, { data: messageRows }, { data: planRows }, { data: paid }, asked] = await Promise.all([
     db.from("room_members").select("user_id, role, joined_at").eq("room_id", room.id).order("joined_at"),
     blockedBy(db, me),
-    db.from("room_messages").select(MESSAGE_COLUMNS).eq("room_id", room.id).order("id", { ascending: false }).limit(PAGE + 1),
+    brief ? Promise.resolve({ data: [] }) : db.from("room_messages").select(MESSAGE_COLUMNS).eq("room_id", room.id).order("id", { ascending: false }).limit(PAGE + 1),
     db
       .from("room_plans")
       .select("id, message_id, chosen, created_at, room_messages(user_id, meta, status)")
@@ -79,11 +82,16 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
     // Whoever wrote something here and has since left, so their words keep a name.
     left: [...people.values()].filter((p) => !members.some((m) => m.user_id === p.id)),
     blocked: [...hidden],
-    messages: rows
-      .slice(0, PAGE)
-      .filter((m) => !m.user_id || !hidden.has(m.user_id))
-      .reverse(),
-    more: rows.length > PAGE,
+    ...(brief
+      ? {}
+      : {
+          messages: rows
+            .slice(0, PAGE)
+            .filter((m) => !m.user_id || !hidden.has(m.user_id))
+            .reverse(),
+          more: rows.length > PAGE,
+          from: rows.slice(0, PAGE).pop()?.id ?? null,
+        }),
     plans: plans
       .filter((p) => p.room_messages?.status === "visible" && p.room_messages.meta.plan && !(p.room_messages.user_id && hidden.has(p.room_messages.user_id)))
       .map((p) => ({ message_id: p.message_id, user_id: p.room_messages!.user_id, chosen: p.chosen, plan: p.room_messages!.meta.plan, votes: p.room_messages!.meta.votes ?? [[], [], []] })),

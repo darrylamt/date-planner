@@ -124,22 +124,50 @@ export async function registerForPush(): Promise<PushOutcome> {
   }
 }
 
+/** The group chat in front of somebody just now. Its messages are already on the screen. */
+let groupOnScreen: string | null = null;
+
+/**
+ * Say which group is being read, or null on the way out. Its messages stop
+ * banging on the glass while it is open, and the ones waiting on the lock
+ * screen are cleared, because they have been read.
+ */
+export function readingGroup(id: string | null): void {
+  groupOnScreen = id;
+  if (!id || !Notifications) return;
+  void (async () => {
+    try {
+      const waiting = await Notifications.getPresentedNotificationsAsync();
+      await Promise.all(waiting.filter((n) => n.request.content.data?.room === id).map((n) => Notifications.dismissNotificationAsync(n.request.identifier)));
+    } catch {
+      // They stay until they are swiped away.
+    }
+  })();
+}
+
 /**
  * How a notification behaves while the app is open.
  *
  * Set once, at the root. Without it a reminder that arrives while somebody is
  * looking at the app does nothing at all, which reads as a notification that
  * failed rather than one that was politely suppressed.
+ *
+ * A message in a group makes a sound, as a chat does, unless that group is
+ * the screen they are on.
  */
 export function configureNotificationHandler(): void {
   if (!Notifications) return;
   Notifications.setNotificationHandler({
-    handleNotification: async () => ({
-      shouldShowBanner: true,
-      shouldShowList: true,
-      shouldPlaySound: false,
-      shouldSetBadge: false,
-    }),
+    handleNotification: async (n) => {
+      const group = n.request.content.data?.room;
+      const reading = Boolean(group) && group === groupOnScreen;
+      return {
+        shouldShowBanner: !reading,
+        shouldShowList: !reading,
+        shouldPlaySound: Boolean(group) && !reading,
+        shouldSetBadge: false,
+      };
+    },
   });
 }
 
@@ -176,7 +204,8 @@ export function subscribeToNotificationTaps(open: (url: string) => void): () => 
 
   const sub = Notifications.addNotificationResponseReceivedListener((response) => {
     const url = urlFrom(response);
-    if (url) open(url);
+    // Already looking at that group: opening it again would only stack a second one on top.
+    if (url && url !== `/group/${groupOnScreen}`) open(url);
   });
 
   return () => sub.remove();

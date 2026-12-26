@@ -153,6 +153,17 @@ export const MATERIAL: Record<string, AndroidSymbol> = {
   "flag.fill": "flag",
   "building.fill": "church",
   "sailboat.fill": "sailing",
+  // Groups (group/[id]).
+  "paperplane.fill": "send",
+  square: "check_box_outline_blank",
+  "hand.raised.fill": "back_hand",
+  "person.badge.plus": "person_add",
+  "crown.fill": "crown",
+  "bell.slash.fill": "notifications_off",
+  "archivebox.fill": "archive",
+  "doc.on.doc": "content_copy",
+  "chart.bar.fill": "bar_chart",
+  "arrowshape.turn.up.left.fill": "reply",
 };
 
 export const FALLBACK: AndroidSymbol = "circle";

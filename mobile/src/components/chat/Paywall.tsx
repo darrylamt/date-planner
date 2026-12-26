@@ -552,7 +552,7 @@ export function PerkRow({ perk }: { perk: Perk }) {
 }
 
 /** Gold, with a slow shine crossing it now and then. The shine is decoration. */
-function BuyButton({
+export function BuyButton({
   label,
   disabled,
   reduced,
