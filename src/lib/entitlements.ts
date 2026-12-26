@@ -193,6 +193,32 @@ export async function consumeMessage(userId: string): Promise<Spend> {
 }
 
 /**
+ * Give a message back, when the model never answered it.
+ *
+ * Only for a call refused outright, which cost nothing (runChat, unanswered):
+ * giving back a message that ran half way would let whoever can make it fail
+ * ask for ever. Compared before it is written, so two refusals at once give
+ * back two rather than one.
+ */
+export async function refundMessage(userId: string): Promise<void> {
+  const admin = createServiceClient();
+  const period = currentPeriodStart();
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const { data: row } = await admin.from("chat_usage").select("messages_used").eq("user_id", userId).eq("period_start", period).maybeSingle();
+    const used = Number(row?.messages_used ?? 0);
+    if (used <= 0) return;
+    const { data, error } = await admin
+      .from("chat_usage")
+      .update({ messages_used: used - 1 })
+      .eq("user_id", userId)
+      .eq("period_start", period)
+      .eq("messages_used", used)
+      .select("user_id");
+    if (error || data?.length) return;
+  }
+}
+
+/**
  * Grant or revoke pro by hand.
  *
  * How testers get access before there is anything to buy, and how a refund or

@@ -18,7 +18,15 @@ import type { ChatTool } from "./tools";
 export type ChatBlock =
   | { type: "text"; text: string }
   | { type: "tool_use"; id: string; name: string; input: unknown }
-  | { type: "tool_result"; tool_use_id: string; content: string; is_error?: boolean };
+  | { type: "tool_result"; tool_use_id: string; content: string; is_error?: boolean }
+  /*
+   * What a model that thinks sends ahead of its tool calls. Handed back as it
+   * came while one message is being answered, which the provider requires, and
+   * never stored: a block is only valid while everything before it is
+   * unchanged, and history is trimmed between messages (trimHistory).
+   */
+  | { type: "thinking"; thinking: string; signature: string }
+  | { type: "redacted_thinking"; data: string };
 
 export interface ChatTurn {
   role: "user" | "assistant";
@@ -137,6 +145,11 @@ export function textOf(blocks: ChatBlock[]): string {
     .filter((b): b is Extract<ChatBlock, { type: "text" }> => b.type === "text")
     .map((b) => b.text)
     .join("");
+}
+
+/** A turn as it is kept: without the thinking, which is valid only within the message it answered. */
+export function withoutThinking(blocks: ChatBlock[]): ChatBlock[] {
+  return blocks.filter((b) => b.type !== "thinking" && b.type !== "redacted_thinking");
 }
 
 /** The tool calls in a reply, in the order the model made them. */

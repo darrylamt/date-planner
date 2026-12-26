@@ -1,6 +1,7 @@
 import { CHAT_TOOLS, planFrom, runTool, type ToolContext } from "./tools";
 import { buildCards, cardCandidates, factCard, namedIn, usedFacts } from "./cards";
 import type { ChatCard } from "../types";
+import { isOutOfCredit } from "../outage";
 import {
   MAX_TOKENS,
   MAX_TOOL_CALLS_PER_ROUND,
@@ -8,6 +9,7 @@ import {
   textOf,
   toolCallsOf,
   trimHistory,
+  withoutThinking,
   type ChatBlock,
   type ChatTurn,
   type ModelUsage,
@@ -42,7 +44,11 @@ export type ChatEvent =
   | { type: "cards"; cards: ChatCard[] }
   | { type: "text"; text: string }
   | { type: "done"; turns: ChatTurn[]; usage: ModelUsage[] }
-  | { type: "error"; message: string };
+  /**
+   * unanswered: the model refused the very first call, so nothing was spent
+   * and the message is given back. outOfCredit: and only the owner can fix it.
+   */
+  | { type: "error"; message: string; unanswered?: boolean; outOfCredit?: boolean };
 
 /** What the app says while a tool runs. Server-side so both clients agree. */
 const TOOL_LABEL: Record<string, string> = {
@@ -109,12 +115,18 @@ export async function* runChat(opts: {
        * waiting will fix from a problem only we can.
        */
       const status = (e as { status?: number })?.status;
+      const outOfCredit = isOutOfCredit(e);
       console.error(`chat provider failed (${provider.id}/${provider.model}, status ${status})`, e);
 
       yield {
         type: "error",
+        unanswered: round === 0,
+        outOfCredit,
         message:
-          status === 401 || status === 403
+          // A 400 like a bad conversation, and nothing like one: no new chat would help.
+          outOfCredit
+            ? "I can't answer just now. That's on our side, and we've been told. The rest of the app still works, and this one hasn't been taken from your messages."
+            : status === 401 || status === 403
             ? "Our assistant is misconfigured at our end. We are on it."
             : status === 429
               ? "A lot of people are asking at once. Try again in a moment."
@@ -153,9 +165,10 @@ export async function* runChat(opts: {
      * whole reply; a turn that calls a tool needs only the call.
      */
     const blocks = calls.length ? reply.blocks.filter((b) => b.type !== "text") : reply.blocks;
-    const assistantTurn: ChatTurn = { role: "assistant", content: blocks };
+    // Kept without its thinking; sent back with it, which the next round needs (ChatBlock).
+    const assistantTurn: ChatTurn = { role: "assistant", content: withoutThinking(blocks) };
     added.push(assistantTurn);
-    messages = [...messages, assistantTurn];
+    messages = [...messages, { role: "assistant", content: blocks }];
 
     const text = calls.length ? "" : textOf(reply.blocks);
     if (text) yield { type: "text", text };

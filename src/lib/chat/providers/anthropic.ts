@@ -26,8 +26,33 @@ import type { ChatBlock, ModelReply, ModelRequest, Provider, StopReason } from "
  */
 const DEFAULT_MODEL = "claude-sonnet-5";
 
+type Effort = "low" | "medium" | "high";
+
+/** Thinking counts towards max_tokens, so a model that thinks is given this much on top of its answer. */
+const THINKING_ROOM = 4000;
+
+/**
+ * How a model is told to think.
+ *
+ * Sonnet 5 and the Opus 4 models: off. Sonnet 5 thinks by default when the
+ * parameter is omitted, thinking is billed as output at five times the input
+ * rate, and it is read by the user as a pause. It also protects the budget:
+ * copy.ts once ran at max_tokens 1500 with thinking on, the thinking consumed
+ * the whole allowance, and every plan silently fell back to placeholder prose.
+ *
+ * Haiku 5.5 and everything newer: on, held down by effort. Most of them
+ * refuse "disabled" outright, and on Haiku 5.5 the thinking costs half a
+ * dollar a million rather than ten, so it buys care for next to nothing.
+ */
+function thinkingFor(model: string, effort: Effort) {
+  if (/^claude-(sonnet-5|opus-4-\d)$/.test(model)) return { room: 0, params: { thinking: { type: "disabled" as const } } };
+  if (/^claude-haiku-4/.test(model)) return { room: 0, params: {} };
+  return { room: THINKING_ROOM, params: { output_config: { effort } } };
+}
+
 export function anthropicProvider(): Provider {
   const model = process.env.ANTHROPIC_CHAT_MODEL ?? DEFAULT_MODEL;
+  const { room, params } = thinkingFor(model, (process.env.ANTHROPIC_CHAT_EFFORT as Effort | undefined) ?? "low");
 
   return {
     id: "anthropic",
@@ -36,26 +61,8 @@ export function anthropicProvider(): Provider {
     async send(req: ModelRequest): Promise<ModelReply> {
       const response = await anthropic.messages.create({
         model,
-        max_tokens: req.maxTokens,
-        /*
-         * Off, and deliberately.
-         *
-         * Sonnet 5 thinks by default when the parameter is omitted, and
-         * thinking is billed as output at five times the input rate and read
-         * by the user as a pause. Choosing a tool and narrating its result is
-         * not deliberation.
-         *
-         * It also protects the budget: copy.ts once ran at max_tokens 1500
-         * with thinking on, the thinking consumed the whole allowance, and
-         * every plan silently fell back to placeholder prose. The same
-         * ceiling is in force here.
-         *
-         * Only sent for models that accept it. Haiku 4.5 does not think unless
-         * asked, and takes a different parameter when it does.
-         */
-        ...(model.startsWith("claude-sonnet-5") || model.startsWith("claude-opus")
-          ? { thinking: { type: "disabled" as const } }
-          : {}),
+        max_tokens: req.maxTokens + room,
+        ...params,
         system: [
           {
             type: "text",
@@ -105,6 +112,9 @@ function toAnthropicTurn(turn: {
     role: turn.role,
     content: turn.content.map((b): Anthropic.ContentBlockParam => {
       if (b.type === "text") return { type: "text", text: b.text };
+      // Exactly as they came: an edited thinking block is refused.
+      if (b.type === "thinking") return { type: "thinking", thinking: b.thinking, signature: b.signature };
+      if (b.type === "redacted_thinking") return { type: "redacted_thinking", data: b.data };
       if (b.type === "tool_use") {
         return { type: "tool_use", id: b.id, name: b.name, input: b.input as object };
       }
@@ -124,8 +134,9 @@ function fromAnthropicContent(content: Anthropic.ContentBlock[]): ChatBlock[] {
     if (b.type === "text") out.push({ type: "text", text: b.text });
     else if (b.type === "tool_use") {
       out.push({ type: "tool_use", id: b.id, name: b.name, input: b.input });
-    }
-    // Thinking blocks are not requested and nothing else is expected here.
+    } else if (b.type === "thinking") out.push({ type: "thinking", thinking: b.thinking, signature: b.signature });
+    else if (b.type === "redacted_thinking") out.push({ type: "redacted_thinking", data: b.data });
+    // Nothing else is expected here: no server tools are offered.
   }
   return out;
 }

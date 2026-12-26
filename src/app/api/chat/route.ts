@@ -2,7 +2,8 @@ import { z } from "zod";
 import { allow, clientIp, rateKey } from "@/lib/rateLimit";
 import { recordUsage } from "@/lib/aiUsage";
 import { createServiceClient } from "@/lib/supabase/server";
-import { consumeMessage } from "@/lib/entitlements";
+import { consumeMessage, refundMessage } from "@/lib/entitlements";
+import { alertOutOfCredit } from "@/lib/outage";
 import { buildToolContext, todayInAccra } from "@/lib/chat/tools";
 import { getProvider, type ChatTurn, type ModelUsage } from "@/lib/chat/model";
 import { unstable_cache } from "next/cache";
@@ -222,7 +223,13 @@ export async function POST(req: Request) {
              * never asked, and the model then answers a follow-up to a
              * question it cannot see.
              */
-            send(event);
+            send({ type: "error", message: event.message });
+            if (event.unanswered) {
+              await refundMessage(userId).catch((e) => console.error("could not give the message back", e));
+              // The same event the app reads its count from, so the number it shows goes back up too.
+              send({ type: "conversation", id: conversationId, remaining: spend.remaining + 1, tier: spend.tier });
+            }
+            if (event.outOfCredit) await alertOutOfCredit("chat");
             continue;
           }
           send(event);

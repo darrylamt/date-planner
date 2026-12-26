@@ -6,6 +6,7 @@ import { ghs, longDate } from "./format";
 import { aboutName, pronounForGender, pronounSet } from "./pronouns";
 import { recordUsage } from "./aiUsage";
 import type { PlanInputs } from "./types";
+import { alertOutOfCredit, isOutOfCredit } from "./outage";
 
 /**
  * Writing, not planning.
@@ -201,6 +202,8 @@ export async function writePlanCopy(
     return { ok: true, copy: parsed };
   } catch (e) {
     console.error("copy generation failed", e);
+    // Often the first to notice: far more plans are made than questions asked.
+    if (isOutOfCredit(e)) await alertOutOfCredit("plan");
     if (e instanceof Anthropic.RateLimitError) {
       return { ok: false, error: "Rate limited, try again shortly." };
     }
