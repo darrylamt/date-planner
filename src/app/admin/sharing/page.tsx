@@ -37,6 +37,7 @@ export default async function AdminSharingPage({ searchParams }: { searchParams:
         .from("share_events")
         .select("created_at, kind, page, plan_slug, occasion")
         .gte("created_at", since)
+        .order("id")
         .range(a, b)
     );
   } catch {

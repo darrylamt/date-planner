@@ -48,6 +48,14 @@ const bodySchema = z.object({
 /** Said at the end of a reply when the app should offer its "Share my location" button. */
 const SHARE_LOCATION = "[[share_location]]";
 
+/**
+ * Whether a message is about where they are standing. The marker is taken out
+ * of a reply to anything else: told to write it only when asked what is near,
+ * a model still put it under "good brunch spots in Labone" (26 Dec 2026), and
+ * a button asking for somebody's location had better have a reason.
+ */
+const ABOUT_HERE = /\b(near|nearby|nearest|near me|close|closest|around (me|here)|here|walking|walk|my location|where i am|i'm at|directions|get there)\b/i;
+
 /** Within this of the phone, an area counts as where they are. */
 const NEAR_KM = 4;
 
@@ -194,6 +202,9 @@ export async function POST(req: Request) {
   const opening = buildOpeningContext(today, areaNames, { halloween, christmas, time }).replace(/\]$/, `${where}]`);
   const userContent = `${opening}\n\n${body.message}`;
 
+  const mayAsk = Boolean(body.asks_location) && !body.near && ABOUT_HERE.test(body.message);
+  const tidy = (text: string) => (mayAsk ? text : text.split(SHARE_LOCATION).join("").trimEnd());
+
   const provider = getProvider();
   const encoder = new TextEncoder();
 
@@ -210,8 +221,9 @@ export async function POST(req: Request) {
           if (event.type === "done") {
             // What the person typed, not the context line it was sent with.
             const [first, ...rest] = event.turns;
-            const turns: ChatTurn[] =
+            const said: ChatTurn[] =
               first?.role === "user" ? [{ role: "user", content: [{ type: "text", text: body.message }] }, ...rest] : event.turns;
+            const turns = said.map((t) => (t.role === "assistant" ? { ...t, content: t.content.map((b) => (b.type === "text" ? { ...b, text: tidy(b.text) } : b)) } : t));
             await persist(admin, conversationId, turns, event.usage);
             send({ type: "done" });
             continue;
@@ -232,7 +244,7 @@ export async function POST(req: Request) {
             if (event.outOfCredit) await alertOutOfCredit("chat");
             continue;
           }
-          send(event);
+          send(event.type === "text" ? { ...event, text: tidy(event.text) } : event);
         }
       } catch (e) {
         console.error("chat stream failed", e);

@@ -82,7 +82,7 @@ export async function menusFor(
   for (let i = 0; i < ownerIds.length; i += 150) batches.push(ownerIds.slice(i, i + 150));
   const rows = (
     await Promise.all(
-      batches.map((ids) => fetchAllRows<MenuItem>((from, to) => supabase.from("menu_items").select("*").in("venue_id", ids).range(from, to)))
+      batches.map((ids) => fetchAllRows<MenuItem>((from, to) => supabase.from("menu_items").select("*").in("venue_id", ids).order("id").range(from, to)))
     )
   ).flat();
 

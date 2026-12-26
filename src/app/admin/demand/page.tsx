@@ -76,6 +76,7 @@ export default async function AdminDemandPage({ searchParams }: { searchParams: 
         .from("plan_demand")
         .select("created_at, source, area_ids, cell_lat, cell_lng, occasion, budget_band, outcome, no_match_reason, weekday, radius_km, party_size, plan_date")
         .gte("created_at", since)
+        .order("id")
         .range(a, b)
     );
   } catch {

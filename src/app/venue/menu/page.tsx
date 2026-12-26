@@ -17,7 +17,7 @@ export default async function VenueMenuPage({ searchParams }: { searchParams: { 
 
   // Both lists, paged: PostgREST stops at a thousand rows without saying so.
   const ids = [...new Set([ownerId, venue.id])];
-  const items = await fetchAllRows<MenuItem>((from, to) => supabase.from("menu_items").select("*").in("venue_id", ids).range(from, to));
+  const items = await fetchAllRows<MenuItem>((from, to) => supabase.from("menu_items").select("*").in("venue_id", ids).order("id").range(from, to));
 
   const scope: MenuScope = { venueId: venue.id, venueName: venue.name, ownerId, branchCount: (sharers ?? 0) + 1 };
 

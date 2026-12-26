@@ -70,7 +70,7 @@ export default async function VenueInsightsPage({ searchParams }: { searchParams
   const v = me as Record<string, unknown> | null;
   const owner = (v?.menu_shared_from as string | null) || venue.id;
   const menu = await fetchAllRows<Record<string, unknown>>((a, b) =>
-    supabase.from("menu_items").select("*").in("venue_id", [...new Set([owner, venue.id])]).range(a, b)
+    supabase.from("menu_items").select("*").in("venue_id", [...new Set([owner, venue.id])]).order("id").range(a, b)
   ).catch(() => [] as Record<string, unknown>[]);
   const areaName = ((area as { areas?: { name?: string } | null } | null)?.areas?.name) ?? "your area";
   const ins = (insights ?? null) as Insights | null;

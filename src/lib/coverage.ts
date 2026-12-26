@@ -101,13 +101,14 @@ export async function liveAreas(supabase: SupabaseClient): Promise<{ id: string;
         .from("venues")
         .select("id, area_id, type, is_free, price_source, avg_cost_per_person_ghs, menu_shared_from, entry_fee_ghs")
         .eq("is_active", true)
+        .order("id")
         .range(a, b)
     ),
     fetchAllRows<{ venue_id: string }>((a, b) =>
-      supabase.from("menu_items").select("venue_id").gt("price_ghs", 0).range(a, b)
+      supabase.from("menu_items").select("venue_id").gt("price_ghs", 0).order("id").range(a, b)
     ),
     fetchAllRows<{ venue_id: string }>((a, b) =>
-      supabase.from("venue_schedules").select("venue_id").not("cover_ghs", "is", null).range(a, b)
+      supabase.from("venue_schedules").select("venue_id").not("cover_ghs", "is", null).order("id").range(a, b)
     ),
   ]);
   const hasMenu = new Set(menuRows.map((m) => m.venue_id));
@@ -132,11 +133,12 @@ export async function areaCoverage(supabase: SupabaseClient): Promise<AreaCovera
         .from("venues")
         .select("id, name, area_id, type, is_free, price_source, avg_cost_per_person_ghs, menu_shared_from, entry_fee_ghs, lat, lng")
         .eq("is_active", true)
+        .order("id")
         .range(a, b)
     ),
-    fetchAllRows<{ venue_id: string }>((a, b) => supabase.from("menu_items").select("venue_id").range(a, b)),
+    fetchAllRows<{ venue_id: string }>((a, b) => supabase.from("menu_items").select("venue_id").order("id").range(a, b)),
     fetchAllRows<{ venue_id: string }>((a, b) =>
-      supabase.from("venue_schedules").select("venue_id").not("cover_ghs", "is", null).range(a, b)
+      supabase.from("venue_schedules").select("venue_id").not("cover_ghs", "is", null).order("id").range(a, b)
     ),
   ]);
 

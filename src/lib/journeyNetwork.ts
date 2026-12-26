@@ -72,10 +72,10 @@ export async function loadNetwork(): Promise<Network> {
 async function readNetwork(supabase: SupabaseClient): Promise<{ stops: NetStop[]; lines: NetLine[] }> {
   const [stopRows, lineRows, lineStopRows, stations, manual] = await Promise.all([
     fetchAllRows<{ id: string; name: string; landmark: string | null; lat: number; lng: number }>((a, b) =>
-      supabase.from("trotro_stops").select("id, name, landmark, lat, lng").range(a, b)
+      supabase.from("trotro_stops").select("id, name, landmark, lat, lng").order("id").range(a, b)
     ),
     fetchAllRows<Record<string, unknown>>((a, b) =>
-      supabase.from("trotro_lines").select("*").neq("status", "hidden").range(a, b)
+      supabase.from("trotro_lines").select("*").neq("status", "hidden").order("id").range(a, b)
     ),
     fetchAllRows<{ line_id: string; seq: number; stop_id: string; minutes: number | null }>((a, b) =>
       supabase.from("trotro_line_stops").select("line_id, seq, stop_id, minutes").order("line_id").order("seq").range(a, b)

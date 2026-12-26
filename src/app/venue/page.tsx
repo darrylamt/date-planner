@@ -38,7 +38,7 @@ export default async function VenueHome({ searchParams }: { searchParams: { venu
   const v = row as Record<string, unknown> | null;
   const owner = (v?.menu_shared_from as string | null) || venue.id;
   const menu = await fetchAllRows<{ notes: string | null; image_url: string | null }>((a, b) =>
-    supabase.from("menu_items").select("notes, image_url").in("venue_id", [...new Set([owner, venue.id])]).range(a, b)
+    supabase.from("menu_items").select("notes, image_url").in("venue_id", [...new Set([owner, venue.id])]).order("id").range(a, b)
   ).catch(() => []);
 
   const checks = venueChecklist(v, menu);

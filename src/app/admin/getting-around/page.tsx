@@ -54,7 +54,7 @@ async function summariseLines(
         supabase.from("trotro_line_stops").select("line_id, stop_id").order("line_id").order("seq").range(a, b)
       ),
       fetchAllRows<{ id: string; lat: number; lng: number }>((a, b) =>
-        supabase.from("trotro_stops").select("id, lat, lng").range(a, b)
+        supabase.from("trotro_stops").select("id, lat, lng").order("id").range(a, b)
       ),
     ]);
 
