@@ -60,6 +60,12 @@ const GLASS = Platform.OS === "ios" && parseInt(String(Platform.Version), 10) >=
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
+/** Names short enough for a slice of the wheel: no branch, no strapline. Two that come out the same keep theirs. */
+function onSlices(names: string[]): string[] {
+  const short = names.map((n) => n.replace(/\s*(\(|\||–|\s-\s).*$/, "").trim() || n);
+  return short.map((s, i) => (short.filter((x) => x === s).length > 1 ? names[i] : s));
+}
+
 export default function WhereNext() {
   const c = useTheme();
   const look = useLook();
@@ -78,7 +84,13 @@ export default function WhereNext() {
   const [optionsFrom, setOptionsFrom] = useState<{ lat: number; lng: number } | null>(null);
   const [optionsLoading, setOptionsLoading] = useState(false);
   const [spinning, setSpinning] = useState(false);
+  const [nudged, setNudged] = useState(false);
+  // A finger on the wheel keeps the page still, or a flick would scroll it.
+  const [touching, setTouching] = useState(false);
   const wheel = useRef<WheelHandle>(null);
+  const scroll = useRef<ScrollView>(null);
+  const panelY = useRef(0);
+  const opening = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [mood, setMood] = useState<Mood>(MOODS[0]);
   const [who, setWho] = useState<Who>("2");
   const [from, setFrom] = useState<From>(locationAvailable() ? { kind: "me" } : { kind: "area", id: "", name: "" });
@@ -122,6 +134,16 @@ export default function WhereNext() {
     setOptions([]);
     setVetoed([]);
   }, [mood, who, from]);
+
+  // The wheel goes with its list, or with a change to shaking, and a spin under way goes with it.
+  useEffect(() => {
+    setSpinning(false);
+    setNudged(false);
+    setTouching(false);
+    return () => {
+      if (opening.current) clearTimeout(opening.current);
+    };
+  }, [mode, mood, who, from]);
 
   async function areasOfCity(): Promise<Area[]> {
     if (areas) return areas;
@@ -223,24 +245,51 @@ export default function WhereNext() {
     setOptions(list);
     setVetoed([]);
     setOptionsFrom(res?.from ?? null);
+    if (list.length) setTimeout(toWheel, 120);
   }
 
   const onWheel = options.filter((o) => !vetoed.includes(o.id));
 
-  async function spin() {
-    if (spinning || onWheel.length < 2) return;
+  /** The wheel, brought into view: asked for by a shake or from the sheet, it could be off the screen. */
+  function toWheel() {
+    scroll.current?.scrollTo({ y: Math.max(0, panelY.current - space.md), animated: true });
+  }
+
+  function spin() {
+    toWheel();
+    wheel.current?.spin();
+  }
+
+  function started() {
+    // Spun again before the last answer's sheet came up: not over a turning wheel.
+    if (opening.current) clearTimeout(opening.current);
+    setNudged(false);
     setSpinning(true);
-    const at = await wheel.current?.spin();
+  }
+
+  function landed(at: number) {
     setSpinning(false);
-    if (at == null || at < 0) return;
-    // The place it landed on, in the same sheet a shake opens.
+    // Gone to another screen while it was turning: no sheet over that one.
+    if (!focused) return;
+    // The place it landed on, in the same sheet a shake opens, once they have seen it stop there.
     setSpots([onWheel[at]]);
     setIndex(0);
     setRideFrom(optionsFrom);
-    setTimeout(() => setOpen(true), reduced ? 0 : 450);
+    opening.current = setTimeout(() => setOpen(true), 900);
   }
 
-  useShake(() => void (mode === "spin" ? (onWheel.length >= 2 ? spin() : loadOptions(false)) : ask()), focused);
+  /** Again, from the sheet: it closes first, so the wheel is there to watch. */
+  function spinAgain() {
+    setOpen(false);
+    setTimeout(spin, 350);
+  }
+
+  useShake(() => {
+    if (mode !== "spin") void ask();
+    else if (onWheel.length < 2) void loadOptions(false);
+    else if (open) spinAgain();
+    else spin();
+  }, focused);
 
   /* The phone on the card, rocking, so the gesture explains itself. */
   const rock = useRef(new Animated.Value(0)).current;
@@ -262,7 +311,7 @@ export default function WhereNext() {
 
   return (
     <View style={{ flex: 1, backgroundColor: c.background }}>
-      <ScrollView contentContainerStyle={{ paddingBottom: space.xxxl }}>
+      <ScrollView ref={scroll} scrollEnabled={!touching} contentContainerStyle={{ paddingBottom: space.xxxl }}>
         <View style={{ paddingHorizontal: GUTTER, paddingTop: space.md }}>
           <Text variant="display">Where next?</Text>
           <Text variant="body" tone="secondary" style={{ marginTop: Spacing.two }}>
@@ -372,18 +421,25 @@ export default function WhereNext() {
         </View>
 
         {mode === "spin" ? (
-          <SpinPanel
-            options={options}
-            vetoed={vetoed}
-            onVeto={(id) => setVetoed((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]))}
-            loading={optionsLoading}
-            spinning={spinning}
-            onLoad={(fresh) => void loadOptions(fresh)}
-            onSpin={() => void spin()}
-            wheel={wheel}
-            size={Math.min(width - GUTTER * 2, 330)}
-            canShake={canShake}
-          />
+          <View onLayout={(e) => (panelY.current = e.nativeEvent.layout.y)}>
+            <SpinPanel
+              options={options}
+              vetoed={vetoed}
+              onVeto={(id) => setVetoed((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]))}
+              loading={optionsLoading}
+              spinning={spinning}
+              nudged={nudged}
+              onLoad={(fresh) => void loadOptions(fresh)}
+              onSpin={() => wheel.current?.spin()}
+              onStart={started}
+              onLand={landed}
+              onNudge={() => setNudged(true)}
+              onTouch={setTouching}
+              wheel={wheel}
+              size={Math.min(width - GUTTER * 2, 340)}
+              canShake={canShake}
+            />
+          </View>
         ) : null}
 
         {mode === "shake" ? (
@@ -433,10 +489,8 @@ export default function WhereNext() {
         from={rideFrom}
         shakeHint={canShake && mode === "shake"}
         onAnother={() => {
-          if (mode === "spin") {
-            setOpen(false);
-            setTimeout(() => void spin(), 350);
-          } else void ask();
+          if (mode === "spin") spinAgain();
+          else void ask();
         }}
       />
     </View>
@@ -444,9 +498,10 @@ export default function WhereNext() {
 }
 
 /**
- * The wheel's half of the screen: the options, each one takeable off, then
- * the wheel with what is left. Every option is shown before the spin, so the
- * wheel is choosing between places they have already seen and agreed to.
+ * The wheel's half of the screen: the wheel, then what is on it, each one
+ * takeable off. The list used to come first and pushed the wheel off the
+ * bottom of the screen (26 Dec 2026). It is still choosing between places
+ * they can see and have agreed to.
  */
 function SpinPanel({
   options,
@@ -454,8 +509,13 @@ function SpinPanel({
   onVeto,
   loading,
   spinning,
+  nudged,
   onLoad,
   onSpin,
+  onStart,
+  onLand,
+  onNudge,
+  onTouch,
   wheel,
   size,
   canShake,
@@ -465,8 +525,13 @@ function SpinPanel({
   onVeto: (id: string) => void;
   loading: boolean;
   spinning: boolean;
+  nudged: boolean;
   onLoad: (fresh: boolean) => void;
   onSpin: () => void;
+  onStart: () => void;
+  onLand: (index: number) => void;
+  onNudge: () => void;
+  onTouch: (down: boolean) => void;
   wheel: React.RefObject<WheelHandle | null>;
   size: number;
   canShake: boolean;
@@ -487,7 +552,20 @@ function SpinPanel({
 
   return (
     <View style={{ marginTop: space.xl }}>
-      <Text variant="footnote" weight="600" tone="secondary" style={{ paddingHorizontal: GUTTER, marginBottom: space.sm }}>
+      {left.length >= 2 ? (
+        <View style={{ alignItems: "center" }}>
+          <Wheel ref={wheel} labels={onSlices(left.map((o) => o.name))} size={size} onStart={onStart} onLand={onLand} onNudge={onNudge} onTouch={onTouch} />
+        </View>
+      ) : null}
+
+      <View style={{ paddingHorizontal: GUTTER, marginTop: space.xl, gap: space.md }}>
+        <Button title={spinning ? "Spinning…" : canShake ? "Spin (or shake)" : "Spin the wheel"} icon="arrow.clockwise" disabled={spinning || left.length < 2} onPress={onSpin} />
+        <Text variant="footnote" tone={nudged ? "tint" : "secondary"} weight={nudged ? "600" : undefined} center>
+          {nudged ? "Too gentle to count. Give it a proper push." : "Flick the wheel, either way, or tap it."}
+        </Text>
+      </View>
+
+      <Text variant="footnote" weight="600" tone="secondary" style={{ paddingHorizontal: GUTTER, marginTop: space.xl, marginBottom: space.sm }}>
         ON THE WHEEL · TAP ONE TO TAKE IT OFF
       </Text>
       <View style={{ paddingHorizontal: GUTTER, gap: space.sm }}>
@@ -530,14 +608,7 @@ function SpinPanel({
         })}
       </View>
 
-      {left.length >= 2 ? (
-        <View style={{ alignItems: "center", marginTop: space.xl }}>
-          <Wheel ref={wheel} labels={left.map((o) => o.name)} size={size} onCentrePress={onSpin} />
-        </View>
-      ) : null}
-
-      <View style={{ paddingHorizontal: GUTTER, marginTop: space.lg, gap: space.sm }}>
-        <Button title={spinning ? "Spinning..." : canShake ? "Spin (or shake)" : "Spin the wheel"} icon="arrow.clockwise" disabled={spinning || left.length < 2} onPress={onSpin} />
+      <View style={{ paddingHorizontal: GUTTER, marginTop: space.lg }}>
         <Button title="Different options" kind="plain" disabled={spinning || loading} loading={loading} onPress={() => onLoad(true)} />
       </View>
     </View>

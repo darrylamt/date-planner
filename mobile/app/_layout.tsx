@@ -242,10 +242,12 @@ function RootShell() {
               button borrows, which otherwise reads "(tabs)". */}
           <Stack.Screen name="(tabs)" options={{ headerShown: false, title: "Home" }} />
           <Stack.Screen name="plan/new" options={{ title: "" }} />
-          {/* Pick a mood, shake, go: the night with no plan, or past the end of one. */}
-          <Stack.Screen name="where-next" options={{ title: "" }} />
+          {/* Pick a mood, shake, go: the night with no plan, or past the end of one.
+              Swiping back is from the edge only here and in Who pays: iOS 26 takes a
+              drag to the right anywhere for "back", and a flick of the wheel is one. */}
+          <Stack.Screen name="where-next" options={{ title: "", fullScreenGestureEnabled: false }} />
           {/* The night's money: a wheel for who pays, and the split afterwards. */}
-          <Stack.Screen name="who-pays" options={{ title: "" }} />
+          <Stack.Screen name="who-pays" options={{ title: "", fullScreenGestureEnabled: false }} />
           <Stack.Screen name="split" options={{ title: "" }} />
           {/* A focused task rather than a destination, so it is pushed like
               the planner instead of sitting in the tab bar. */}
