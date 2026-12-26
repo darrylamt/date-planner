@@ -14,6 +14,8 @@ export interface PushMessage {
   to: string;
   title: string;
   body: string;
+  /** Left out, it arrives quietly. A message from a friend makes a sound; a reminder need not. */
+  sound?: "default";
   /** url must start with "/": the app routes nothing else (mobile/src/lib/push.ts). */
   data: Record<string, string>;
 }

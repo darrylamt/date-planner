@@ -66,6 +66,10 @@ export async function GET(req: Request) {
 
   const supabase = createServiceClient();
 
+  // Temporary groups whose day is behind them are put away (0123). Nobody is told: it can still be read.
+  const { error: unarchived } = await supabase.rpc("rooms_archive_due");
+  if (unarchived) console.error("could not archive finished groups", unarchived.message);
+
   const tomorrow = new Date(now);
   tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
   const date = tomorrow.toISOString().slice(0, 10);

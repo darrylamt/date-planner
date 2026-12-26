@@ -55,6 +55,8 @@ export interface AdminCounts {
   listingsWaiting: number;
   /** Reviews held by the filter or reports, waiting for the team (0120). */
   reviewsWaiting: number;
+  /** Reports on group messages nobody has answered (0123). */
+  groupReports: number;
   /** Cake and flower shops waiting on an answer (0078). Zero before it runs. */
   vendorApplications: number;
   /** Upcoming events no plan can include: no venue, no price, or a venue switched off (eventPlanStatus.ts). */
@@ -74,7 +76,7 @@ export const adminCounts = cache(async (): Promise<AdminCounts> => {
   const supabase = createServiceClient();
   const today = new Date().toISOString().slice(0, 10);
   const until = new Date(Date.now() + EVENT_PLAN_DAYS * 86400000).toISOString().slice(0, 10);
-  const [{ data: venues }, stats, { data: reports }, { data: issues }, { count: gaderinWaiting }, { count: vendorApplications }, { count: listingsWaiting }, { count: reviewsWaiting }, { data: unpricedEvents }, { data: closedEvents }] =
+  const [{ data: venues }, stats, { data: reports }, { data: issues }, { count: gaderinWaiting }, { count: vendorApplications }, { count: listingsWaiting }, { count: reviewsWaiting }, { count: groupReports }, { data: unpricedEvents }, { data: closedEvents }] =
     await Promise.all([
       /*
        * Deliberately `*` rather than a column list. Naming is_free here would
@@ -106,6 +108,7 @@ export const adminCounts = cache(async (): Promise<AdminCounts> => {
       supabase.from("ticket_listings").select("id", { count: "exact", head: true }).eq("status", "new").gte("starts_at", new Date().toISOString()),
       // Null before 0120 runs: the badge stays off.
       supabase.from("venue_reviews").select("id", { count: "exact", head: true }).eq("status", "held"),
+      supabase.from("room_reports").select("id", { count: "exact", head: true }).eq("resolved", false),
       /*
        * For Events without plans, only the month's events that could be on
        * it, not all of them: those missing a venue or a ticket price, and
@@ -150,6 +153,7 @@ export const adminCounts = cache(async (): Promise<AdminCounts> => {
     gaderinWaiting: gaderinWaiting ?? 0,
     listingsWaiting: listingsWaiting ?? 0,
     reviewsWaiting: reviewsWaiting ?? 0,
+    groupReports: groupReports ?? 0,
     vendorApplications: vendorApplications ?? 0,
     // The same rule as the page (eventPlanStatus.ts): only what keeps an event out of every plan.
     eventsUnplanned: [

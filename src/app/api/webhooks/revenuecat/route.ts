@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { GROUP_ENTITLEMENT, planRuns, tellCovered } from "@/lib/rooms";
 import { createServiceClient } from "@/lib/supabase/server";
 
 /**
@@ -32,8 +33,14 @@ const GRANTS = new Set([
   "SUBSCRIPTION_EXTENDED",
 ]);
 
-/** Access ends now. */
-const REVOKES = new Set(["EXPIRATION", "REFUND", "SUBSCRIPTION_PAUSED"]);
+/**
+ * Access ends now.
+ *
+ * SUBSCRIPTION_PAUSED was here and should not have been: RevenueCat sends it
+ * when a pause is booked for the end of the period, which is still paid for.
+ * The EXPIRATION that follows is what ends it (their docs, read 26 Dec 2026).
+ */
+const REVOKES = new Set(["EXPIRATION", "REFUND"]);
 
 /**
  * Payment failed but they are not out yet.
@@ -49,11 +56,25 @@ interface RcEvent {
   app_user_id?: string;
   original_app_user_id?: string;
   expiration_at_ms?: number | null;
+  /** BILLING_ISSUE only: until when the store lets them keep it while it retries the card. */
+  grace_period_expiration_at_ms?: number | null;
   entitlement_ids?: string[] | null;
+  product_id?: string | null;
   store?: string;
   /** TRANSFER only: the ids the subscription left, and the ids it went to. */
   transferred_from?: string[] | null;
   transferred_to?: string[] | null;
+}
+
+/**
+ * Whether an event is about the group plan (0123) rather than Pro.
+ *
+ * By its entitlement, or by its product for one that was made in the store
+ * and not yet tied to an entitlement. Until groups, this file had one thing
+ * to sell and gave Pro to every purchase whatever it was for.
+ */
+function isGroupPlan(event: RcEvent): boolean {
+  return (event.entitlement_ids ?? []).includes(GROUP_ENTITLEMENT) || new RegExp(`(^|[._])${GROUP_ENTITLEMENT}`, "i").test(event.product_id ?? "");
 }
 
 export async function POST(req: Request) {
@@ -102,6 +123,11 @@ export async function POST(req: Request) {
   }
 
   const supabase = createServiceClient();
+  if (isGroupPlan(event)) {
+    const answer = await groupPlan(event, type, userId);
+    // Pro as well only if RevenueCat says this product carries both.
+    if (!answer.ok || !(event.entitlement_ids ?? []).includes("aduro_pro")) return answer;
+  }
 
   /*
    * ── one event is not the whole account ────────────────────────────────
@@ -174,6 +200,46 @@ export async function POST(req: Request) {
 }
 
 /**
+ * The same rules as Pro, for the group plan and its own row
+ * (group_subscriptions): a grant by hand is left alone, a longer subscription
+ * is never shortened, and turning off renewal changes nothing until it ends.
+ *
+ * Its groups are told when it starts or stops, because a group nobody pays
+ * for can only be read, and eleven people would otherwise find that out by
+ * their messages failing.
+ */
+async function groupPlan(event: RcEvent, type: string, userId: string) {
+  const supabase = createServiceClient();
+  const { data } = await supabase.from("group_subscriptions").select("status, source, expires_at").eq("user_id", userId).maybeSingle();
+  const held = data as { status: string; source: string | null; expires_at: string | null } | null;
+  const ran = planRuns(held);
+  if (ran && held?.source === "grant") return NextResponse.json({ ignored: "account holds an admin grant", type });
+
+  const expiry = event.expiration_at_ms ?? null;
+  const longer = ran && held?.expires_at != null && expiry != null && Date.parse(held.expires_at) > expiry + 86_400_000;
+  const iso = (ms: number | null | undefined) => (ms == null ? null : new Date(ms).toISOString());
+
+  let patch: { status: string; source?: string | null; product?: string | null; expires_at?: string | null } | null = null;
+  if (GRANTS.has(type)) patch = { status: "active", source: sourceFor(event.store), product: event.product_id ?? null, expires_at: longer ? held!.expires_at : iso(expiry) };
+  else if (longer && (REVOKES.has(type) || GRACE.has(type))) return NextResponse.json({ ignored: "account holds a longer subscription", type });
+  else if (REVOKES.has(type)) patch = { status: "expired", expires_at: iso(expiry) ?? new Date().toISOString() };
+  // The old end date has usually passed by now, and room_is_paid reads it: without the store's own grace date this would be no grace at all.
+  else if (GRACE.has(type)) patch = { status: "in_grace", ...(event.grace_period_expiration_at_ms ? { expires_at: iso(event.grace_period_expiration_at_ms) } : {}) };
+  if (!patch) return NextResponse.json({ ok: true, type, userId, unchanged: true });
+  // Nothing to end, or to keep going while a card is retried, on an account that never had one.
+  if (!held && patch.status !== "active") return NextResponse.json({ ignored: "no group plan on this account", type });
+
+  const { error } = await supabase.from("group_subscriptions").upsert({ user_id: userId, ...patch, updated_at: new Date().toISOString() }, { onConflict: "user_id" });
+  if (error) {
+    console.error("revenuecat webhook: could not write a group plan", { type, userId, error });
+    return NextResponse.json({ error: "Could not record that." }, { status: 500 });
+  }
+  const runs = planRuns({ status: patch.status, expires_at: patch.expires_at !== undefined ? patch.expires_at : (held?.expires_at ?? null) });
+  if (runs !== ran) await tellCovered(supabase, userId, runs).catch((e) => console.error("could not tell a payer's groups", e));
+  return NextResponse.json({ ok: true, type, userId, plan: "group" });
+}
+
+/**
  * RevenueCat's word for the store, in this schema's vocabulary.
  *
  * ── the bug this exists to prevent ──────────────────────────────────────
@@ -217,6 +283,10 @@ function sourceFor(store: string | undefined): string | null {
  *
  * Only store purchases move. A grant is a person's decision about one
  * account, has no receipt behind it, and should not follow a device.
+ *
+ * The event does not say what was bought, so both are moved: Pro, and the
+ * group plan. The groups themselves stay with the people in them; whoever
+ * holds the plan now can take over paying for one they are in.
  */
 async function transfer(event: RcEvent) {
   const isId = (s: string) => /^[0-9a-f-]{36}$/i.test(s);
@@ -227,6 +297,7 @@ async function transfer(event: RcEvent) {
   }
 
   const supabase = createServiceClient();
+  if (!(await transferGroupPlan(supabase, from, to))) return NextResponse.json({ error: "Could not record that." }, { status: 500 });
   const { data: rows, error } = await supabase
     .from("entitlements")
     .select("user_id, tier, status, source, expires_at")
@@ -291,4 +362,38 @@ async function transfer(event: RcEvent) {
     .in("source", ["apple", "play", "stripe"]);
 
   return NextResponse.json({ ok: true, type: "TRANSFER", moved: targets.length });
+}
+
+/** The group plan's half of a transfer. False when it could not be written, so RevenueCat sends it again. */
+async function transferGroupPlan(supabase: ReturnType<typeof createServiceClient>, from: string[], to: string[]): Promise<boolean> {
+  type Held = { user_id: string; status: string; source: string | null; product: string | null; expires_at: string | null };
+  const { data, error } = await supabase.from("group_subscriptions").select("user_id, status, source, product, expires_at").in("user_id", [...from, ...to]);
+  if (error) {
+    console.error("revenuecat webhook: could not read the group plans to transfer", error);
+    return false;
+  }
+  const rows = (data ?? []) as Held[];
+  const until = (r: Held) => (r.expires_at ? Date.parse(r.expires_at) : Infinity);
+  const bought = rows.filter((r) => from.includes(r.user_id) && planRuns(r) && ["apple", "play", "stripe"].includes(r.source ?? ""));
+  const moved = [...bought].sort((a, b) => until(b) - until(a))[0];
+  if (!moved) return true;
+  const now = new Date().toISOString();
+  const keeps = new Set(rows.filter((r) => to.includes(r.user_id) && planRuns(r) && (r.source === "grant" || until(r) > until(moved))).map((r) => r.user_id));
+  const targets = to.filter((id) => !keeps.has(id));
+  if (targets.length) {
+    const { error: unsaved } = await supabase.from("group_subscriptions").upsert(
+      targets.map((user_id) => ({ user_id, status: moved.status, source: moved.source, product: moved.product, expires_at: moved.expires_at, updated_at: now })),
+      { onConflict: "user_id" },
+    );
+    if (unsaved) {
+      console.error("revenuecat webhook: could not transfer a group plan", unsaved);
+      return false;
+    }
+  }
+  // The new account has it before the old one loses it, as with Pro. An id in both lists keeps it.
+  const leaving = bought.map((r) => r.user_id).filter((id) => !to.includes(id));
+  if (leaving.length) await supabase.from("group_subscriptions").update({ status: "expired", expires_at: now, updated_at: now }).in("user_id", leaving);
+  for (const id of leaving) await tellCovered(supabase, id, false).catch(() => undefined);
+  for (const id of targets) if (!rows.some((r) => r.user_id === id && planRuns(r))) await tellCovered(supabase, id, true).catch(() => undefined);
+  return true;
 }

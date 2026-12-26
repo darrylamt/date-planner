@@ -42,6 +42,10 @@ export const listPastOutings: ChatTool<PastOutingsArgs> = {
   parse: (raw) => argsSchema.parse(raw),
 
   async run(args, ctx: ToolContext) {
+    if (ctx.group) {
+      return { outings: [], note: "This is a group chat, so nobody's own saved plans are read here. If they ask, say so in a line: each of them can ask you in their own chat." };
+    }
+
     const months = args.months ?? 12;
     const limit = args.limit ?? 8;
 

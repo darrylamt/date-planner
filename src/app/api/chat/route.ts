@@ -4,13 +4,11 @@ import { recordUsage } from "@/lib/aiUsage";
 import { createServiceClient } from "@/lib/supabase/server";
 import { consumeMessage, refundMessage } from "@/lib/entitlements";
 import { alertOutOfCredit } from "@/lib/outage";
-import { buildToolContext, todayInAccra } from "@/lib/chat/tools";
+import { buildToolContext } from "@/lib/chat/tools";
 import { getProvider, type ChatTurn, type ModelUsage } from "@/lib/chat/model";
-import { unstable_cache } from "next/cache";
-import { SYSTEM, buildOpeningContext, CONTEXT_PREFIX } from "@/lib/chat/system";
+import { SYSTEM, CONTEXT_PREFIX } from "@/lib/chat/system";
+import { centresForChat, openingFor } from "@/lib/chat/opening";
 import { runChat } from "@/lib/chat/run";
-import { liveAreas } from "@/lib/coverage";
-import { areaCentroids } from "@/lib/areaCentroids";
 import { haversineKm } from "@/lib/transport";
 
 /**
@@ -58,20 +56,6 @@ const ABOUT_HERE = /\b(near|nearby|nearest|near me|close|closest|around (me|here
 
 /** Within this of the phone, an area counts as where they are. */
 const NEAR_KM = 4;
-
-/** Halloween season, 10 October to 5 November, on Accra's clock (UTC all year). */
-function halloweenNow(at = new Date()): boolean {
-  const m = at.getUTCMonth() + 1;
-  const d = at.getUTCDate();
-  return (m === 10 && d >= 10) || (m === 11 && d <= 5);
-}
-
-/** The festive season, 1 December to 2 January, on Accra's clock. */
-function christmasNow(at = new Date()): boolean {
-  const m = at.getUTCMonth() + 1;
-  const d = at.getUTCDate();
-  return m === 12 || (m === 1 && d <= 2);
-}
 
 export async function POST(req: Request) {
   /*
@@ -141,42 +125,17 @@ export async function POST(req: Request) {
   const history = await loadHistory(admin, conversationId);
 
   /*
-   * The date, the time and the area names ride on the user turn rather than
-   * in the system prompt. In the prompt they would change the cached prefix at
-   * midnight, for everybody at once; here they cost a few tokens and
-   * invalidate nothing.
-   *
-   * On every turn, not just the first. It used to ride on a conversation's
-   * first message only, so a thread reopened two days later still believed it
-   * was the day it began, and once history trimming dropped that message the
-   * date went with it. It is also no longer saved: the app shows stored
-   * messages back to people, and this line, every area name and all, sat at
-   * the top of their first bubble.
+   * The date, the time and the area names, on every turn and not just the
+   * first (opening.ts). They used to ride on a conversation's first message
+   * only, so a thread reopened two days later still believed it was the day
+   * it began, and once history trimming dropped that message the date went
+   * with it. They are also never saved: the app shows stored messages back to
+   * people, and this line, every area name and all, sat at the top of their
+   * first bubble.
    */
-  const now = new Date();
-  const today = todayInAccra();
+  const { line: opening, areas } = await openingFor(body.season);
   // The phone's id too, so what they did before signing in counts towards their taste.
   const ctx = buildToolContext(userId, req.headers.get("x-duro-device"));
-  /*
-   * Grouped by city, so the assistant can tell Kumasi from a neighbourhood of
-   * Accra. Only areas with something a plan can use, as the app lists them:
-   * telling the model Duro "covers" two hundred neighbourhoods with nothing in
-   * them invites searches that come back empty.
-   */
-  const areas = await areasForChat().catch(() => []);
-  const byCity = new Map<string, string[]>();
-  for (const a of areas) {
-    const c = a.city || "Accra";
-    byCity.set(c, [...(byCity.get(c) ?? []), a.name]);
-  }
-  const areaNames = [...byCity].map(([c, names]) =>
-    byCity.size > 1 ? `${c}: ${names.join(", ")}` : names.join(", ")
-  );
-
-  const halloween = body.season === "halloween" || halloweenNow(now);
-  // Accra keeps GMT all year, so the UTC clock is the local one.
-  const time = now.toISOString().slice(11, 16);
-  const christmas = body.season === "christmas" || christmasNow(now);
   /*
    * Where they are, when it matters (owner, 19 Dec 2026). Asked what was
    * near them, Durobot could only say it did not have their location, with
@@ -199,8 +158,7 @@ export async function POST(req: Request) {
   } else if (body.asks_location) {
     where = ` You do not know where they are. Only if they ask for something near them or near here, ask in one short sentence to share their location, and end that reply with ${SHARE_LOCATION} on its own line: the app turns it into a button. Never write it otherwise.`;
   }
-  const opening = buildOpeningContext(today, areaNames, { halloween, christmas, time }).replace(/\]$/, `${where}]`);
-  const userContent = `${opening}\n\n${body.message}`;
+  const userContent = `${opening.replace(/\]$/, `${where}]`)}\n\n${body.message}`;
 
   const mayAsk = Boolean(body.asks_location) && !body.near && ABOUT_HERE.test(body.message);
   const tidy = (text: string) => (mayAsk ? text : text.split(SHARE_LOCATION).join("").trimEnd());
@@ -342,12 +300,6 @@ async function loadHistory(
       .map((b) => (b.type === "text" ? { ...b, text: b.text.replace(CONTEXT_PREFIX, "") } : b)),
   }));
 }
-
-/** The app's own area list (see /api/areas), held for five minutes rather than rebuilt per message. */
-const areasForChat = unstable_cache(() => liveAreas(createServiceClient()), ["chat-live-areas"], { revalidate: 300 });
-
-/** The middle of each area, for naming the nearest to a shared location: an hour, since areas move only when venues do. */
-const centresForChat = unstable_cache(() => areaCentroids(createServiceClient()), ["chat-area-centres"], { revalidate: 3600 });
 
 /**
  * Write the exchange.

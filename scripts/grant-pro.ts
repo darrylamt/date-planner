@@ -1,9 +1,11 @@
 /**
- * Give somebody unlimited chat, or take it away.
+ * Give somebody unlimited chat or a group plan, or take it away.
  *
  *   npm run grant -- list
  *   npm run grant -- pro you@example.com
  *   npm run grant -- free you@example.com
+ *   npm run grant -- group you@example.com       a group plan (0123): their own groups, friends free
+ *   npm run grant -- group-end you@example.com
  *
  * This is how testing happens before there is anything to buy, and how a
  * refund or a goodwill month gets applied afterwards. Deliberately a script
@@ -36,6 +38,17 @@ async function main() {
     { auth: { persistSession: false } }
   );
 
+  /** Every account, a page at a time: one call returns fifty, and there are hundreds. */
+  const everyone = async () => {
+    const all: { id: string; email?: string }[] = [];
+    for (let page = 1; ; page++) {
+      const { data, error } = await admin.auth.admin.listUsers({ page, perPage: 1000 });
+      if (error) throw error;
+      all.push(...data.users);
+      if (data.users.length < 1000) return all;
+    }
+  };
+
   const [command, email] = process.argv.slice(2);
 
   if (command === "list" || !command) {
@@ -57,8 +70,7 @@ async function main() {
     }
 
     // The email lives on auth.users, which is not joinable from PostgREST.
-    const { data: users } = await admin.auth.admin.listUsers();
-    const emailOf = new Map((users?.users ?? []).map((u) => [u.id, u.email ?? ""]));
+    const emailOf = new Map((await everyone()).map((u) => [u.id, u.email ?? ""]));
 
     console.table(
       rows.map((r) => ({
@@ -68,11 +80,16 @@ async function main() {
         free_used: r.lifetime_messages_used,
       }))
     );
+    const { data: plans } = await admin.from("group_subscriptions").select("user_id, status, source, expires_at").order("created_at");
+    if (plans?.length) {
+      console.log("Group plans");
+      console.table(plans.map((p) => ({ email: emailOf.get(p.user_id) ?? p.user_id, status: p.status, source: p.source ?? "", until: p.expires_at ?? "no end" })));
+    }
     return;
   }
 
-  if (command !== "pro" && command !== "free") {
-    console.error('Use "list", "pro <email>" or "free <email>".');
+  if (!["pro", "free", "group", "group-end"].includes(command)) {
+    console.error('Use "list", or "pro", "free", "group" or "group-end" and an email.');
     process.exit(1);
   }
   if (!email) {
@@ -80,15 +97,27 @@ async function main() {
     process.exit(1);
   }
 
-  const { data: users, error } = await admin.auth.admin.listUsers();
-  if (error) throw error;
-
-  const user = (users?.users ?? []).find(
+  const user = (await everyone()).find(
     (u) => (u.email ?? "").toLowerCase() === email.toLowerCase()
   );
   if (!user) {
     console.error(`No account with the email ${email}.`);
     process.exit(1);
+  }
+
+  if (command === "group" || command === "group-end") {
+    const on = command === "group";
+    const { data: held } = await admin.from("group_subscriptions").select("status, source, expires_at").eq("user_id", user.id).maybeSingle();
+    if (held && held.source !== "grant" && held.status !== "expired") {
+      console.error(`${email} pays for a group plan in the store (until ${held.expires_at}). Change that there, not here.`);
+      process.exit(1);
+    }
+    const { error: groupError } = await admin
+      .from("group_subscriptions")
+      .upsert({ user_id: user.id, status: on ? "active" : "expired", source: "grant", expires_at: null, updated_at: new Date().toISOString() }, { onConflict: "user_id" });
+    if (groupError) throw groupError;
+    console.log(on ? `${email} now has a group plan with no end date. Groups show in their app the next time it opens.` : `${email} no longer has a group plan. Their groups can still be read.`);
+    return;
   }
 
   const { error: writeError } = await admin.from("entitlements").upsert(

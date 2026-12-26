@@ -16,7 +16,7 @@ import { createServiceClient } from "./supabase/server";
  * callers. A missing row costs a slightly wrong report; a thrown error costs
  * somebody their evening.
  */
-export type CallSite = "copy" | "research" | "ingest" | "verify" | "chat";
+export type CallSite = "copy" | "research" | "ingest" | "verify" | "chat" | "group";
 
 export async function recordUsage(
   callSite: CallSite,

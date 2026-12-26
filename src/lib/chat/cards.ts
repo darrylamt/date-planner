@@ -1,8 +1,12 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { ChatCard } from "../types";
+import type { ChatCard, EventRow, Venue } from "../types";
+import { isActivity } from "../eventKind";
 import { listShowtimes } from "../movies";
 import { tidyName } from "../nudges";
 import { fold } from "../fold";
+import { createCatalogClient } from "../supabase/server";
+import { VENUE_SELECT } from "../venueColumns";
+import { describePrice, menusFor } from "./tools/shared";
 
 /*
  * Cards for what Durobot names (owner, 31 Oct 2026: "instead of giving items
@@ -299,4 +303,43 @@ export async function buildCards(db: SupabaseClient, picked: Candidate[]): Promi
       },
     ];
   });
+}
+
+/*
+ * The same cards, for one place or one event somebody sends to a group
+ * (0123). Looked up by id and priced here, so what a card says is what the
+ * catalogue says, whatever the phone sent.
+ */
+export async function cardForVenue(db: SupabaseClient, id: string): Promise<ChatCard | null> {
+  const catalog = createCatalogClient();
+  const { data } = await catalog.from("venues").select(VENUE_SELECT).eq("id", id).eq("is_active", true).maybeSingle();
+  if (!data) return null;
+  const v = data as unknown as Venue;
+  const menu = (await menusFor(catalog, [v])).get(v.id) ?? [];
+  const [card] = await buildCards(db, [{ kind: "venue", id: v.id, name: v.name, area: v.areas?.name ?? "", type: v.type, price: priceText(describePrice(v, menu)) }]);
+  return card ?? null;
+}
+
+export async function cardForEvent(db: SupabaseClient, id: string): Promise<ChatCard | null> {
+  const { data } = await db.from("events").select("*, venues(name, lat, lng, image_url, is_active)").eq("id", id).eq("is_active", true).maybeSingle();
+  if (!data) return null;
+  const e = data as unknown as EventRow & { is_activity?: boolean | null; venues: Pick<Venue, "name" | "lat" | "lng" | "image_url" | "is_active"> | null };
+  const v = e.venues?.is_active ? e.venues : null;
+  const day = new Date(`${e.event_date}T00:00:00Z`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).replace(",", "");
+  const start = e.start_time ? e.start_time.slice(0, 5) : null;
+  return {
+    kind: "event",
+    title: tidyName(e.title),
+    subtitle: [v?.name ?? e.organiser_name, [day, start ? clock(start) : null].filter(Boolean).join(", ")].filter(Boolean).join(" · "),
+    detail: e.cost_ghs == null ? null : Number(e.cost_ghs) === 0 ? "Free entry" : `GHS ${Math.round(Number(e.cost_ghs))} per person`,
+    image_url: e.image_url ?? v?.image_url ?? null,
+    venue_id: v ? e.venue_id : null,
+    event_id: e.id,
+    ...(isActivity(e) ? { activity: true } : {}),
+    lat: v?.lat == null ? null : Number(v.lat),
+    lng: v?.lng == null ? null : Number(v.lng),
+    date: e.event_date,
+    start,
+    link: e.booking_url ?? null,
+  };
 }

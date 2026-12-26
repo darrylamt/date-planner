@@ -40,6 +40,7 @@ export const ADMIN_GROUPS: { label: string; links: AdminLink[] }[] = [
       { href: "/admin/reports", label: "Venue reports", icon: "flag", badge: "openReports", urgent: true, keywords: "closed wrong" },
       { href: "/admin/issues", label: "Problem reports", icon: "bug", badge: "openIssues", urgent: true, keywords: "bugs app issues" },
       { href: "/admin/reviews", label: "Reviews", icon: "flag", badge: "reviewsWaiting", urgent: true, keywords: "reviews reported held moderation would go back" },
+      { href: "/admin/groups", label: "Group reports", icon: "flag", badge: "groupReports", urgent: true, keywords: "group chat messages reported abuse moderation block remove" },
       { href: "/admin/phones", label: "Phone review", icon: "phone", badge: "phonesPending", urgent: true, keywords: "numbers approve" },
       { href: "/admin/unpriced", label: "Unpriced venues", icon: "tag", badge: "unpriced", keywords: "price missing", roles: ["menus"] },
       { href: "/admin/events/unplanned", label: "Events without plans", icon: "calendar", badge: "eventsUnplanned", keywords: "events unplanned no price no venue ticket not in plans", roles: ["events"] },

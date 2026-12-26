@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { leavingGroups } from "@/lib/rooms";
 import { createServiceClient, getCaller } from "@/lib/supabase/server";
 
 /**
@@ -11,8 +12,8 @@ import { createServiceClient, getCaller } from "@/lib/supabase/server";
  * Only ever deletes the caller's own account. The id comes from their session,
  * never from the request body, so there is no id to tamper with.
  *
- * What goes: the auth user, which cascades to their profile and their saved
- * plans. What stays: venue reports and reservation requests, whose foreign
+ * What goes: the auth user, which cascades to their profile, their saved
+ * plans, and everything they wrote or voted in a group. What stays: venue reports and reservation requests, whose foreign
  * keys null out instead. Those describe a venue rather than a person, and a
  * report that a place has closed is still true after its reporter leaves.
  */
@@ -29,6 +30,7 @@ export async function POST(req: Request) {
   // Removing an auth user is an admin operation, so it needs the service key
   // rather than the caller's own token.
   const admin = createServiceClient();
+  const tidyGroups = await leavingGroups(admin, userId).catch(() => null);
   const { error } = await admin.auth.admin.deleteUser(userId);
 
   if (error) {
@@ -38,6 +40,9 @@ export async function POST(req: Request) {
       { status: 500 }
     );
   }
+
+  // The account is gone either way: a group left untidy is not a reason to say it is not.
+  await tidyGroups?.().catch((e) => console.error("could not tidy the groups of a deleted account", e));
 
   return NextResponse.json({ ok: true });
 }

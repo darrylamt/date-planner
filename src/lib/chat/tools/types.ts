@@ -42,6 +42,13 @@ export interface ToolContext {
    * their plans built in the app do. Null when there is nothing to go on.
    */
   taste: () => Promise<Taste | null>;
+
+  /**
+   * Asked in front of a group (roomDuro.ts). What a person has kept to
+   * themselves, their saved plans and their taste, is not read there: the
+   * answer would tell everybody else.
+   */
+  group?: boolean;
 }
 
 /**

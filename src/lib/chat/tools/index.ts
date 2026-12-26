@@ -49,7 +49,7 @@ export type { ChatTool, ToolContext };
  * enforce the phone gate rather than each tool remembering to. admin is the
  * service role and is only ever for the caller's own rows.
  */
-export function buildToolContext(userId: string, deviceId: string | null = null): ToolContext {
+export function buildToolContext(userId: string, deviceId: string | null = null, opts: { group?: boolean } = {}): ToolContext {
   const admin = createServiceClient();
   let taste: Promise<Taste | null> | null = null;
   return {
@@ -57,7 +57,8 @@ export function buildToolContext(userId: string, deviceId: string | null = null)
     admin,
     userId,
     today: todayInAccra(),
-    taste: () => (taste ??= tasteFor(admin, { userId, deviceId }).catch(() => null)),
+    taste: () => (taste ??= opts.group ? Promise.resolve(null) : tasteFor(admin, { userId, deviceId }).catch(() => null)),
+    ...(opts.group ? { group: true } : {}),
   };
 }
 
