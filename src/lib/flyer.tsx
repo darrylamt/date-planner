@@ -725,7 +725,7 @@ export async function renderFlyer(spec: FlyerSpec, origin: string): Promise<Imag
       (chipH ? 26 + chipH : 0);
     const gap = sq ? 40 : 56;
     const roomH = size.height - footH - top - bottom - gap - textH;
-    const ratio = pic ? Math.min(1.9, Math.max(0.75, pic.width / pic.height)) : 1;
+    const ratio = pic ? Math.min(1.9, Math.max(0.66, pic.width / pic.height)) : 1;
     let fw = across;
     let fh = Math.round(across / ratio);
     if (fh > roomH) {

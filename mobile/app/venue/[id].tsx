@@ -34,6 +34,7 @@ import { useLook } from "../../src/lib/appearance";
 import { myStarIds, setStar } from "../../src/lib/stars";
 import { ProSheet } from "../../src/components/profile/ProSheet";
 import { SITE_URL } from "../../src/lib/site";
+import { ShowingHere } from "../../src/components/films/ShowingHere";
 import { shareLink } from "../../src/lib/share";
 import { homeBackOption } from "../../src/components/HomeBack";
 
@@ -489,6 +490,9 @@ export default function VenuePage() {
             </Text>
           </Rise>
         ) : null}
+
+        {/* A cinema's page says what is on there (owner, 26 Dec 2026). */}
+        {/silverbird|cinema/i.test(venue.name) ? <ShowingHere venueId={id} /> : null}
 
         {deciding ? (
           <SkeletonMenu rows={5} />

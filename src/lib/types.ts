@@ -357,6 +357,8 @@ export interface EventRow {
   kind?: "movie";
   /** A film's running time, so its stop lasts as long as the film. */
   runtime_mins?: number | null;
+  /** Which film a showing is of, the same at every cinema: PlanInputs.film is matched against it. */
+  film_slug?: string;
   /**
    * The same thing at the same place on three or more dates within a fortnight
    * either side (matching.ts): a daily Gaderin listing or a weekly regular,
@@ -452,6 +454,8 @@ export type PlanEntry =
   | "push_lapsed"
   | "plans_empty"
   | "repeat"
+  // A film's page: "Plan a night around it" (26 Dec 2026).
+  | "film"
   | "chat"
   | "deeplink";
 
@@ -570,6 +574,16 @@ export interface PlanInputs {
    */
   eventId?: string;
   movieGenres?: string[];
+  /**
+   * One film and no other, by its slug ("dune-part-three"): "Plan a night
+   * around it" on the film's page (26 Dec 2026). Sent with movie: true.
+   */
+  film?: string;
+  /**
+   * The showing of it they picked, by its id. Tried before the film's other
+   * showings that day; ignored once the plan is moved to another date.
+   */
+  showing?: string;
   /**
    * False when the person declined sending their answers to Anthropic
    * (guideline 5.1.2(i)). The plan is unaffected -- our own code builds it --
@@ -855,6 +869,8 @@ export interface ChatCard {
   venue_id: string | null;
   /** The event itself, for an event card: its own page, and the plan built around it. */
   event_id?: string | null;
+  /** The film, for a film card: its own page in the app (/film/<slug>). */
+  film_slug?: string | null;
   /** An activity (a class, a session) rather than an event, for the card's label (eventKind.ts). */
   activity?: boolean;
   lat: number | null;

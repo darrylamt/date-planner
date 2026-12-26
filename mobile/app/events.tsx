@@ -11,6 +11,14 @@ import { longDate } from "../src/lib/format";
 import { eventPrice, eventTime, fetchUpcomingEvents, type EventDetail } from "../src/lib/events";
 import { foldIncludes } from "../src/lib/fold";
 import { useLook } from "../src/lib/appearance";
+import { MoviesOn } from "../src/components/films/MoviesOn";
+
+type Tab = "events" | "activities" | "movies";
+const TABS: { id: Tab; label: string; title: string; search: string; hint: string }[] = [
+  { id: "events", label: "Events", title: "What's on", search: "Search events", hint: "An event, a place, an area" },
+  { id: "movies", label: "Movies", title: "At the cinema", search: "Search movies", hint: "A film, a genre" },
+  { id: "activities", label: "Things to do", title: "Things to do", search: "Search things to do", hint: "A class, a place, an area" },
+];
 
 type Filter = "all" | "today" | "weekend" | "free";
 const FILTERS: { id: Filter; label: string }[] = [
@@ -56,12 +64,17 @@ const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart
  * Events stay by day. An activity is on most days, so it is listed once,
  * with when it is next on, instead of a pottery class on every one of the
  * next eleven days. ?type=activities opens on things to do.
+ *
+ * And the cinema (owner, 26 Dec 2026: "like venues and events, give movies
+ * also a page to tap into"): every film showing, each opening its own page.
+ * ?type=movies opens on it.
  */
 export default function EventsPage() {
   const c = useTheme();
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ type?: string }>();
-  const [type, setType] = useState<"events" | "activities">(params.type === "activities" ? "activities" : "events");
+  const [type, setType] = useState<Tab>(TABS.find((t) => t.id === params.type)?.id ?? "events");
+  const tab = TABS.find((t) => t.id === type)!;
   const [events, setEvents] = useState<EventDetail[] | null>(null);
   const [filter, setFilter] = useState<Filter>("all");
   /*
@@ -73,13 +86,16 @@ export default function EventsPage() {
   const [kind, setKind] = useState<string | null>(null);
   const look = useLook();
 
+  // Read when it is first needed: somebody here for a film has not asked for four weeks of events.
+  const wantsEvents = type !== "movies";
   useEffect(() => {
+    if (!wantsEvents || events) return;
     let on = true;
     void fetchUpcomingEvents().then((x) => on && setEvents(x));
     return () => {
       on = false;
     };
-  }, []);
+  }, [wantsEvents, events]);
 
   const days = useMemo(() => {
     const now = new Date();
@@ -160,7 +176,7 @@ export default function EventsPage() {
 
   return (
     <>
-      <Stack.Screen options={{ title: type === "activities" ? "Things to do" : "What's on" }} />
+      <Stack.Screen options={{ title: tab.title }} />
       <ScrollView
         style={{ flex: 1, backgroundColor: c.background }}
         contentContainerStyle={{ paddingBottom: insets.bottom + space.xxl }}
@@ -171,12 +187,7 @@ export default function EventsPage() {
           accessibilityRole="tablist"
           style={{ marginHorizontal: GUTTER, marginTop: space.md, flexDirection: "row", padding: 4, borderRadius: 22, backgroundColor: look.tile, borderWidth: 1, borderColor: look.tileEdge }}
         >
-          {(
-            [
-              ["events", "Events"],
-              ["activities", "Things to do"],
-            ] as const
-          ).map(([id, label]) => {
+          {TABS.map(({ id, label }) => {
             const on = id === type;
             return (
               <Pressable
@@ -215,15 +226,19 @@ export default function EventsPage() {
           <TextInput
             value={query}
             onChangeText={setQuery}
-            placeholder={type === "activities" ? "A class, a place, an area" : "An event, a place, an area"}
+            placeholder={tab.hint}
             placeholderTextColor={c.textSecondary}
             autoCorrect={false}
             returnKeyType="search"
             clearButtonMode="while-editing"
-            accessibilityLabel={type === "activities" ? "Search things to do" : "Search events"}
+            accessibilityLabel={tab.search}
             style={{ flex: 1, color: c.text, fontSize: 17 }}
           />
         </View>
+        {type === "movies" ? (
+          <MoviesOn query={query} />
+        ) : (
+        <>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: GUTTER, gap: space.sm, paddingTop: space.md }}>
           {FILTERS.map((f) => {
             const on = f.id === filter;
@@ -290,6 +305,8 @@ export default function EventsPage() {
               {list.map((e) => row(e, eventTime(e.start_time)))}
             </View>
           ))
+        )}
+        </>
         )}
       </ScrollView>
     </>

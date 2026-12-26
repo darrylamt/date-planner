@@ -110,8 +110,19 @@ export function NextSpotSheet({
             ) : null}
 
             <View style={{ gap: space.sm, marginTop: space.xs }}>
+              {spot.event?.film ? (
+                <Button
+                  title="See the film"
+                  icon="film"
+                  onPress={() => {
+                    onClose();
+                    router.push(`/film/${spot.event!.film}`);
+                  }}
+                />
+              ) : null}
               <Button
-                title="See the place"
+                title={spot.event?.film ? "See the cinema" : "See the place"}
+                kind={spot.event?.film ? "gray" : "filled"}
                 icon="building.2"
                 onPress={() => {
                   onClose();

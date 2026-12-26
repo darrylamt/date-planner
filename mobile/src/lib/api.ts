@@ -284,7 +284,7 @@ export interface NextSpot {
   lat: number | null;
   lng: number | null;
   /** Set when this is an event rather than a place (the Events mood). */
-  event?: { title: string; venue: string; starts: string; fixed: boolean };
+  event?: { title: string; venue: string; starts: string; fixed: boolean; /** A film, by its slug (/film/<slug>). */ film?: string };
 }
 
 /**

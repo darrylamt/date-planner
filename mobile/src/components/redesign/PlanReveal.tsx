@@ -91,6 +91,9 @@ export function PlanReveal({
           {itinerary.stops.map((s, i) => {
             const b = blocks[i % blocks.length];
             const hop = itinerary.hops[i];
+            // A film leads with its own name, the cinema under it; an event's name keeps its capitals ("Dune: part three", 26 Dec).
+            const film = Boolean(s.event?.id?.startsWith("movie:"));
+            const label = s.event || !s.label ? s.label : s.label.charAt(0) + s.label.slice(1).toLowerCase();
             return (
               <View key={`${s.venue_id}-${i}`} style={{ gap: 10 }}>
                 <Animated.View entering={reduced ? undefined : FadeInDown.delay(900 + i * 160).duration(420)}>
@@ -100,10 +103,10 @@ export function PlanReveal({
                     </Display>
                     <View style={{ flex: 1 }}>
                       <Display size={18} weight="700" color={b.fg} numberOfLines={2}>
-                        {s.name}
+                        {film ? s.event?.title : s.name}
                       </Display>
                       <Body size={13} weight="500" color={b.fg} style={{ opacity: 0.85 }} numberOfLines={1}>
-                        {[s.label ? s.label.charAt(0) + s.label.slice(1).toLowerCase() : null, s.area].filter(Boolean).join(" · ")}
+                        {(film ? [s.name] : [label, s.area]).filter(Boolean).join(" · ")}
                       </Body>
                     </View>
                     {s.est_cost_ghs > 0 ? (

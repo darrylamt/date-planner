@@ -7,6 +7,7 @@ import { Symbol } from "../Symbol";
 import { GUTTER, HAIRLINE, radius, space } from "../../theme";
 import { useTheme } from "../../lib/useTheme";
 import { startNewPlan } from "../../lib/startPlan";
+import { filmSlugOf } from "../../lib/films";
 import type { ChatCard } from "../../lib/types";
 import { TicketMark, ticketBrand, type TicketBrand } from "../GaderinMark";
 
@@ -141,6 +142,8 @@ function Card({ card }: { card: ChatCard }) {
   const openVenue = card.venue_id ? () => router.push(`/venue/${card.venue_id}`) : null;
   // An event card opens the event, not the place it is at (owner, 26 Nov 2026).
   const openEvent = card.event_id ? () => router.push(`/event/${card.event_id}`) : null;
+  // And a film card opens the film (26 Dec 2026): every time it is on, and a plan round one of them.
+  const filmSlug = card.kind === "film" ? (card.film_slug ?? filmSlugOf(card.link)) : null;
   const directions = () =>
     void Linking.openURL(
       card.lat != null && card.lng != null
@@ -169,7 +172,8 @@ function Card({ card }: { card: ChatCard }) {
     else if (openVenue) actions.push({ label: "The place", icon: "building.2", onPress: openVenue });
     else if (card.link) actions.push({ label: "Tickets", icon: "ticket", brand: ticketBrand(card.link), onPress: () => void Linking.openURL(card.link!) });
   } else {
-    if (card.link) actions.push({ label: "Showtimes", icon: "ticket", onPress: () => void Linking.openURL(card.link!) });
+    if (filmSlug) actions.push({ label: "See the film", icon: "film", onPress: () => router.push(`/film/${filmSlug}`) });
+    else if (card.link) actions.push({ label: "Showtimes", icon: "ticket", onPress: () => void Linking.openURL(card.link!) });
     if (openVenue) actions.push({ label: "The cinema", icon: "building.2", onPress: openVenue });
   }
   // Tapping the card itself: an event's own page when there is one; otherwise the first action.

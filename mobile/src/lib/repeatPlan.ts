@@ -19,7 +19,9 @@ import type { SavedPlan } from "./types";
  * already theirs, and this is the one that has to change.
  *
  * The venues are re-picked rather than copied, because a Saturday plan
- * repeated on a Monday can land on a locked door.
+ * repeated on a Monday can land on a locked door. A film they picked by name
+ * is left behind for the same reason: cinemas change every Friday. The film
+ * in the evening stays, whichever is on.
  */
 export async function draftFromPlan(plan: SavedPlan): Promise<void> {
   const { inputs } = plan;
@@ -32,7 +34,7 @@ export async function draftFromPlan(plan: SavedPlan): Promise<void> {
 
   await saveDraft({
     // Counted as a repeat (0085), whatever started the original.
-    inputs: { ...inputs, date: tomorrow.toISOString().slice(0, 10), entry: "repeat" },
+    inputs: { ...inputs, film: undefined, showing: undefined, date: tomorrow.toISOString().slice(0, 10), entry: "repeat" },
     itinerary: null,
     shareSlug: null,
     step: whenAt,

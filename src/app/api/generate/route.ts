@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { planInputsSchema } from "@/lib/schemas";
 import { fetchCandidates } from "@/lib/matching";
 import {
+  clockFromMinutes,
   focusesOf,
   openOnDate,
   planItinerary,
@@ -19,7 +20,7 @@ import { tasteFor, type Taste } from "@/lib/taste";
 import { getCaller } from "@/lib/supabase/server";
 import { BUDGET_MAX, freeToVisit } from "@/lib/budget";
 import { budgetThatWorks, fillsAt } from "@/lib/budgetSearch";
-import { DEFAULT_RADIUS_KM, DEFAULT_WELLNESS_KIND, REACH_FALLBACK_KM, WELLNESS_KINDS, wellnessAllowed } from "@/lib/planConstants";
+import { DEFAULT_RADIUS_KM, DEFAULT_WELLNESS_KIND, FILM_REACH_KM, REACH_FALLBACK_KM, WELLNESS_KINDS, wellnessAllowed } from "@/lib/planConstants";
 import type {
   GenerateResponse,
   Itinerary,
@@ -62,9 +63,10 @@ async function reachFurther(
 ): Promise<NextResponse<GenerateResponse> | null> {
   if (inputs.surpriseMe || inputs.near || !inputs.areaIds.length) return null;
   const chosen = inputs.radiusKm ?? DEFAULT_RADIUS_KM;
-  if (chosen === 0 || chosen >= REACH_FALLBACK_KM) return null;
+  const far = inputs.film ? FILM_REACH_KM : REACH_FALLBACK_KM;
+  if (chosen === 0 || chosen >= far) return null;
 
-  const wider: PlanInputs = { ...inputs, radiusKm: REACH_FALLBACK_KM };
+  const wider: PlanInputs = { ...inputs, radiusKm: far };
   let candidates;
   try {
     candidates = await fetchCandidates(supabase, wider, { taste });
@@ -98,13 +100,13 @@ async function reachFurther(
       : `There was not enough in ${here} for this one, so it is in ${listOf(outside)}, the nearest that could fill it.`;
     itinerary.notice = note;
   }
-  const missed = movieNotice(wider, plan);
+  const missed = movieNotice(wider, plan, candidates.events);
   if (missed) itinerary.notice = itinerary.notice ? `${missed} ${itinerary.notice}` : missed;
   if (lead) itinerary.notice = itinerary.notice ? `${lead} ${itinerary.notice}` : lead;
   return NextResponse.json({
     status: "ok",
     itinerary,
-    reached: { km: REACH_FALLBACK_KM, areas: outside },
+    reached: { km: far, areas: outside },
   });
 }
 
@@ -166,7 +168,7 @@ async function closestFit(
         : total > inputs.budget
           ? `GHS ${inputs.budget.toLocaleString()} wasn't enough for a whole evening ${elsewhere ? `${here} or across ${city}` : here}. This is the closest we could make, and it comes to GHS ${total.toLocaleString()}.`
           : `This is the closest we could make${elsewhere ? ` across ${city}` : ""}.`;
-    const missed = movieNotice(t.inputs, plan);
+    const missed = movieNotice(t.inputs, plan, candidates.events);
     if (missed) itinerary.notice = `${missed} ${itinerary.notice}`;
     if (lead) itinerary.notice = `${lead} ${itinerary.notice}`;
     return NextResponse.json({ status: "ok", itinerary });
@@ -461,6 +463,8 @@ async function generate(req: Request): Promise<NextResponse<GenerateResponse>> {
     return nothingFits(supabase, retry, areaLabel, requestStart, taste);
   }
 
+  // As asked, whatever a softer answer below changes: what is missing from the plan is judged against this.
+  const asked = inputs;
   let plan = planItinerary(inputs, candidates);
 
   /*
@@ -502,7 +506,8 @@ async function generate(req: Request): Promise<NextResponse<GenerateResponse>> {
         softer = lateNote(inputs.startTime);
       }
     }
-    if (!plan && inputs.budget > 0 && inputs.stops !== 1) {
+    // Not for a film picked on its own page: the film alone is no plan, so a little more for a meal beside it is tried first, below.
+    if (!plan && inputs.budget > 0 && inputs.stops !== 1 && !inputs.film) {
       const one: PlanInputs = { ...inputs, stops: 1 };
       const p = planItinerary(one, candidates);
       if (p) {
@@ -629,7 +634,20 @@ async function generate(req: Request): Promise<NextResponse<GenerateResponse>> {
     const closest = await closestFit(supabase, retry, requestStart, taste, lead);
     if (closest) return closest;
 
-    return nothingFits(supabase, retry, areaLabel, requestStart, taste);
+    /*
+     * A film picked on its own page that nothing nearer, further or dearer
+     * could be planned with: the film by itself when the budget holds it, or
+     * else the rest of the outing without it. Either way the plan says so.
+     */
+    if (inputs.film) {
+      const alone: PlanInputs = { ...retry, stops: 1 };
+      const without: PlanInputs = { ...retry, film: undefined, showing: undefined, movie: false };
+      const film = inputs.stops === 1 ? null : planItinerary(alone, candidates);
+      plan = film ?? planItinerary(without, candidates);
+      if (film) softer = `GHS ${inputs.budget.toLocaleString()} fits the film and not a meal as well, so here is the film. A little more opens up both.`;
+      if (plan) inputs = film ? alone : without;
+    }
+    if (!plan) return nothingFits(supabase, retry, areaLabel, requestStart, taste);
   }
 
   // The plan is already valid at this point, so failing the request over prose
@@ -647,7 +665,7 @@ async function generate(req: Request): Promise<NextResponse<GenerateResponse>> {
 
   const itinerary = assembleItinerary(inputs, plan, copy);
   if (softer) itinerary.notice = softer;
-  const missed = movieNotice(inputs, plan);
+  const missed = movieNotice(asked, plan, candidates.events);
   if (missed) itinerary.notice = missed;
   // Fewer events than the evening has room for: said, not padded with a dinner.
   const wanted = (plan as { wanted?: number }).wanted;
@@ -668,8 +686,24 @@ function endClock(inputs: PlanInputs): string {
  * A film was asked for and none is in the plan: say so, and why it usually
  * is. Without it the plan quietly reads as if the question had been ignored.
  */
-function movieNotice(inputs: PlanInputs, plan: { stops: { event?: { id: string } | null }[] }): string | null {
-  if (!inputs.movie || plan.stops.some((s) => s.event?.id.startsWith("movie:"))) return null;
+function movieNotice(
+  inputs: PlanInputs,
+  plan: { stops: { event?: { id: string; start_time?: string | null } | null }[] },
+  /** What is on that day, every film's showings among it (fetchCandidates). */
+  onThatDay: { film_slug?: string }[]
+): string | null {
+  const film = plan.stops.find((s) => s.event?.id.startsWith("movie:"))?.event;
+  // The film they picked, at another time than the showing they picked: said, not left for them to notice at the door.
+  if (film && inputs.film && inputs.showing && film.id !== `movie:${inputs.showing}` && film.start_time) {
+    const [h, m] = film.start_time.split(":").map(Number);
+    return `The showing you picked could not be fitted into this outing, so it has the ${clockFromMinutes(h * 60 + m)} one instead.`;
+  }
+  if (!inputs.movie || film) return null;
+  // Built round one film (PlanInputs.film): not on that day at all, or none of its showings could be reached or paid for.
+  if (inputs.film)
+    return onThatDay.some((e) => e.film_slug === inputs.film)
+      ? "No showing of that film fits this time and budget, so it is not in this plan. Try another time."
+      : "That film has no showing left on this day, so it is not in this plan. Its page has the days it is on.";
   const which = inputs.movieGenres?.length ? `${inputs.movieGenres.join(" or ").toLowerCase()} ` : "";
   return `No ${which}showing at Silverbird fits this evening and budget, so there is no film in this plan. Try another time, genre or day.`;
 }

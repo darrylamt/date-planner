@@ -13,6 +13,7 @@ export function AppOnly({
   name,
   where,
   image,
+  poster = false,
   credit,
   appPath,
   note,
@@ -22,6 +23,8 @@ export function AppOnly({
   name: string;
   where: string | null;
   image: string | null;
+  /** The picture is a film's poster: shown whole and upright, not cropped to a landscape. */
+  poster?: boolean;
   credit?: string | null;
   /** The app's own path, opened as aduro://<path>. */
   appPath: string;
@@ -37,9 +40,9 @@ export function AppOnly({
 
       <div className="mt-6 px-6">
         {image ? (
-          <div className="overflow-hidden rounded-btn">
+          <div className={`overflow-hidden rounded-btn ${poster ? "w-[210px]" : ""}`}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={image} alt="" className="aspect-[4/3] w-full object-cover" />
+            <img src={image} alt="" className={`w-full object-cover ${poster ? "aspect-[2/3]" : "aspect-[4/3]"}`} />
           </div>
         ) : null}
         {credit ? <div className="mt-1 text-[11px] text-mutedbrown">{credit}</div> : null}

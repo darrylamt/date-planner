@@ -284,7 +284,7 @@ export async function buildCards(db: SupabaseClient, picked: Candidate[]): Promi
         },
       ];
     }
-    const showing = (films as { title: string; poster_url: string | null; film_url: string | null; show_date: string; show_time: string | null; venue_id: string | null }[]).find(
+    const showing = (films as { title: string; film_slug: string; poster_url: string | null; film_url: string | null; show_date: string; show_time: string | null; venue_id: string | null }[]).find(
       (f) => f.title.toLowerCase() === c.title.toLowerCase()
     );
     return [
@@ -299,6 +299,7 @@ export async function buildCards(db: SupabaseClient, picked: Candidate[]): Promi
         lng: null,
         date: showing?.show_date ?? null,
         start: showing?.show_time ? showing.show_time.slice(0, 5) : null,
+        film_slug: showing?.film_slug ?? null,
         link: showing?.film_url ?? null,
       },
     ];

@@ -20,10 +20,17 @@ import { GiftRibbon } from "../season/Christmas";
  * occasions, where somebody who has not decided what to do yet is already
  * looking.
  *
- * Renders nothing at all when nothing is running, rather than an empty shelf
- * with a heading over it. A section that is usually empty teaches people to
- * scroll past the place it sits.
+ * No shelf when nothing is running, rather than an empty one with a heading
+ * over it: a section that is usually empty teaches people to scroll past the
+ * place it sits. The ways into what's on stay either way, since those are
+ * never empty (26 Dec 2026: they had gone with the shelf for two weeks).
  */
+const WAYS_IN = [
+  { label: "What's on", href: "/events" },
+  { label: "At the cinema", href: "/events?type=movies" },
+  { label: "Things to do", href: "/events?type=activities" },
+] as const;
+
 export function FeaturedRow() {
   const c = useTheme();
   const [rows, setRows] = useState<FeaturedVenue[]>([]);
@@ -40,29 +47,29 @@ export function FeaturedRow() {
     };
   }, []);
 
-  if (!rows.length) return null;
-
   return (
     <>
-      <SectionHeading title="Featured this week" />
-
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={{ paddingHorizontal: GUTTER, gap: space.md }}
-      >
-        {rows.map((row, i) => (
-          <Card key={row.id} row={row} index={i} />
+      {rows.length ? (
+        <>
+          <SectionHeading title="Featured this week" />
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={{ paddingHorizontal: GUTTER, gap: space.md }}
+          >
+            {rows.map((row, i) => (
+              <Card key={row.id} row={row} index={i} />
+            ))}
+          </ScrollView>
+        </>
+      ) : null}
+      {/* Events, the cinema, and things to do (app/events.tsx; owner, 9 and 26 Dec 2026). */}
+      <View style={{ flexDirection: "row", flexWrap: "wrap", columnGap: space.lg, rowGap: space.sm, paddingHorizontal: GUTTER, marginTop: rows.length ? space.md : space.xl }}>
+        {WAYS_IN.map((w) => (
+          <Text key={w.href} variant="subheadline" weight="600" accessibilityRole="link" suppressHighlighting style={{ color: c.accent, paddingVertical: 4 }} onPress={() => router.push(w.href)}>
+            {w.label} →
+          </Text>
         ))}
-      </ScrollView>
-      {/* Events, and things to do apart from them (app/events.tsx; owner, 9 Dec 2026). */}
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.lg, paddingHorizontal: GUTTER, marginTop: space.md }}>
-        <Text variant="subheadline" weight="600" style={{ color: c.accent }} onPress={() => router.push("/events")}>
-          What's on this week →
-        </Text>
-        <Text variant="subheadline" weight="600" style={{ color: c.accent }} onPress={() => router.push("/events?type=activities")}>
-          Things to do →
-        </Text>
       </View>
     </>
   );

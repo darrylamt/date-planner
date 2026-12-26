@@ -19,7 +19,7 @@ const PROVIDER_TOKEN = "129316181";
 const CAMPAIGN_BASE = "https://apps.apple.com/app/apple-store/id6809005685";
 
 /** Where on the web an App Store tap came from, as App Store Connect will list it. */
-export type StoreCampaign = "shared_plan" | "get_page" | "home_page" | "name_poll" | "split_bill" | "group_invite" | "shared_place" | "shared_guide" | "blog";
+export type StoreCampaign = "shared_plan" | "get_page" | "home_page" | "name_poll" | "split_bill" | "group_invite" | "shared_place" | "shared_film" | "shared_guide" | "blog";
 
 /**
  * The App Store link tagged with where it was tapped, so downloads can be
@@ -28,7 +28,7 @@ export type StoreCampaign = "shared_plan" | "get_page" | "home_page" | "name_pol
 export const storeLink = (campaign: StoreCampaign) => `${CAMPAIGN_BASE}?pt=${PROVIDER_TOKEN}&ct=${campaign}&mt=8`;
 
 /**
- * Safari's own app banner on a shared page (/v, /e, /place, /guide): "Open"
+ * Safari's own app banner on a shared page (/v, /e, /film, /place, /guide): "Open"
  * when Duro! is on the iPhone, handing the app this page's address, which it
  * routes to the same thing; "Get" when it isn't. The page's Open in Duro!
  * button can't tell, and without the app Safari answers it with "address is
