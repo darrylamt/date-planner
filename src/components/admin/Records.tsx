@@ -53,11 +53,16 @@ export interface RecordsProps<T, D> {
   remove?: { ask: (row: T) => string; run: (row: T) => Promise<string | null> };
 }
 
+/** Open on a blank one. No row has it for an id. */
+const NEW = "+";
+
 export function Records<T, D extends object>(p: RecordsProps<T, D>) {
   const [picked, pick] = useParam("show", "all");
   const filter = p.filters?.find((f) => f.id === picked) ?? p.filters?.[0];
   const list = usePagedRows(filter ? p.rows.filter(filter.test) : p.rows, p.match, undefined, p.name, p.start);
-  const [open, setOpen] = useState<{ row: T | null } | null>(null);
+  // Which one is open, not the row itself: what is saved from inside the panel then shows in it.
+  const [open, setOpen] = useState<string | null>(null);
+  const opened = open === null || open === NEW ? null : (p.rows.find((r) => p.id(r) === open) ?? null);
   const [first, ...rest] = p.columns;
 
   return (
@@ -67,7 +72,7 @@ export function Records<T, D extends object>(p: RecordsProps<T, D>) {
           <>
             {p.end}
             {p.add ? (
-              <button type="button" className="btn btnsm" onClick={() => setOpen({ row: null })}>
+              <button type="button" className="btn btnsm" onClick={() => setOpen(NEW)}>
                 <AdminIcon name="plus" size={15} /> {p.add}
               </button>
             ) : null}
@@ -103,9 +108,9 @@ export function Records<T, D extends object>(p: RecordsProps<T, D>) {
             </thead>
             <tbody>
               {list.pageRows.map((row) => (
-                <OpenRow key={p.id(row)} onOpen={() => setOpen({ row })} className={p.dim?.(row) ? "adm-dim" : ""}>
+                <OpenRow key={p.id(row)} onOpen={() => setOpen(p.id(row))} className={p.dim?.(row) ? "adm-dim" : ""}>
                   <td>
-                    <button type="button" className="text-left font-semibold" onClick={() => setOpen({ row })}>
+                    <button type="button" className="text-left font-semibold" onClick={() => setOpen(p.id(row))}>
                       {first.cell(row)}
                     </button>
                     {/* A phone has room for one column: the rest goes under the name. */}
@@ -131,7 +136,7 @@ export function Records<T, D extends object>(p: RecordsProps<T, D>) {
         <Empty icon={list.query ? "search" : "list"}>{list.query ? `Nothing here matches “${list.query}”.` : p.empty}</Empty>
       )}
       <Pager {...list.pager} unit={list.total === 1 ? p.unit[0] : p.unit[1]} />
-      {open ? <RecordPanel key={open.row ? p.id(open.row) : "new"} p={p} row={open.row} onClose={() => setOpen(null)} /> : null}
+      {open === NEW || opened ? <RecordPanel key={open} p={p} row={opened} onClose={() => setOpen(null)} /> : null}
     </>
   );
 }
@@ -181,10 +186,12 @@ function RecordPanel<T, D extends object>({ p, row, onClose }: { p: RecordsProps
   );
 }
 
-/** Posts to an admin route, and hands back what went wrong, if anything did. */
-export async function postTo(url: string, body: unknown): Promise<string | null> {
+/** Posts to an admin route, and hands back its answer, or what went wrong. */
+export async function askFor<T>(url: string, body: unknown): Promise<{ error: string } | { error: null; data: T }> {
   const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  if (res.ok) return null;
   const said = (await res.json().catch(() => ({}))) as { error?: string };
-  return said.error ?? "That didn't work. Try again.";
+  return res.ok ? { error: null, data: said as T } : { error: said.error ?? "That didn't work. Try again." };
 }
+
+/** The same, where the answer is only whether it worked: null when it did. */
+export const postTo = async (url: string, body: unknown): Promise<string | null> => (await askFor(url, body)).error;

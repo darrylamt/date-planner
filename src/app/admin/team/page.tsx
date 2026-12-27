@@ -1,62 +1,46 @@
-import Link from "next/link";
 import { adminDataClient } from "@/lib/adminAuth";
 import { STAFF_ROLES, type StaffRole } from "@/lib/staff";
 import { TeamManager, type StaffMember } from "@/components/admin/TeamManager";
+import { NeedsMigration } from "@/components/admin/ui";
 
 export const dynamic = "force-dynamic";
 
 /**
- * Team: staff logins with one job each (0095). Make one, choose what it may
- * do, hand over the username and password; see what each person has done.
+ * Team: staff logins with one job each (0095).
+ *
+ * Each person's changes are counted by the database. They used to be read
+ * and counted here, which stopped at the first thousand: one afternoon of
+ * importing menus is more than that.
  */
 export default async function TeamPage() {
-  const supabase = await adminDataClient();
-  const since = new Date(Date.now() - 7 * 864e5).toISOString();
+  const db = await adminDataClient();
+  const { data, error } = await db.from("staff_roles").select("user_id, role, username, created_at").order("username");
+  if (error) return <NeedsMigration file="0095_staff_roles.sql" />;
 
-  const [{ data: roles, error }, { data: edits }] = await Promise.all([
-    supabase.from("staff_roles").select("user_id, role, username, created_at"),
-    supabase.from("staff_edits").select("user_id, created_at").gte("created_at", since).order("created_at", { ascending: false }).limit(5000),
-  ]);
-
-  if (error) {
-    return (
-      <div>
-        <h1>Team</h1>
-        <div className="why mt-4">Staff logins need migration 0095. Run it in the Supabase SQL editor, then come back.</div>
-      </div>
-    );
+  const people = new Map<string, { username: string; roles: string[]; since: string }>();
+  for (const r of (data ?? []) as { user_id: string; role: string; username: string | null; created_at: string }[]) {
+    const p = people.get(r.user_id) ?? { username: r.username ?? "?", roles: [], since: r.created_at };
+    p.roles.push(r.role);
+    if (r.created_at < p.since) p.since = r.created_at;
+    people.set(r.user_id, p);
   }
 
-  const byUser = new Map<string, StaffMember>();
-  for (const r of (roles ?? []) as { user_id: string; role: StaffRole; username: string | null; created_at: string }[]) {
-    const m = byUser.get(r.user_id) ?? { userId: r.user_id, username: r.username ?? "?", roles: [], since: r.created_at, week: 0, last: null };
-    if ((STAFF_ROLES as readonly string[]).includes(r.role)) m.roles.push(r.role);
-    if (r.created_at < m.since) m.since = r.created_at;
-    byUser.set(r.user_id, m);
-  }
-  for (const e of (edits ?? []) as { user_id: string; created_at: string }[]) {
-    const m = byUser.get(e.user_id);
-    if (!m) continue;
-    m.week += 1;
-    if (!m.last) m.last = e.created_at;
-  }
-  const members = [...byUser.values()].sort((a, b) => a.username.localeCompare(b.username));
-
-  return (
-    <div>
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1>Team</h1>
-          <p className="max-w-[680px] text-[14px] text-mutedbrown">
-            Logins for people who do one job: photos, menus or events. They see only their pages, and the database refuses
-            anything else. Every change they make is in the activity log.
-          </p>
-        </div>
-        <Link href="/admin/team/activity" className="btn2 btnsm">
-          Activity log
-        </Link>
-      </div>
-      <TeamManager members={members} />
-    </div>
+  const week = new Date(Date.now() - 7 * 864e5).toISOString();
+  const members: StaffMember[] = await Promise.all(
+    [...people].map(async ([userId, p]) => {
+      const [made, latest] = await Promise.all([
+        db.from("staff_edits").select("id", { count: "exact", head: true }).eq("user_id", userId).gte("created_at", week),
+        db.from("staff_edits").select("created_at").eq("user_id", userId).order("created_at", { ascending: false }).limit(1),
+      ]);
+      return {
+        userId,
+        username: p.username,
+        roles: STAFF_ROLES.filter((r): r is StaffRole => p.roles.includes(r)),
+        since: p.since,
+        week: made.count ?? 0,
+        last: ((latest.data ?? []) as { created_at: string }[])[0]?.created_at ?? null,
+      };
+    })
   );
+  return <TeamManager members={members} />;
 }

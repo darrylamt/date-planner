@@ -415,7 +415,7 @@ export const ADMIN_SECTIONS: AdminSection[] = [
         label: "Planner changes",
         icon: "clock",
         keywords: "activity log",
-        help: "Everything event planners add, change or delete, and when they were in.",
+        help: "Everything event planners add, change or delete. It goes live without anybody looking first, so look here.",
       },
       {
         href: "/admin/venue-logins",

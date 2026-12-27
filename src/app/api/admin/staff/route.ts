@@ -80,12 +80,24 @@ export async function POST(req: Request) {
   const username = email.split("@")[0];
 
   if (b.action === "roles") {
-    const { error: d } = await supabase.from("staff_roles").delete().eq("user_id", b.userId);
-    if (d) return NextResponse.json({ error: d.message }, { status: 500 });
-    const { error } = await supabase
-      .from("staff_roles")
-      .insert(b.roles.map((r) => ({ user_id: b.userId, role: r, username, granted_by: adminId })));
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    /*
+     * Only what changed: a job they keep stays as it was given, with its date.
+     * The new ones go in first, so a failure half way leaves them with too
+     * much and never with nothing.
+     */
+    const { data: rows, error: r } = await supabase.from("staff_roles").select("role").eq("user_id", b.userId);
+    if (r) return NextResponse.json({ error: r.message }, { status: 500 });
+    const had = new Set(((rows ?? []) as { role: string }[]).map((x) => x.role));
+    const fresh = b.roles.filter((role) => !had.has(role));
+    const gone = [...had].filter((role) => !(b.roles as string[]).includes(role));
+    if (fresh.length) {
+      const { error } = await supabase.from("staff_roles").insert(fresh.map((role) => ({ user_id: b.userId, role, username, granted_by: adminId })));
+      if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+    if (gone.length) {
+      const { error } = await supabase.from("staff_roles").delete().eq("user_id", b.userId).in("role", gone);
+      if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    }
     return NextResponse.json({ ok: true });
   }
 

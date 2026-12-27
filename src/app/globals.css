@@ -1196,6 +1196,12 @@ html:has(.adm-panel[open]) { overflow: hidden; }
   .adm-panel .adm-save { padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
 }
 
+/* A login just made, to be sent to whoever it is for. */
+.adm-handover { margin-bottom: 20px; border: 1.5px solid var(--a-ok); border-radius: 14px; background: #f2faf8; padding: 16px; }
+.adm-code { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 38px; border-radius: 9px; background: var(--a-surface); box-shadow: inset 0 0 0 1px var(--a-line); padding: 0 4px 0 12px; }
+.adm-code code { min-width: 0; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 14px; overflow-wrap: anywhere; }
+.adm-code button { flex-shrink: 0; }
+
 /* A press that is not the main thing on the page. */
 .adm-quiet { display: inline-flex; align-items: center; gap: 5px; height: 32px; border-radius: 8px; padding: 0 10px; color: var(--a-muted); font-size: 13.5px; font-weight: 600; }
 .adm-quiet:hover { background: var(--a-sunken); color: var(--a-text); }

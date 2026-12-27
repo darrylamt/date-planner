@@ -13,13 +13,15 @@ export const ROLE_LABEL: Record<StaffRole, string> = {
   social: "Social media",
 };
 
+/** What each may change, said on the Team page behind the "?". The rules themselves are the database's (0095, 0099, 0101, 0114). */
 export const ROLE_BLURB: Record<StaffRole, string> = {
-  photos: "Venue cover photos and galleries, and event images.",
-  menus: "Dishes and prices, menu import, cuisines and per-person figures.",
-  events: "Events and Gaderin listings.",
-  stays: "Places to stay: where they are, rooms and nightly rates, amenities and things to do there (0099). And Trips: destinations and the ways to get there (0101).",
-  social: "The weekend post, lineups of what is on, and the Flyer maker, ready for Instagram and the WhatsApp Channel (0114). Reads the catalogue; changes nothing in it.",
+  photos: "pictures of venues and events.",
+  menus: "dishes, prices, menu imports and cuisines.",
+  events: "events and activities, and the Gaderin list.",
+  stays: "hotels and their rooms, destinations, and how to get there.",
+  social: "the weekend post and flyers. Changes nothing in the catalogue.",
 };
+
 
 /** Where each role starts when they sign in. */
 export const ROLE_HOME: Record<StaffRole, string> = {

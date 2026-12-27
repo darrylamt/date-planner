@@ -1,43 +1,20 @@
 import { adminDataClient } from "@/lib/adminAuth";
-import { GiftsManager } from "@/components/admin/GiftsManager";
-import type { Area } from "@/lib/types";
+import { ProductList, type Product } from "@/components/admin/ProductList";
 
 export const dynamic = "force-dynamic";
 
-/**
- * Florists and bakers, and what they sell.
- *
- * Kept apart from venues because a pickup is not a stop: it has products,
- * sizes and a lead time, and none of a venue's fields (party size, pricing
- * mode, vibe tags) mean anything for a bunch of roses.
- */
-export default async function AdminGiftsPage() {
-  const supabase = await adminDataClient();
-
-  const [{ data: areas }, { data: vendors }] = await Promise.all([
-    supabase.from("areas").select("*").order("name"),
-    supabase
-      .from("gift_vendors")
-      .select(
-        "id, name, kind, address, phone, lead_time_hours, is_active, area_id, areas(name), " +
-          "gift_products(id, name, description, image_url, is_active, sort_order, " +
-          "gift_variants(id, label, price_ghs, magnitude, is_active, sort_order))"
-      )
-      .order("name"),
+/** Flowers and cakes to collect on the way (0016): the products, whoever sells them. */
+export default async function AdminGiftsPage({ searchParams }: { searchParams: { find?: string } }) {
+  const db = await adminDataClient();
+  const [{ data: products }, { data: shops }] = await Promise.all([
+    db.from("gift_products").select("id, name, description, image_url, is_active, gift_vendors(id, name, kind), gift_variants(id, label, price_ghs, is_active, sort_order)").order("name"),
+    db.from("gift_vendors").select("id, name, kind").order("name"),
   ]);
-
-  return (
-    <div>
-      <h1 className="font-display text-[24px] font-bold">Flowers and cakes</h1>
-      <p className="mt-1 max-w-[680px] text-[14px] text-mutedbrown">
-        What people can collect on the way to a plan. A photograph matters more than
-        the name here, since nobody picks flowers off a list. Lead time is what stops
-        a two-day cake being offered for tonight.
-      </p>
-      <GiftsManager
-        areas={(areas ?? []) as Area[]}
-        vendors={(vendors ?? []) as never[]}
-      />
-    </div>
-  );
+  type Row = Omit<Product, "shop" | "sizes"> & { gift_vendors: Product["shop"]; gift_variants: { id: string; label: string; price_ghs: number; is_active: boolean; sort_order: number }[] };
+  const rows: Product[] = ((products ?? []) as unknown as Row[]).map(({ gift_vendors, gift_variants, ...p }) => ({
+    ...p,
+    shop: gift_vendors,
+    sizes: gift_variants.filter((v) => v.is_active).sort((a, b) => a.sort_order - b.sort_order || Number(a.price_ghs) - Number(b.price_ghs)).map((v) => ({ id: v.id, label: v.label, price_ghs: Number(v.price_ghs) })),
+  }));
+  return <ProductList products={rows} shops={(shops ?? []) as Product["shop"][]} start={searchParams.find} />;
 }
