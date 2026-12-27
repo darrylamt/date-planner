@@ -9,7 +9,7 @@ export const metadata = {
   description: "What Duro collects, why, and how to get rid of it.",
 };
 
-const UPDATED = "19 December 2026";
+const UPDATED = "27 December 2026";
 const CONTACT = "support@duroplans.com";
 
 /**
@@ -101,8 +101,10 @@ export default function PrivacyPage() {
           Yango. In Durobot, it is read only when you tap Share my location:
           our server turns it into the names of the nearest areas for that one
           reply, and only those names, never your position, reach the AI
-          provider that writes it. Neither is saved with the conversation.
-          Duro never reads your location in the background.
+          provider that writes it. Neither is saved with the conversation. On
+          the Venues list, Near me is worked out on your phone: your location
+          is read once when you tap it, and is not sent to us at all. Duro
+          never reads your location in the background.
         </p>
         <p>
           <strong>When you talk to Durobot instead of typing:</strong> the app

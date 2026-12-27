@@ -152,34 +152,69 @@ export function describePrice(v: Venue, menu: MenuItem[]): PriceNote {
     };
   }
 
-  const mains = mainsRange(menu);
-  // A place to eat is priced from its menu; without one there is no price to say.
-  if (!menu.length && MENU_ONLY_TYPES.has(v.type)) return { basis: "unknown" };
-  if (avg > 0) {
-    return mains
-      ? { basis: "menu", typical_per_person_ghs: avg, mains_ghs: mains }
-      : { basis: "menu", typical_per_person_ghs: avg };
-  }
-  if (mains) {
-    /*
-     * The middle plate, not the middle of the range. Halfway between the
-     * cheapest and the dearest put Mood Bar at GHS 725 a head, because its
-     * dearest "main" is a GHS 1,300 platter for the table: one item moved
-     * the whole figure. The median moves for nobody.
-     */
-    return {
-      basis: "menu",
-      typical_per_person_ghs: typicalPlate(menu) ?? Math.round((mains[0] + mains[1]) / 2),
-      mains_ghs: mains,
-    };
-  }
+  /*
+   * The menu before the figure typed in beside it (27 Dec 2026). That was the
+   * other way round, and eight places with a real menu were quoted at the
+   * import's GHS 100: SOHO, where a main is 395, and Kaya, where it is 245.
+   */
+  const mains = mainsRange(menu, v.type);
+  const typical = typicalPlate(menu, v.type);
+  if (mains && typical) return { basis: "menu", typical_per_person_ghs: typical, mains_ghs: mains };
+  // A place to eat is priced from its menu; with nothing to eat on it there is no price to say.
+  if (avg > 0 && !avgIsNotAPrice(v, false)) return { basis: "menu", typical_per_person_ghs: avg };
   return { basis: "unknown" };
 }
 
-/** The median price in the first category mainsRange would use. */
-export function typicalPlate(menu: MenuItem[]): number | null {
-  const order: MenuItem["category"][] = ["main", "other", "starter", "activity", "drink", "dessert"];
-  for (const category of order) {
+/*
+ * Which part of the menu says what a visit costs, by kind of place, the first
+ * that has anything in it (27 Dec 2026).
+ *
+ * One order did for everywhere, with "other" second, and "other" is what is
+ * left over: toppings, shisha, corkage, a photographer. So Snowman, whose
+ * waffles are 65, was GHS 10 a head because a cone is 10; a club was the price
+ * of its shisha; and an Indian restaurant with only its drinks on file was the
+ * corkage. A restaurant with nothing to eat on file has no price to say.
+ */
+type Category = MenuItem["category"];
+const PRICED_BY: Record<string, Category[]> = {
+  restaurant: ["main", "starter", "dessert"],
+  cafe: ["main", "starter", "other", "drink", "dessert"],
+  dessert: ["dessert", "main", "drink"],
+  lounge: ["main", "drink", "starter", "other", "dessert"],
+  activity: ["activity", "other", "main", "starter", "drink", "dessert"],
+};
+const pricedBy = (type: string | null | undefined): Category[] =>
+  type === "outdoor" || type === "wellness" ? PRICED_BY.activity : (PRICED_BY[String(type ?? "")] ?? ["main", "starter", "other", "activity", "drink", "dessert"]);
+
+const CHILD = /\b(kids?|child|children|infants?|toddlers?|under[- ]?\d+)\b/i;
+
+/**
+ * What one person pays for each thing in one part of the menu, cheapest first.
+ * Drinks by the glass, not the bottle. Entry and activities at the grown-up
+ * price where both are listed. Where everything is for a group (a padel court
+ * for four), each one's share.
+ */
+function perPerson(menu: MenuItem[], category: Category): number[] {
+  const covers = (m: MenuItem) => Math.max(1, Number(m.covers_people ?? 1));
+  const priced = menu.filter((m) => m.category === category && Number(m.price_ghs) > 0);
+  let own = priced.filter((m) => covers(m) === 1);
+  if (category === "drink") own = byTheGlass(own);
+  if (category === "activity") {
+    const grown = own.filter((m) => !CHILD.test(m.name ?? ""));
+    if (grown.length) own = grown;
+  }
+  return (own.length ? own.map((m) => Number(m.price_ghs)) : priced.map((m) => Number(m.price_ghs) / covers(m))).sort((a, b) => a - b);
+}
+
+/**
+ * The median price in the part of the menu that prices this kind of place.
+ *
+ * The middle plate, not the middle of the range: halfway between the cheapest
+ * and the dearest put Mood Bar at GHS 725 a head, because its dearest "main"
+ * is a GHS 1,300 platter for the table. The median moves for nobody.
+ */
+export function typicalPlate(menu: MenuItem[], type?: string | null): number | null {
+  for (const category of pricedBy(type)) {
     const median = medianPrice(menu, category);
     if (median != null) return median;
   }
@@ -187,40 +222,25 @@ export function typicalPlate(menu: MenuItem[]): number | null {
 }
 
 /** The median of one category's prices, one per person, or null with none. */
-export function medianPrice(menu: MenuItem[], category: MenuItem["category"]): number | null {
-  const inCategory = menu.filter((m) => m.category === category && Math.max(1, Number(m.covers_people ?? 1)) === 1);
-  const prices = (category === "drink" ? byTheGlass(inCategory) : inCategory)
-    .map((m) => Number(m.price_ghs))
-    .filter((p) => p > 0)
-    .sort((a, b) => a - b);
+export function medianPrice(menu: MenuItem[], category: Category): number | null {
+  const prices = perPerson(menu, category);
   if (!prices.length) return null;
   const mid = Math.floor(prices.length / 2);
   return Math.round(prices.length % 2 ? prices[mid] : (prices[mid - 1] + prices[mid]) / 2);
 }
 
 /**
- * What a plate here runs to.
+ * What a plate here runs to, from the same part of the menu as typicalPlate.
  *
- * Falls through the categories rather than insisting on mains, the same way
- * adminCounts decides whether a menu is thin: a bar with no mains still has a
- * price list, and a cocktail bar answering "we have no mains" is a worse
- * answer than "drinks are 60 to 120".
+ * Falls through the categories rather than insisting on mains: a cocktail bar
+ * answering "we have no mains" is a worse answer than "drinks are 60 to 120".
  */
-export function mainsRange(menu: MenuItem[]): [number, number] | null {
-  const order: MenuItem["category"][] = ["main", "other", "starter", "activity", "drink", "dessert"];
-  for (const category of order) {
-    const prices = menu
-      .filter((m) => m.category === category)
-      .map((m) => Number(m.price_ghs))
-      .filter((p) => p > 0)
-      .sort((a, b) => a - b);
-    if (prices.length >= 2) {
-      // Trimmed, so one outlying seafood platter does not become the range.
-      const lo = prices[Math.floor(prices.length * 0.1)];
-      const hi = prices[Math.floor(prices.length * 0.9)];
-      return [Math.round(lo), Math.round(hi)];
-    }
-    if (prices.length === 1) return [Math.round(prices[0]), Math.round(prices[0])];
+export function mainsRange(menu: MenuItem[], type?: string | null): [number, number] | null {
+  for (const category of pricedBy(type)) {
+    const prices = perPerson(menu, category);
+    if (!prices.length) continue;
+    // Trimmed, so one outlying seafood platter does not become the range.
+    return [Math.round(prices[Math.floor(prices.length * 0.1)]), Math.round(prices[Math.floor(prices.length * 0.9)])];
   }
   return null;
 }

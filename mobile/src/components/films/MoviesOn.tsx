@@ -1,5 +1,5 @@
-import { useMemo, useState } from "react";
-import { Pressable, ScrollView, View, useWindowDimensions } from "react-native";
+import { useMemo, type ReactNode } from "react";
+import { View, useWindowDimensions } from "react-native";
 import { router } from "expo-router";
 import { Text } from "../Text";
 import { Button } from "../Button";
@@ -7,36 +7,87 @@ import { PressScale } from "../motion";
 import { Bone, Skeleton } from "../Skeleton";
 import { FilmPoster } from "./FilmPoster";
 import { GUTTER, space } from "../../theme";
-import { useTheme } from "../../lib/useTheme";
-import { useLook } from "../../lib/appearance";
+import { FilteredList } from "../filters/FilteredList";
+import { narrow, type Picked } from "../../lib/filters";
+import { filmFacets, filmKey, type FilmAt } from "../../lib/listFacets";
 import { foldIncludes } from "../../lib/fold";
-import { dayName, runtime, shortTime, useFilms, type FilmShowing } from "../../lib/films";
+import { dayName, runtime, shortTime, useFilms, type Film, type FilmShowing } from "../../lib/films";
+
+/** A film, and the showings of it that pass the filters. */
+interface Shown {
+  film: Film;
+  at: FilmShowing[];
+}
 
 /**
  * Everything showing at the cinema, as posters two across, each opening its
  * film (app/film/[slug].tsx). The most shown first, which is what a cinema
- * expects people to come for; narrowed by day, by cinema and by a word.
+ * expects people to come for; narrowed by a word, by cinema and by day, and
+ * in the filters by time of day, genre and language.
  *
  * Under each poster, the times on the day they picked, or the next one.
  */
-export function MoviesOn({ query }: { query: string }) {
+export function MoviesOn({
+  top,
+  bottom,
+  query,
+  onQuery,
+  hint,
+  label,
+  picked,
+  onPick,
+}: {
+  top: ReactNode;
+  bottom: number;
+  query: string;
+  onQuery: (q: string) => void;
+  hint: string;
+  label: string;
+  picked: Picked;
+  onPick: (p: Picked) => void;
+}) {
   const { on, failed, retry } = useFilms();
-  const [day, setDay] = useState<string | null>(null);
-  const [cinema, setCinema] = useState<string | null>(null);
+  const day = picked.day?.[0] ?? null;
+  const cinema = picked.cinema?.[0] ?? null;
   const { width } = useWindowDimensions();
   const across = width >= 700 ? 4 : 2;
   const poster = Math.floor((width - GUTTER * 2 - space.md * (across - 1)) / across);
 
-  const days = useMemo(() => [...new Set((on?.films ?? []).flatMap((f) => f.showings.map((s) => s.date)))].sort(), [on]);
-  const shown = useMemo(() => {
+  const facets = useMemo(() => filmFacets(on?.cinemas ?? []), [on]);
+  // Every showing of every film the words find; a day, a cinema or a time is true of a showing, not of a film.
+  const matched = useMemo<FilmAt[]>(() => {
     const words = query.trim().split(/\s+/).filter(Boolean);
     return (on?.films ?? [])
-      .map((film) => ({ film, at: film.showings.filter((s) => (!day || s.date === day) && (!cinema || s.cinema === cinema)) }))
-      .filter(({ film, at }) => at.length && words.every((w) => foldIncludes([film.title, film.language, ...film.genres].filter(Boolean).join(" "), w)));
-  }, [on, day, cinema, query]);
+      .filter((film) => words.every((w) => foldIncludes([film.title, film.language, ...film.genres].filter(Boolean).join(" "), w)))
+      .flatMap((film) => film.showings.map((at) => ({ film, at })));
+  }, [on, query]);
+  const shown = useMemo(() => {
+    const by = new Map<string, Shown>();
+    for (const x of narrow(matched, facets, picked)) {
+      const cur = by.get(x.film.slug);
+      if (cur) cur.at.push(x.at);
+      else by.set(x.film.slug, { film: x.film, at: [x.at] });
+    }
+    return [...by.values()];
+  }, [matched, facets, picked]);
+  const rows = useMemo(() => {
+    const out: Shown[][] = [];
+    for (let i = 0; i < shown.length; i += across) out.push(shown.slice(i, i + across));
+    return out;
+  }, [shown, across]);
 
-  if (!on && failed) {
-    return (
+  /** "7 PM, 9:40 PM" on the day picked, else "Today, 7 PM"; which cinema, when it is only at one of them. */
+  const when = (at: FilmShowing[]) => {
+    const one = new Set(at.map((s) => s.cinema));
+    const where = !cinema && one.size === 1 ? on?.cinemas.find((x) => x.id === at[0].cinema)?.name : null;
+    if (!day) return [`${dayName(at[0].date)}, ${shortTime(at[0].time)}`, where].filter(Boolean).join(" · ");
+    const times = [...new Set(at.map((s) => s.time))].sort();
+    const line = `${times.slice(0, 3).map(shortTime).join(", ")}${times.length > 3 ? ` and ${times.length - 3} more` : ""}`;
+    return where ? `${line} · ${where}` : line;
+  };
+
+  const waiting = !on ? (
+    failed ? (
       <View style={{ paddingHorizontal: GUTTER, marginTop: space.xl, gap: space.md }}>
         <Text variant="title3">We couldn't load what's showing</Text>
         <Text variant="body" tone="secondary">
@@ -44,11 +95,8 @@ export function MoviesOn({ query }: { query: string }) {
         </Text>
         <Button title="Try again" onPress={retry} />
       </View>
-    );
-  }
-  if (!on) {
-    return (
-      <Skeleton style={{ flexDirection: "row", flexWrap: "wrap", gap: space.md, paddingHorizontal: GUTTER, marginTop: space.lg }}>
+    ) : (
+      <Skeleton style={{ flexDirection: "row", flexWrap: "wrap", gap: space.md, paddingHorizontal: GUTTER, marginTop: space.sm }}>
         {[0, 1, 2, 3].map((i) => (
           <View key={i} style={{ width: poster, gap: space.sm, marginBottom: space.sm }}>
             <Bone h={Math.round(poster * 1.5)} r={16} />
@@ -57,38 +105,37 @@ export function MoviesOn({ query }: { query: string }) {
           </View>
         ))}
       </Skeleton>
-    );
-  }
-
-  /** "7 PM, 9:40 PM" on the day picked, else "Today, 7 PM"; which cinema, when it is only at one of them. */
-  const when = (at: FilmShowing[]) => {
-    const one = new Set(at.map((s) => s.cinema));
-    const where = !cinema && one.size === 1 ? on.cinemas.find((x) => x.id === at[0].cinema)?.name : null;
-    if (!day) return [`${dayName(at[0].date)}, ${shortTime(at[0].time)}`, where].filter(Boolean).join(" · ");
-    const times = [...new Set(at.map((s) => s.time))].sort();
-    const line = `${times.slice(0, 3).map(shortTime).join(", ")}${times.length > 3 ? ` and ${times.length - 3} more` : ""}`;
-    return where ? `${line} · ${where}` : line;
-  };
+    )
+  ) : on.films.length ? undefined : (
+    <Text variant="body" tone="secondary" style={{ paddingHorizontal: GUTTER, marginTop: space.lg }}>
+      Nothing is listed at the cinema right now. New films go up every Friday.
+    </Text>
+  );
 
   return (
-    <>
-      <Chips
-        items={[{ id: null, label: "Any day" }, ...days.map((d) => ({ id: d, label: dayName(d) }))]}
-        value={day}
-        onPick={setDay}
-      />
-      {on.cinemas.length > 1 ? (
-        <Chips
-          small
-          items={[{ id: null, label: on.cinemas.length === 2 ? "Both cinemas" : "Every cinema" }, ...on.cinemas.map((x) => ({ id: x.id, label: x.name }))]}
-          value={cinema}
-          onPick={setCinema}
-        />
-      ) : null}
-
-      {shown.length ? (
-        <View style={{ flexDirection: "row", flexWrap: "wrap", columnGap: space.md, rowGap: space.lg, paddingHorizontal: GUTTER, marginTop: space.lg }}>
-          {shown.map(({ film, at }) => (
+    <FilteredList
+      key="films"
+      top={top}
+      bottom={bottom}
+      query={query}
+      onQuery={onQuery}
+      hint={hint}
+      label={label}
+      items={matched}
+      ready={on !== null}
+      facets={facets}
+      quick="day"
+      lead={{ keys: ["cinema"], any: "Both cinemas", title: "Which cinema?", icon: "film" }}
+      picked={picked}
+      onPick={onPick}
+      unit={filmKey}
+      found={`${shown.length} ${shown.length === 1 ? "film" : "films"}`}
+      onClear={() => onPick({})}
+      rows={rows}
+      rowKey={(r) => r[0].film.slug}
+      renderRow={(r) => (
+        <View style={{ flexDirection: "row", gap: space.md, paddingHorizontal: GUTTER, paddingTop: space.sm, paddingBottom: space.md }}>
+          {r.map(({ film, at }) => (
             <PressScale
               key={film.slug}
               to={0.97}
@@ -112,50 +159,13 @@ export function MoviesOn({ query }: { query: string }) {
             </PressScale>
           ))}
         </View>
-      ) : (
-        <Text variant="body" tone="secondary" style={{ paddingHorizontal: GUTTER, marginTop: space.lg }}>
-          {query.trim() || day || cinema ? "Nothing matches that. Try other words, or another day." : "Nothing is listed at the cinema right now. New films go up every Friday."}
-        </Text>
       )}
-      {shown.length ? (
-        <Text variant="footnote" tone="tertiary" style={{ paddingHorizontal: GUTTER, marginTop: space.xl }}>
+      empty={waiting}
+      foot={
+        <Text variant="footnote" tone="tertiary" style={{ paddingHorizontal: GUTTER, marginTop: space.md }}>
           Showtimes from Silverbird, which can change them.
         </Text>
-      ) : null}
-    </>
-  );
-}
-
-/** One row of choices, one at a time, the first being all of them. */
-function Chips({ items, value, onPick, small }: { items: { id: string | null; label: string }[]; value: string | null; onPick: (id: string | null) => void; small?: boolean }) {
-  const c = useTheme();
-  const look = useLook();
-  return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: GUTTER, gap: space.sm, paddingTop: small ? space.sm : space.md }}>
-      {items.map((x) => {
-        const mine = x.id === value;
-        return (
-          <Pressable
-            key={x.id ?? "all"}
-            accessibilityRole="button"
-            accessibilityState={{ selected: mine }}
-            onPress={() => onPick(mine ? null : x.id)}
-            style={{
-              paddingHorizontal: space.md,
-              height: small ? 32 : 36,
-              borderRadius: 18,
-              justifyContent: "center",
-              backgroundColor: mine ? c.accent : small ? "transparent" : c.backgroundElement,
-              borderWidth: small ? 1 : 0,
-              borderColor: mine ? c.accent : look.tileEdge,
-            }}
-          >
-            <Text variant={small ? "footnote" : "subheadline"} weight="600" style={{ color: mine ? c.background : c.text }}>
-              {x.label}
-            </Text>
-          </Pressable>
-        );
-      })}
-    </ScrollView>
+      }
+    />
   );
 }

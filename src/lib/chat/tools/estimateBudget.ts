@@ -3,7 +3,7 @@ import { VENUE_SELECT } from "../../venueColumns";
 import { allowedBands } from "../../matching";
 import type { Venue } from "../../types";
 import type { ChatTool } from "./types";
-import { isPriced, mainsRange, menusFor } from "./shared";
+import { describePrice, isPriced, menusFor } from "./shared";
 
 /**
  * Is that budget realistic?
@@ -77,14 +77,6 @@ export const estimateBudget: ChatTool<EstimateBudgetArgs> = {
     const menus = await menusFor(ctx.catalog, venues);
     venues = venues.filter((v) => isPriced(v, (menus.get(v.id) ?? []).length));
 
-    if (venues.length < args.stops) {
-      return {
-        feasible: false as const,
-        note:
-          "We do not hold enough priced venues there to cost an outing honestly. That is a gap in our catalogue, not in their budget, and it should be said that way.",
-      };
-    }
-
     /*
      * Per person, cheapest first, and "cheapest" means the cheap end of what
      * they actually serve rather than the cheapest thing on the price list.
@@ -92,20 +84,27 @@ export const estimateBudget: ChatTool<EstimateBudgetArgs> = {
      * Taking the minimum row was measurably wrong: it put Aria Accra, a
      * lounge, at GHS 5 a head, because a bottle of water is the cheapest line
      * on its menu. Two of those made a floor of GHS 60 for an evening out for
-     * two, which is true arithmetic about a number nobody could spend. The
-     * category ladder in mainsRange is the same one adminCounts uses to decide
-     * what a venue sells, so a bar is costed on drinks and a grill house on
-     * mains.
+     * two, which is true arithmetic about a number nobody could spend. So it
+     * is the low end of the same figure the bot quotes for the place
+     * (describePrice): a bar costed on drinks, a grill house on mains.
      */
     const perPerson = venues
-      .map((v) => {
-        if (v.is_free) return { venue: v, cost: 0 };
-        const avg = Number(v.avg_cost_per_person_ghs) || 0;
-        if (avg > 0) return { venue: v, cost: avg };
-        const range = mainsRange(menus.get(v.id) ?? []);
-        return { venue: v, cost: range ? range[0] : 0 };
+      .flatMap((v) => {
+        const p = describePrice(v, menus.get(v.id) ?? []);
+        if (p.basis === "free") return [{ venue: v, cost: 0 }];
+        if (p.basis === "menu") return [{ venue: v, cost: p.mains_ghs?.[0] ?? p.typical_per_person_ghs }];
+        if (p.basis === "estimated") return [{ venue: v, cost: Number(v.avg_cost_per_person_ghs) }];
+        return [];
       })
       .sort((a, b) => a.cost - b.cost);
+
+    if (perPerson.length < args.stops) {
+      return {
+        feasible: false as const,
+        note:
+          "We do not hold enough priced venues there to cost an outing honestly. That is a gap in our catalogue, not in their budget, and it should be said that way.",
+      };
+    }
 
     const floorStops = perPerson.slice(0, args.stops);
     const cheapest = floorStops.reduce((a, b) => a + b.cost, 0);
@@ -146,7 +145,7 @@ export const estimateBudget: ChatTool<EstimateBudgetArgs> = {
       })),
       comfortable_ghs: comfortable,
       transport_included_ghs: transport,
-      priced_venues_considered: venues.length,
+      priced_venues_considered: perPerson.length,
       ...(args.budget_ghs
         ? {
             budget_ghs: args.budget_ghs,
