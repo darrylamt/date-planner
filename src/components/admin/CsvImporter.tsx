@@ -6,7 +6,6 @@ import { useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { ensureAreaId } from "@/lib/areas";
 import { csvToObjects } from "@/lib/csv";
-import { Toast } from "@/components/Toast";
 import { MenuReaderPanel } from "@/components/admin/MenuReaderPanel";
 import { AdminIcon } from "./AdminIcon";
 import { priceKnown } from "./priceKnown";
@@ -107,7 +106,6 @@ export function CsvImporter({
   const [busy, setBusy] = useState(false);
   /** What a long import is doing right now, so a wait never looks like a hang. */
   const [progress, setProgress] = useState<string | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
   /*
    * What a file would do, held back until somebody says go.
    *
@@ -150,6 +148,8 @@ export function CsvImporter({
     const log: string[] = [];
     const mapped = new Map<string, string>();
     let ok = 0;
+    /** Dishes that were on the menu already, given the file's price. */
+    let updated = 0;
 
     /*
      * Rows are collected and written in batches.
@@ -309,6 +309,9 @@ export function CsvImporter({
       );
 
       if (dryRun) {
+        // Shown by name, and with the button that saves them: this used to stop at the count.
+        const called = new Map(venues.map((v) => [v.id, v.name]));
+        setStaged({ rows: updates.map((u) => ({ row: u.row, values: { venue: called.get(u.id), ...u.values } })), log: log.slice(1) });
         setReport(log);
         setBusy(false);
         return;
@@ -322,6 +325,7 @@ export function CsvImporter({
       }
 
       log.push(`Filled in ${ok} venues.`);
+      setStaged(null);
       setRaw("");
       setReport(log);
       setBusy(false);
@@ -358,7 +362,7 @@ export function CsvImporter({
           type: r.type || "restaurant",
           area_id: areaId,
           price_band: r.price_band || "mid",
-          avg_cost_per_person_ghs: Number(r.avg_cost_per_person_ghs) || 0,
+          avg_cost_per_person_ghs: readPrice(r.avg_cost_per_person_ghs) ?? 0,
           description: r.description || "",
           vibe_tags: (r.vibe_tags ?? "").split(/[;|]/).map((s) => s.trim()).filter(Boolean),
           best_for: (r.best_for ?? "").split(/[;|]/).map((s) => s.trim()).filter(Boolean),
@@ -435,6 +439,16 @@ export function CsvImporter({
           );
           continue;
         }
+        /*
+         * No price, no dish. This was `Number(price) || 0`, which put "GHS 85"
+         * and an empty box on the menu alike at GHS 0 (found 27 Dec 2026). A
+         * thing that is free says 0.
+         */
+        const price = readPrice(r.price_ghs);
+        if (price === null) {
+          log.push(`Row ${i + 2} (${r.name}): left out, ${(r.price_ghs ?? "").trim() ? `"${r.price_ghs}" is not one price` : "it has no price"}`);
+          continue;
+        }
         // Reading "Burgers" as a main is a guess, and a guess belongs on the
         // screen rather than quietly in the data.
         if (r.category && r.category.trim().toLowerCase() !== category) {
@@ -457,7 +471,7 @@ export function CsvImporter({
             venue_id: venueId,
             name: r.name,
             category,
-            price_ghs: Number(r.price_ghs) || 0,
+            price_ghs: price,
             notes: r.notes || null,
             covers_people: Math.max(1, num(r.covers_people) ?? 1),
             min_players: num(r.min_players),
@@ -592,7 +606,6 @@ export function CsvImporter({
 
       ok += await insertInChunks("menu_items", fresh, log);
 
-      let updated = 0;
       for (let at = 0; at < revised.length; at += 250) {
         const chunk = revised.slice(at, at + 250);
         const { error } = await supabase
@@ -601,7 +614,6 @@ export function CsvImporter({
         if (error) log.push(`Could not update ${chunk.length} existing rows: ${error.message}`);
         else updated += chunk.length;
       }
-      if (updated) log.push(`${updated} item(s) already on file were updated rather than duplicated.`);
       if (ok || updated) {
         const priced = pending.filter((p) => Number(p.values.price_ghs) > 0).map((p) => String(p.values.venue_id));
         const problem = await priceKnown(supabase, priced);
@@ -614,19 +626,18 @@ export function CsvImporter({
       log.push("Headings read as:");
       for (const [from, to] of mapped) log.push(`  ${from} → ${to}`);
     }
-    log.unshift(`Imported ${ok} of ${rows.length} rows.`);
+    log.unshift(`${ok && updated ? `Added ${ok} and updated ${updated} that were there already` : updated ? `Updated ${updated} that were there already` : ok ? `Added ${ok}` : "Nothing was saved"}, from ${rows.length} rows.`);
     // Done with this file: the preview and its Import button go, so it cannot be sent twice.
     setStaged(null);
-    if (ok) setRaw("");
+    if (ok || updated) setRaw("");
     setReport(log);
     setBusy(false);
-    setToast(`Imported ${ok} rows`);
-    setTimeout(() => setToast(null), 2000);
     router.refresh();
   }
 
   const columns = COLUMNS[mode];
-  const heads = staged?.rows.length ? Object.keys(staged.rows[0].values).filter((k) => k !== "venue_id") : [];
+  // Every column any line fills: a line that fills in a venue holds only what is new for it.
+  const heads = staged ? [...new Set(staged.rows.flatMap((r) => Object.keys(r.values)))].filter((k) => k !== "venue_id") : [];
 
   return (
     <div className="max-w-[860px]">
@@ -782,10 +793,14 @@ export function CsvImporter({
           ))}
         </div>
       ) : null}
-
-      {toast && <Toast message={toast} />}
     </div>
   );
+}
+
+/** "85", "GHS 85.00", "₵1,200": the one price in a box, or null when there isn't one ("85-120", "market price"). */
+function readPrice(raw: string | undefined): number | null {
+  const bare = (raw ?? "").replace(/ghs|gh₵|gh¢|₵|¢|cedis?|\s/gi, "").replace(/,(?=\d{3}(\D|$))/g, "");
+  return /^\d+(\.\d+)?$/.test(bare) ? Number(bare) : null;
 }
 
 /** The hash menuUnderstand.ts keeps of what it read, worked out the same way in the browser. */
