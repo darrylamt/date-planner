@@ -20,6 +20,7 @@ import path from "path";
 
 const FILES = [
   "budget.ts",
+  "dishes.ts",
   "eventKind.ts",
   "fold.ts",
   "format.ts",

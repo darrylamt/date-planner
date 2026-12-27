@@ -68,6 +68,8 @@ import { getAiConsent, setAiConsent } from "../../src/lib/aiConsent";
 import { AiConsentSheet } from "../../src/components/AiConsentSheet";
 import { supabase } from "../../src/lib/supabase";
 import { record } from "../../src/lib/usage";
+import { fetchFilms, hoursRound, pickedFilm, shortTime, useFilms } from "../../src/lib/films";
+import { FilmStrip } from "../../src/components/films/FilmStrip";
 import type { Area, GenerateResponse, Itinerary, PlanInputs } from "../../src/lib/types";
 import { SkeletonRows, SkeletonSteps } from "../../src/components/Skeleton";
 
@@ -86,6 +88,11 @@ function ThemedPage({ children }: { children: React.ReactNode }) {
 function isOccasion(v: string): v is PlanInputs["occasion"] {
   return (OCCASION_IDS as readonly string[]).includes(v);
 }
+
+/** What a plan starts at until they set a budget: more for a night round a film, which has seats to pay for too. */
+const startingBudget = (i: Pick<PlanInputs, "occasion" | "partySize" | "film">) => defaultBudgetFor(i.occasion, i.partySize, Boolean(i.film));
+
+const minutesOf = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 
 type Phase =
   | { name: "steps"; step: number }
@@ -107,7 +114,17 @@ export default function PlanNew() {
    * only available action was "Edit my answers", so a new plan could not be
    * started at all.
    */
-  const params = useLocalSearchParams<{ occasion?: string; fresh?: string; from?: string; date?: string; start?: string; event?: string }>();
+  const params = useLocalSearchParams<{
+    occasion?: string;
+    fresh?: string;
+    from?: string;
+    date?: string;
+    start?: string;
+    event?: string;
+    film?: string;
+    showing?: string;
+    hours?: string;
+  }>();
   // Which entry point opened the planner, for counting (0085). Shape-checked, never trusted further.
   const entry = /^[a-z_]{1,32}$/.test(params.from ?? "") ? (params.from as PlanInputs["entry"]) : undefined;
   /*
@@ -119,6 +136,10 @@ export default function PlanNew() {
   const presetStart = /^([01]\d|2[0-3]):[0-5]\d$/.test(params.start ?? "") ? params.start : undefined;
   // An event to build the plan around (Durobot's "Plan around it"): the planner puts it in.
   const presetEvent = /^[0-9a-f-]{36}$/i.test(params.event ?? "") ? params.event : undefined;
+  // A film to build it around, the showing of it they picked and how long that needs (a film's page, 26 Dec 2026).
+  const presetFilm = /^[a-z0-9-]{1,120}$/.test(params.film ?? "") ? params.film : undefined;
+  const presetShowing = presetFilm && /^[0-9a-f-]{36}$/i.test(params.showing ?? "") ? params.showing : undefined;
+  const presetHours = /^\d{1,2}$/.test(params.hours ?? "") ? Math.min(12, Math.max(2, Number(params.hours))) : undefined;
 
   /**
    * Arriving from an occasion card means that question is answered, so the
@@ -127,6 +148,15 @@ export default function PlanNew() {
   const occasionPreset = Boolean(params.occasion && isOccasion(params.occasion));
 
   const [inputs, setInputs] = useState<PlanInputs>(defaultInputs);
+  /*
+   * The film they came from, when they did. The showing they picked is a day
+   * and a place, so neither is asked while it stands (`filmDecides`); once it
+   * has passed, or it is taken off, both questions are back.
+   */
+  const films = useFilms(Boolean(inputs.film));
+  const { film, showing, cinema } = pickedFilm(films.on, inputs.film, inputs.showing);
+  const filmGone = Boolean(inputs.film && films.on && !showing);
+  const filmDecides = Boolean(inputs.film && inputs.showing && !filmGone);
   const [phase, setPhase] = useState<Phase>({ name: "steps", step: 0 });
   const [areas, setAreas] = useState<Area[]>([]);
   const [areasFailed, setAreasFailed] = useState(false);
@@ -185,13 +215,30 @@ export default function PlanNew() {
             ...(v?.area_id && v.areas?.name ? { areaIds: [v.area_id], areaNames: [v.areas.name], surpriseMe: false } : {}),
           };
         }
-        const base = {
+        /*
+         * Planning round a film: the same, with the cinema's own area. The
+         * film's page has just read these, so there is rarely a wait; when
+         * they cannot be had, anywhere near enough will do.
+         */
+        if (presetFilm) {
+          const on = await Promise.race([fetchFilms().catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), 4000))]);
+          const at = pickedFilm(on, presetFilm, presetShowing).cinema;
+          around = {
+            film: presetFilm,
+            showing: presetShowing,
+            movie: true,
+            ...(presetHours ? { hours: presetHours } : {}),
+            ...(at?.area_id && at.area ? { areaIds: [at.area_id], areaNames: [at.area], surpriseMe: false } : { surpriseMe: true }),
+          };
+        }
+        const base: PlanInputs = {
           ...defaultInputs(),
           ...(entry ? { entry } : {}),
           ...(presetDate ? { date: presetDate } : {}),
           ...(presetStart ? { startTime: presetStart } : {}),
           ...around,
         };
+        base.budget = startingBudget(base);
         const withOccasion =
           seeded && isOccasion(seeded)
             ? {
@@ -202,7 +249,7 @@ export default function PlanNew() {
                 // And at a sensible shape: a meeting is one place.
                 stops: defaultStopsFor(seeded),
                 // And a budget that suits it (defaultBudgetFor).
-                budget: defaultBudgetFor(seeded, clampParty(seeded, base.partySize)),
+                budget: startingBudget({ ...base, occasion: seeded, partySize: clampParty(seeded, base.partySize) }),
               }
             : base;
         if (active) {
@@ -259,11 +306,8 @@ export default function PlanNew() {
        * for six at 2,400. A budget that is not the starting one for where they
        * are has been set, by them or by a plan they repeated, and is theirs.
        */
+      const chosen = cur.budgetChosen || cur.budget !== startingBudget(cur);
       if (patch.budget !== undefined) next.budgetChosen = true;
-      else if (patch.partySize !== undefined && patch.occasion === undefined) {
-        const chosen = cur.budgetChosen || cur.budget !== defaultBudgetFor(cur.occasion, cur.partySize);
-        if (!chosen) next.budget = defaultBudgetFor(next.occasion, next.partySize ?? cur.partySize);
-      }
       if (patch.occasion && patch.occasion !== cur.occasion) {
         next.partySize = clampParty(patch.occasion, cur.partySize);
         next.companions = next.companions.slice(0, Math.max(0, next.partySize - 1));
@@ -279,10 +323,9 @@ export default function PlanNew() {
          * that started as a meeting does not quietly stay one stop long.
          */
         next.stops = defaultStopsFor(patch.occasion);
-        // The party was clamped to the new occasion: the starting budget follows it.
-        const chosen = cur.budgetChosen || cur.budget !== defaultBudgetFor(cur.occasion, cur.partySize);
-        if (!chosen && patch.budget === undefined) next.budget = defaultBudgetFor(next.occasion, next.partySize);
       }
+      // After the party is clamped to a new occasion, so the starting budget is for the people it is really for.
+      if (!chosen && patch.budget === undefined) next.budget = startingBudget(next);
       /*
        * A spa belongs to one or two people. Growing the party, or moving to a
        * family day or a meeting, takes it off rather than carrying a choice
@@ -313,7 +356,7 @@ export default function PlanNew() {
       // Answers to questions this pathway never asked are dropped first.
       const merged = { ...inputs, ...overrides, ai: consent === "granted" };
       // Always said, so the plan log can tell a kept starting budget from a chosen one (0097).
-      merged.budgetChosen = Boolean(merged.budgetChosen || overrides?.budget !== undefined || merged.budget !== defaultBudgetFor(merged.occasion, merged.partySize));
+      merged.budgetChosen = Boolean(merged.budgetChosen || overrides?.budget !== undefined || merged.budget !== startingBudget(merged));
       const finalInputs = tidyForPathway(merged);
       if (overrides) update(overrides);
 
@@ -394,7 +437,8 @@ export default function PlanNew() {
    */
   const asked = stepsFor(inputs.occasion, occasionPreset);
   // "How many places" is asked inside Shape the night (Questions2.tsx), not on its own.
-  const steps = asked.includes("shape") ? asked.filter((id) => id !== "stops") : asked;
+  const allSteps = asked.includes("shape") ? asked.filter((id) => id !== "stops") : asked;
+  const steps = filmDecides ? allSteps.filter((id) => id !== "area" && id !== "when") : allSteps;
 
   /*
    * Each question reached, for where people stop (usage_events, 0097): the
@@ -514,9 +558,10 @@ export default function PlanNew() {
       <BuildingNight
         inputs={inputs}
         chips={[
+          ...(film ? [film.title] : []),
           occasionLabel(inputs.occasion),
           inputs.partySize === 1 ? "Just you" : `${inputs.partySize} people`,
-          inputs.surpriseMe ? "Anywhere good" : inputs.near ? "Near you" : inputs.areaNames.slice(0, 2).join(" & ") || inputs.city || "Accra",
+          filmDecides && cinema ? `Around ${cinema.name}` : inputs.surpriseMe ? "Anywhere good" : inputs.near ? "Near you" : inputs.areaNames.slice(0, 2).join(" & ") || inputs.city || "Accra",
           `GHS ${inputs.budget.toLocaleString()}`,
           shortDate(inputs.date),
           time12(inputs.startTime),
@@ -624,6 +669,23 @@ export default function PlanNew() {
 
   const goBack = () => (stepIndex === 0 ? router.back() : goTo(stepIndex - 1));
 
+  /** Planning without the film after all: the day and the place it decided are asked, starting with the place. */
+  const dropFilm = () => {
+    void Haptics.selectionAsync();
+    const off = { film: undefined, showing: undefined, movie: false };
+    if (!filmDecides) return update(off);
+    update({ ...off, areaIds: [], areaNames: [], surpriseMe: false, hours: defaultInputs().hours });
+    const place = allSteps.indexOf("area");
+    if (allSteps.indexOf(stepId) > place) goTo(place);
+  };
+
+  /** A new start keeps the outing long enough for the film, and for whatever they added on top of it. */
+  const setStart = (startTime: string) => {
+    if (!film || !showing) return update({ startTime });
+    const added = Math.max(0, inputs.hours - hoursRound(film, showing, inputs.startTime));
+    update({ startTime, hours: Math.min(12, hoursRound(film, showing, startTime) + added) });
+  };
+
   /*
    * The floor for what they chose: one of each treatment, so the kinds add up.
    * "Surprise me" is the cheapest single treatment of any kind.
@@ -688,8 +750,11 @@ export default function PlanNew() {
         {consentSheet}
         <EnoughToPlan
           rows={[
+            ...(inputs.film
+              ? [{ label: "Film", value: film && showing ? `${film.title}, ${shortTime(showing.time)}${cinema ? ` at ${cinema.name}` : ""}` : (film?.title ?? "The one you picked") }]
+              : []),
             { label: "Who", value: `${occasionLabel(inputs.occasion)} · ${inputs.partySize === 1 ? "just you" : `${inputs.partySize} people`}` },
-            { label: "Where", value: whereText },
+            ...(filmDecides ? [] : [{ label: "Where", value: whereText }]),
             { label: "Budget", value: `GHS ${inputs.budget.toLocaleString()}` },
             { label: "When", value: `${longDate(inputs.date)}, ${time12(inputs.startTime)}` },
           ]}
@@ -715,6 +780,17 @@ export default function PlanNew() {
     done.has("timing") ? time12(inputs.startTime) : null,
   ].filter((x): x is string => Boolean(x));
 
+  // Round a film, the time is about the film: what comes before it, and when they would miss it.
+  const beforeFilm = showing ? minutesOf(showing.time) - minutesOf(inputs.startTime) : null;
+  const timingLine =
+    beforeFilm == null
+      ? "We fit each stop around it, travel included."
+      : beforeFilm < 0
+        ? `That's after the film starts, at ${shortTime(showing!.time)}. Start earlier to catch it.`
+        : beforeFilm < 60
+          ? `The film is at ${shortTime(showing!.time)}, so it comes first, and somewhere to eat after.`
+          : `The film is at ${shortTime(showing!.time)}, so this leaves time to eat and get there first.`;
+
   const extra = OCCASION_EXTRA[inputs.occasion];
   const TITLES: Record<StepId, { title: string; subtitle?: string }> = {
     occasion: { title: "What's the occasion?", subtitle: "It shapes everything after." },
@@ -726,7 +802,7 @@ export default function PlanNew() {
       subtitle: isDriving(inputs) ? "Everything, and no fares: you're driving." : "Food and rides included.",
     },
     when: { title: "Which day?" },
-    timing: { title: "What time?", subtitle: "We fit each stop around it, travel included." },
+    timing: { title: "What time?", subtitle: timingLine },
     details: { title: "Anything we should know?", subtitle: "All optional." },
     vibe: { title: "More like this, or that?" },
     shape: { title: "Shape the night", subtitle: "How many places, and what kind. Or leave it to us." },
@@ -772,7 +848,7 @@ export default function PlanNew() {
       </>
     ) : stepId === "timing" ? (
       <>
-        <SunTime value={inputs.startTime} onChange={(startTime) => update({ startTime })} onDragging={setDragging} />
+        <SunTime value={inputs.startTime} onChange={setStart} onDragging={setDragging} />
         {settings}
       </>
     ) : stepId === "vibe" ? (
@@ -817,6 +893,7 @@ export default function PlanNew() {
         onClose={closeQuestions}
         closeLabel={closeLabel}
         chips={chips}
+        note={inputs.film ? <FilmStrip film={film} showing={showing} cinema={cinema} gone={filmGone} onRemove={dropFilm} /> : null}
         title={TITLES[stepId].title}
         subtitle={TITLES[stepId].subtitle}
         scrollEnabled={!dragging}

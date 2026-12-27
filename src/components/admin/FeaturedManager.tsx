@@ -144,6 +144,10 @@ export function FeaturedManager({
         itinerary would make every itinerary unreadable. Anything marked paid shows the reader
         &ldquo;Promoted&rdquo;, and that cannot be turned off.
       </p>
+      <p className="mt-2 max-w-[62ch] text-[14px] text-mutedbrown">
+        It fills itself to ten every Monday, through to Sunday, with places that have everything on file: photos, a
+        priced menu, Instagram, hours. Whatever you add here counts towards the ten, so a paid place takes one of them.
+      </p>
 
       {/* ── Add a run ── */}
       <div className="card mt-5 grid gap-3 p-5 md:grid-cols-[1fr_150px_150px_auto] md:items-end">

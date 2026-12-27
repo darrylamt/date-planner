@@ -22,6 +22,7 @@ type ShowtimeRow = {
   id: string;
   venue_id: string | null;
   cinema_name: string;
+  film_slug: string;
   title: string;
   runtime_mins: number | null;
   genres: string[] | null;
@@ -123,7 +124,7 @@ export async function listShowtimes(from: string, to: string): Promise<Showing[]
   try {
     const { data, error } = await db
       .from("cinema_showtimes")
-      .select("id,venue_id,cinema_name,title,runtime_mins,genres,language,film_url,poster_url,show_date,show_time")
+      .select("id,venue_id,cinema_name,film_slug,title,runtime_mins,genres,language,film_url,poster_url,show_date,show_time")
       .eq("is_active", true)
       .gte("show_date", from)
       .lte("show_date", to)
@@ -149,14 +150,15 @@ export async function movieEvents(inputs: PlanInputs): Promise<EventRow[]> {
     const db = createClient(url, key, { auth: { persistSession: false } });
     const { data, error } = await db
       .from("cinema_showtimes")
-      .select("id,venue_id,cinema_name,title,runtime_mins,genres,language,film_url,poster_url,show_date,show_time")
+      .select("id,venue_id,cinema_name,film_slug,title,runtime_mins,genres,language,film_url,poster_url,show_date,show_time")
       .eq("show_date", inputs.date)
       .eq("is_active", true)
       .not("venue_id", "is", null)
       .limit(500);
     if (error || !data) return [];
     return (data as ShowtimeRow[])
-      .filter((r) => genreFits(r.genres, inputs.movieGenres) > 0 && suits(r.genres))
+      // The film a plan is built round comes whatever its genre; the others stay, to swap it for.
+      .filter((r) => (inputs.film && r.film_slug === inputs.film) || (genreFits(r.genres, inputs.movieGenres) > 0 && suits(r.genres)))
       .map((r) => ({
         id: `movie:${r.id}`,
         kind: "movie" as const,
@@ -180,6 +182,7 @@ export async function movieEvents(inputs: PlanInputs): Promise<EventRow[]> {
         booking_url: r.film_url,
         organiser_name: r.cinema_name,
         runtime_mins: r.runtime_mins,
+        film_slug: r.film_slug,
         vibe_tags: (r.genres ?? []).map((g) => g.toLowerCase()),
         audience: "everyone" as const,
         reservation_required: false,

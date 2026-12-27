@@ -579,26 +579,39 @@ export interface VenueListing {
   avg_cost_per_person_ghs: number | null;
   cuisines: string[];
   vibe_tags: string[];
+  /** Where it is, for the nearest first, and what Google's visitors give it, for the best first (27 Dec 2026). */
+  lat: number | null;
+  lng: number | null;
+  place_rating: number | null;
+  place_rating_count: number | null;
 }
 
 /**
  * Every live venue, once, filtered on the phone.
  *
- * Two hundred rows of a dozen short columns is smaller than one photo, and
- * holding them all means search answers on each keystroke rather than after a
- * round trip. Named columns, never "*": the venues grant is column by column
- * and Postgres refuses a star outright.
+ * Six hundred rows of a dozen short columns, 44 KB on the wire, is smaller
+ * than one photo, and holding them all means search answers on each keystroke
+ * rather than after a round trip. Named columns, never "*": the venues grant
+ * is column by column and Postgres refuses a star outright. In pages, because
+ * the server stops at a thousand rows and does not say so.
  */
 export async function listVenues(): Promise<VenueListing[]> {
-  const { data, error } = await supabase
-    .from("venues")
-    .select(
-      "id, name, type, image_url, price_band, avg_cost_per_person_ghs, cuisines, vibe_tags, areas(name, city)"
-    )
-    .eq("is_active", true)
-    .order("name");
-  if (error) throw error;
-  return (data ?? []).map((v: Record<string, unknown>) => {
+  const rows: Record<string, unknown>[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await supabase
+      .from("venues")
+      .select(
+        "id, name, type, image_url, price_band, avg_cost_per_person_ghs, cuisines, vibe_tags, lat, lng, place_rating, place_rating_count, areas(name, city)"
+      )
+      .eq("is_active", true)
+      .order("name")
+      .order("id")
+      .range(from, from + 999);
+    if (error) throw error;
+    rows.push(...((data ?? []) as Record<string, unknown>[]));
+    if ((data?.length ?? 0) < 1000) break;
+  }
+  return rows.map((v) => {
     const area = v.areas as { name: string; city: string | null } | null;
     return {
       id: v.id as string,
@@ -611,6 +624,10 @@ export async function listVenues(): Promise<VenueListing[]> {
       avg_cost_per_person_ghs: (v.avg_cost_per_person_ghs as number | null) ?? null,
       cuisines: (v.cuisines as string[] | null) ?? [],
       vibe_tags: (v.vibe_tags as string[] | null) ?? [],
+      lat: v.lat == null ? null : Number(v.lat),
+      lng: v.lng == null ? null : Number(v.lng),
+      place_rating: v.place_rating == null ? null : Number(v.place_rating),
+      place_rating_count: v.place_rating_count == null ? null : Number(v.place_rating_count),
     };
   });
 }

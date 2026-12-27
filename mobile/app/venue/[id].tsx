@@ -15,7 +15,7 @@ import { ItemSheet, availability } from "../../src/components/venue/ItemSheet";
 import { GUTTER, HAIRLINE, radius, space } from "../../src/theme";
 import { useTheme } from "../../src/lib/useTheme";
 import { ghs, instagramUrl, uberRideLink } from "../../src/lib/format";
-import { PLACEHOLDER_AVG_GHS } from "../../src/lib/budget";
+import { priceLine, useFacts } from "../../src/lib/venueFacts";
 import { OCCASIONS } from "../../src/lib/planConstants";
 import { fetchMenu, fetchMyRecommendations, fetchPhotoCredit, fetchVenue, isFeaturedToday, setRecommendation, type VenueDetail } from "../../src/lib/data";
 import { Alert } from "react-native";
@@ -34,6 +34,7 @@ import { useLook } from "../../src/lib/appearance";
 import { myStarIds, setStar } from "../../src/lib/stars";
 import { ProSheet } from "../../src/components/profile/ProSheet";
 import { SITE_URL } from "../../src/lib/site";
+import { ShowingHere } from "../../src/components/films/ShowingHere";
 import { shareLink } from "../../src/lib/share";
 import { homeBackOption } from "../../src/components/HomeBack";
 
@@ -92,6 +93,7 @@ export default function VenuePage() {
   const insets = useSafeAreaInsets();
   const { session } = useAuth();
   const [venue, setVenue] = useState<VenueDetail | null | undefined>(undefined);
+  const prices = useFacts()?.prices;
   const [pro, setPro] = useState<boolean | null>(null);
   /** On the Featured shelf today, which opens the page for everybody. */
   const [featured, setFeatured] = useState<boolean | null>(null);
@@ -279,10 +281,8 @@ export default function VenuePage() {
   const maps =
     venue.google_maps_url ??
     `https://maps.apple.com/?q=${encodeURIComponent(`${venue.name} ${venue.area ?? ""} ${venue.city ?? "Accra"}`)}`;
-  const perHead =
-    venue.avg_cost_per_person_ghs && venue.avg_cost_per_person_ghs !== PLACEHOLDER_AVG_GHS
-      ? venue.avg_cost_per_person_ghs
-      : null;
+  // The same figure its card on the Venues list has, from its menu.
+  const price = prices?.[venue.id] ?? null;
 
   // Google's weekly lines read "Monday: 9:00 AM – 10:00 PM"; today's is the headline.
   const todayName = WEEKDAYS[new Date().getDay()];
@@ -345,7 +345,8 @@ export default function VenuePage() {
 
   const chips: { icon: SymbolViewProps["name"]; text: string }[] = [];
   // First, because at a club it is the question. Unknown says nothing rather than "free".
-  if (venue.entry_fee_ghs != null)
+  // Not twice: a place you pay to walk into has it at the top, as its price.
+  if (venue.entry_fee_ghs != null && !(price && ("entry" in price || "free" in price)))
     chips.push({ icon: "ticket", text: venue.entry_fee_ghs > 0 ? `Entry GHS ${venue.entry_fee_ghs}` : "Free entry" });
   for (const b of venue.best_for) chips.push({ icon: "heart", text: BEST_FOR_LABEL[b] ?? b.replace(/_/g, " ") });
   for (const t of venue.vibe_tags.slice(0, 4)) chips.push({ icon: "sparkles", text: t[0].toUpperCase() + t.slice(1) });
@@ -423,7 +424,7 @@ export default function VenuePage() {
           </Text>
           <Text variant="largeTitle">{venue.name}</Text>
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm, marginTop: space.sm }}>
-            {perHead ? <Pill icon="banknote" text={`About ${ghs(perHead)} a head`} /> : null}
+            {price ? <Pill icon="banknote" text={priceLine(price)} /> : null}
             {venue.place_rating ? (
               <Pill
                 icon="star.fill"
@@ -489,6 +490,9 @@ export default function VenuePage() {
             </Text>
           </Rise>
         ) : null}
+
+        {/* A cinema's page says what is on there (owner, 26 Dec 2026). */}
+        {/silverbird|cinema/i.test(venue.name) ? <ShowingHere venueId={id} /> : null}
 
         {deciding ? (
           <SkeletonMenu rows={5} />

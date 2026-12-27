@@ -88,6 +88,9 @@ export const planInputsSchema = z.object({
   // Plan around this event (types.ts PlanInputs.eventId).
   eventId: z.string().uuid().optional().catch(undefined),
   movieGenres: z.array(z.string().regex(/^[A-Za-z -]{1,24}$/)).max(12).optional().catch(undefined),
+  // One film, and the showing of it they picked (types.ts PlanInputs.film). Absent from older builds.
+  film: z.string().regex(/^[a-z0-9-]{1,120}$/).optional().catch(undefined),
+  showing: z.string().uuid().optional().catch(undefined),
   ai: z.boolean().optional(),
   // Which entry point started the plan (0085). Lenient: a value this server
   // does not know is dropped, never a reason to refuse the plan.

@@ -40,6 +40,7 @@ export function QuestionShell({
   onClose,
   closeLabel,
   chips,
+  note,
   title,
   subtitle,
   children,
@@ -55,6 +56,8 @@ export function QuestionShell({
   onClose?: () => void;
   closeLabel?: string;
   chips: string[];
+  /** What the plan is being built round, above every question: a film they picked. */
+  note?: ReactNode;
   title: string;
   subtitle?: string;
   children: ReactNode;
@@ -67,6 +70,7 @@ export function QuestionShell({
   const insets = useSafeAreaInsets();
   const body = (
     <View style={{ paddingHorizontal: GUTTER, gap: 16, paddingBottom: 24 }}>
+      {note}
       {chips.length ? (
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
           {chips.map((c) => (

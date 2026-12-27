@@ -5,9 +5,10 @@ import { flyerParam } from "@/lib/flyerLink";
 import { CopyBox } from "@/components/admin/CopyBox";
 import { FlyerImage } from "@/components/admin/FlyerImage";
 import { foldIncludes } from "@/lib/fold";
+import { filmPoster, filmTimes, filmsTogether, type FilmChoice, type FilmFlyer } from "@/lib/filmFlyers";
 import { DAY, MONTH, SCHEDULE_ROWS, addDays, datesOf, lineupCaption, lineupSections, monthOf, rangeLabel, shortDate, weekday, type LineupItem } from "@/lib/lineupText";
 
-/** A film's poster comes only from the weekend post's film card, by its showing. */
+/** A film's poster is named by one of its showings. */
 export type PhotoChoice = { kind: "event" | "venue" | "film"; id: string; label: string };
 
 /** An event to pick: one entry however many dates it has. */
@@ -93,7 +94,7 @@ function Editor({ photos, events, initial }: { photos: PhotoChoice[]; events: Ev
   const [badge, setBadge] = useState(typeof start.badge === "string" ? start.badge : "");
   const [body, setBody] = useState(typeof start.body === "string" ? start.body : "");
   const [photo, setPhoto] = useState<PhotoChoice | null>(() => {
-    if (typeof start.filmId === "string") return { kind: "film", id: start.filmId, label: "The film's poster" };
+    if (typeof start.filmId === "string") return photos.find((p) => p.id === start.filmId) ?? { kind: "film", id: start.filmId, label: "The film's poster" };
     const id = typeof start.eventId === "string" ? start.eventId : typeof start.venueId === "string" ? start.venueId : null;
     if (!id) return null;
     return photos.find((p) => p.id === id) ?? { kind: typeof start.eventId === "string" ? "event" : "venue", id, label: "The chosen photo" };
@@ -229,7 +230,7 @@ function Editor({ photos, events, initial }: { photos: PhotoChoice[]; events: Ev
                   </div>
                 ) : (
                   <>
-                    <input className={input} value={photoQuery} onChange={(e) => setPhotoQuery(e.target.value)} placeholder="Search an event or a place" />
+                    <input className={input} value={photoQuery} onChange={(e) => setPhotoQuery(e.target.value)} placeholder="Search an event, a film or a place" />
                     {matches.length ? (
                       <div className="grid gap-1 rounded-lg border border-black/10 bg-white p-1">
                         {matches.map((m) => (
@@ -243,7 +244,7 @@ function Editor({ photos, events, initial }: { photos: PhotoChoice[]; events: Ev
                               if (!title || title === "Party") setTitle(m.label.split(" · ")[0]);
                             }}
                           >
-                            <span className="mr-2 text-[11px] font-bold uppercase text-mutedbrown">{m.kind === "event" ? "Event" : "Place"}</span>
+                            <span className="mr-2 text-[11px] font-bold uppercase text-mutedbrown">{m.kind === "event" ? "Event" : m.kind === "film" ? "Film" : "Place"}</span>
                             {m.label}
                           </button>
                         ))}
@@ -444,6 +445,7 @@ const dateLabel = (first: string, last: string) =>
 export function FlyerMaker({
   events,
   places,
+  films,
   photos,
   initial,
   pickPlace = null,
@@ -451,6 +453,7 @@ export function FlyerMaker({
 }: {
   events: EventChoice[];
   places: PlaceChoice[];
+  films: FilmChoice[];
   photos: PhotoChoice[];
   initial: unknown;
   pickPlace?: PlaceChoice | null;
@@ -463,7 +466,7 @@ export function FlyerMaker({
     if (editing) document.getElementById("flyer-editor")?.scrollIntoView({ block: "start" });
   }, [editing]);
   // Venue outreach's "Make their flyer" opens here on that place.
-  const [tab, setTab] = useState<"events" | "places">(pickPlace ? "places" : "events");
+  const [tab, setTab] = useState<"events" | "movies" | "places">(pickPlace ? "places" : "events");
   const [theme, setTheme] = useState<string>("rose");
   const [format, setFormat] = useState<Format>("post");
   const [busy, setBusy] = useState<string | null>(null);
@@ -474,6 +477,12 @@ export function FlyerMaker({
   const [repeats, setRepeats] = useState(false);
   const [picked, setPicked] = useState<Shown[]>([]);
   const [limit, setLimit] = useState(30);
+
+  const [pickedFilms, setPickedFilms] = useState<string[]>([]);
+  // In the order they are shown, the biggest first, whatever order they were tapped in.
+  const chosenFilms = films.filter((f) => pickedFilms.includes(f.slug));
+  const cinemaCount = new Set(films.flatMap((f) => f.cinemas.map((c) => c.id))).size;
+  const made = (f: FilmFlyer) => show(f.spec, f.caption);
 
   const [placeQuery, setPlaceQuery] = useState("");
   const [place, setPlace] = useState<PlaceChoice | null>(pickPlace);
@@ -548,9 +557,9 @@ export function FlyerMaker({
         <div className="flex flex-wrap items-center gap-2">
           <div className="text-[16px] font-bold">Quick flyer</div>
           <div className="ml-auto flex gap-1 rounded-full bg-black/[0.05] p-1 text-[13px] font-semibold">
-            {(["events", "places"] as const).map((t) => (
+            {(["events", "movies", "places"] as const).map((t) => (
               <button key={t} type="button" onClick={() => setTab(t)} className={`rounded-full px-3 py-1 ${tab === t ? "bg-white shadow-sm" : "text-mutedbrown"}`}>
-                {t === "events" ? "Events" : "Places"}
+                {t === "events" ? "Events" : t === "movies" ? "Movies" : "Places"}
               </button>
             ))}
           </div>
@@ -685,6 +694,73 @@ export function FlyerMaker({
                     </span>
                   ) : null}
                 </div>
+              )}
+            </div>
+          </>
+        ) : tab === "movies" ? (
+          <>
+            <div className="text-[12px] text-mutedbrown">
+              {films.length ? `${films.length} showing at Silverbird, the most shown first. Tap to pick: one for its poster or showtimes, several for what's on.` : "No showtimes are in Duro! right now. They are read from Silverbird every night."}
+            </div>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-6">
+              {films.map((f) => {
+                const on = pickedFilms.includes(f.slug);
+                return (
+                  <button
+                    key={f.slug}
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() => setPickedFilms((cur) => (on ? cur.filter((x) => x !== f.slug) : [...cur, f.slug]))}
+                    style={on ? { background: "var(--a-accent-faint)" } : undefined}
+                    className={`relative grid content-start gap-1.5 rounded-xl border p-2 text-left transition ${on ? "border-flame ring-2 ring-flame/40" : "border-black/10 bg-white hover:border-black/30"}`}
+                  >
+                    <div className="aspect-[2/3] w-full overflow-hidden rounded-lg bg-black/[0.06]">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      {f.poster ? <img src={f.poster} alt="" loading="lazy" className="h-full w-full object-cover" /> : null}
+                    </div>
+                    <div className="line-clamp-2 text-[14px] font-bold leading-snug">{f.title}</div>
+                    <div className="text-[12px] text-mutedbrown">{f.cinemas.map((c) => c.name).join(", ")}</div>
+                    <span className={`absolute right-3 top-3 flex h-6 w-6 items-center justify-center rounded-full border text-[12px] font-bold ${on ? "border-flame bg-flame text-white" : "border-black/20 bg-white text-transparent"}`}>✓</span>
+                  </button>
+                );
+              })}
+            </div>
+            <div className="sticky bottom-0 -mx-4 -mb-4 grid gap-3 rounded-b-xl border-t border-black/10 bg-white/95 px-4 py-3 backdrop-blur">
+              <div className="flex flex-wrap gap-x-5 gap-y-2">
+                <Choices label="Colour" value={theme} onChange={setTheme} options={THEMES} />
+                <Choices label="Size" value={format} onChange={(f) => setFormat(f as Format)} options={FORMATS} />
+              </div>
+              {chosenFilms.length ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[13px] font-semibold">
+                    {chosenFilms.length} picked{chosenFilms.length === 1 ? `: ${chosenFilms[0].title}` : ""}
+                  </span>
+                  {chosenFilms.length === 1 ? (
+                    <>
+                      <button type="button" className="btn btnsm" onClick={() => made(filmPoster(chosenFilms[0], { theme, format }, today))}>
+                        Film poster
+                      </button>
+                      <button type="button" className="btn btnsm" onClick={() => made(filmTimes(chosenFilms[0], { theme, format }))}>
+                        Showtimes
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <button type="button" className="btn btnsm" onClick={() => made(filmsTogether(chosenFilms, { theme, format }, "schedule", cinemaCount))}>
+                        What&apos;s on
+                      </button>
+                      <button type="button" className="btn2 btnsm" onClick={() => made(filmsTogether(chosenFilms, { theme, format }, "list", cinemaCount))}>
+                        As a list
+                      </button>
+                    </>
+                  )}
+                  <button type="button" className="btn2 btnsm" onClick={() => setPickedFilms([])}>
+                    Clear
+                  </button>
+                  {chosenFilms.length > holds ? <span className="text-[12px] text-amber-800">This size holds about {holds} films; use a story ({SCHEDULE_ROWS.story}) or the list for more.</span> : null}
+                </div>
+              ) : (
+                <div className="text-[13px] text-mutedbrown">Pick one film for its poster or showtimes, or several for what&apos;s on.</div>
               )}
             </div>
           </>

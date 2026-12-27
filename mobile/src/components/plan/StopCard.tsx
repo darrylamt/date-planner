@@ -3,6 +3,7 @@ import { ActivityIndicator, Animated, Easing, Linking, Pressable, View } from "r
 import * as Haptics from "expo-haptics";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Image } from "expo-image";
+import { router } from "expo-router";
 import { Text } from "../Text";
 import { Symbol } from "../Symbol";
 import { StopGallery } from "./StopGallery";
@@ -15,6 +16,7 @@ import { MorphButton, MoreRow, type MoreItem } from "../redesign/MoreActions";
 import { ghs, instagramUrl, time12 } from "../../lib/format";
 import { track } from "../../lib/signals";
 import { TicketMark, ticketBrand } from "../GaderinMark";
+import { filmSlugOf } from "../../lib/films";
 import { QtyStepper } from "./QtyStepper";
 import type { ItineraryOrder, ItineraryStop } from "../../lib/types";
 
@@ -95,6 +97,7 @@ export function StopCard({
   const tickets = stop.event?.booking_url?.trim() || null;
   /** A cinema showing (movies.ts on the server), not an organised night. */
   const movie = Boolean(stop.event?.id?.startsWith("movie:"));
+  const filmSlug = movie ? filmSlugOf(stop.event?.booking_url) : null;
   /*
    * Every restaurant, not only the ones that insist on booking.
    *
@@ -236,14 +239,23 @@ export function StopCard({
 
         {/* Dated, and when it starts: the one thing the arrival time cannot say. */}
         {stop.event ? (
-          <View style={{ flexDirection: "row", alignItems: "center", gap: space.xs }}>
+          <Pressable
+            // A film's own page: what it is about, and the other times it is on.
+            disabled={!filmSlug}
+            accessibilityRole={filmSlug ? "button" : "text"}
+            accessibilityHint={filmSlug ? "Opens the film" : undefined}
+            onPress={() => router.push(`/film/${filmSlug}`)}
+            hitSlop={8}
+            style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: space.xs, opacity: pressed ? 0.6 : 1 })}
+          >
             <Symbol name="ticket" size={12} color={c.accent} />
-            <Text variant="footnote" tone="tint" weight="600">
+            <Text variant="footnote" tone="tint" weight="600" style={{ flexShrink: 1 }}>
               {movie
                 ? `Showing at ${stop.event.start_time ? time12(stop.event.start_time) : "the time above"}${stop.event.organiser_name ? ` · ${stop.event.organiser_name}` : ""}`
                 : `On this date only${stop.event.start_time ? ` · starts ${time12(stop.event.start_time)}` : ""}`}
             </Text>
-          </View>
+            {filmSlug ? <Symbol name="chevron.right" size={11} color={c.accent} weight="semibold" /> : null}
+          </Pressable>
         ) : null}
 
         {/* A night only some people can come to says so, before anybody forwards it. */}

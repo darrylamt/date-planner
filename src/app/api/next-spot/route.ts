@@ -64,7 +64,7 @@ export type NextSpot = {
   lat: number | null;
   lng: number | null;
   /** Set when this is an event rather than a place (kinds: ["event"]). */
-  event?: { title: string; venue: string; starts: string; fixed: boolean };
+  event?: { title: string; venue: string; starts: string; fixed: boolean; film?: string };
 };
 
 const ROMANTIC = new Set(["first_date", "anniversary", "date_night"]);
@@ -237,7 +237,7 @@ async function nextEvents(
     // Showtimes are closed to the public key; read on the server, as the planner does (movies.ts).
     createServiceClient()
       .from("cinema_showtimes")
-      .select(`id, title, show_time, runtime_mins, venue_id, venues(${venueCols})`)
+      .select(`id, title, film_slug, poster_url, show_time, runtime_mins, venue_id, venues(${venueCols})`)
       .eq("is_active", true)
       .eq("show_date", b.date)
       .not("venue_id", "is", null),
@@ -246,8 +246,11 @@ async function nextEvents(
   const items = [
     ...((evRows ?? []) as unknown as { title: string; category: string; source_url: string | null; is_activity?: boolean | null; start_time: string | null; cost_ghs: number | null; audience: string | null; venues: V | null }[])
       .filter((e) => e.cost_ghs != null && (!e.audience || e.audience === "everyone") && !isActivity(e))
-      .map((e) => ({ title: e.title, start: e.start_time, ghs: Number(e.cost_ghs), venue: e.venues, ...eventTiming(e), what: "Entry" })),
-    ...((filmRows ?? []) as unknown as { title: string; show_time: string | null; runtime_mins: number | null; venues: V | null }[]).map((f) => ({
+      .map((e) => ({ film: undefined, picture: null, title: e.title, start: e.start_time, ghs: Number(e.cost_ghs), venue: e.venues, ...eventTiming(e), what: "Entry" })),
+    ...((filmRows ?? []) as unknown as { title: string; film_slug: string; poster_url: string | null; show_time: string | null; runtime_mins: number | null; venues: V | null }[]).map((f) => ({
+      // Its poster and its own page in the app (/film/<slug>); the cinemas have no photo of their own.
+      film: f.film_slug,
+      picture: f.poster_url,
       title: f.title,
       start: f.show_time,
       ghs: 130,
@@ -280,7 +283,7 @@ async function nextEvents(
       name: x.title,
       area: [v.name, v.areas?.name].filter(Boolean).join(", "),
       type: v.type,
-      image_url: v.image_url ?? null,
+      image_url: x.picture ?? v.image_url ?? null,
       blurb: x.fixed
         ? `Starts at ${clock(at)}. Be there for the start.`
         : at <= now
@@ -295,7 +298,7 @@ async function nextEvents(
       hours: x.fixed ? `Starts ${clock(at)}` : at <= now ? "On now" : `From ${clock(at)}`,
       lat: Number(v.lat),
       lng: Number(v.lng),
-      event: { title: x.title, venue: v.name, starts: clock(at), fixed: x.fixed },
+      event: { title: x.title, venue: v.name, starts: clock(at), fixed: x.fixed, ...(x.film ? { film: x.film } : {}) },
     }));
 }
 

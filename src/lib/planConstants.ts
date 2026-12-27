@@ -182,6 +182,13 @@ export const DEFAULT_NEAR_KM = 5;
  * to borrow from next door.
  */
 export const REACH_FALLBACK_KM = 8;
+/**
+ * The same for a night round one film (PlanInputs.film, 26 Dec 2026), which
+ * has to eat near that cinema. West Hills Mall has nowhere with a menu on
+ * file within 8 km, and three good places in Dansoman, 9 and 10 km off:
+ * without this every plan round a film there came back empty.
+ */
+export const FILM_REACH_KM = 12;
 /** The reach choices the questionnaire offers under the areas. */
 export const RADIUS_OPTIONS: { km: number; label: string }[] = [
   { km: 0, label: "Only these" },
@@ -328,10 +335,19 @@ const BUDGET_START: Partial<Record<Occasion, { total?: number; each?: number }>>
   business_meeting: { each: 150 },
 };
 
-export function defaultBudgetFor(occasion: Occasion, partySize: number): number {
+/**
+ * The least a head to start a night round one film at (PlanInputs.film): the
+ * seats and snacks are MOVIE_PRICE_GHS of it, and the rest is a proper meal
+ * and the rides. Without it a family of four started at GHS 1,000, more than
+ * half of which was the cinema, and no dinner fitted beside it.
+ */
+const FILM_START_EACH = 300;
+
+export function defaultBudgetFor(occasion: Occasion, partySize: number, film = false): number {
   const start = BUDGET_START[occasion];
   if (!start) return BUDGET_DEFAULT;
-  const ghs = start.total ?? (start.each ?? 0) * Math.max(1, partySize);
+  const usual = start.total ?? (start.each ?? 0) * Math.max(1, partySize);
+  const ghs = film ? Math.max(usual, FILM_START_EACH * Math.max(1, partySize)) : usual;
   return Math.min(BUDGET_MAX, Math.max(BUDGET_STEP, Math.round(ghs / BUDGET_STEP) * BUDGET_STEP));
 }
 

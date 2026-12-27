@@ -615,9 +615,10 @@ export function PlanSteps({
           A film in the evening, at Silverbird. Accra only, where the cinemas
           are. The price is named here for the same reason as the spa's: it
           is most of the question. Genres are asked the moment it is ticked;
-          none chosen is any film.
+          none chosen is any film. Not asked when they came from a film's own
+          page: that film is named above every question (FilmStrip).
         */}
-        {(inputs.city ?? DEFAULT_CITY) === DEFAULT_CITY && inputs.occasion !== "business_meeting" ? (
+        {(inputs.city ?? DEFAULT_CITY) === DEFAULT_CITY && inputs.occasion !== "business_meeting" && !inputs.film ? (
           <Group>
             <Row
               icon="film"
@@ -628,7 +629,7 @@ export function PlanSteps({
             />
           </Group>
         ) : null}
-        {inputs.movie ? (
+        {inputs.movie && !inputs.film ? (
           <>
             <GroupLabel>What kind of film? Pick any</GroupLabel>
             <ChipRow>

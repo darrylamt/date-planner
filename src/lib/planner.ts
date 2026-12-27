@@ -2124,6 +2124,20 @@ function planWith(
   const windowEnd = startMinutes + Math.round(inputs.hours * 60);
   /** How far past that a film nobody asked for may run the evening. */
   const FILM_OVERRUN_MINS = 45;
+  /**
+   * How a film picked on its own page is fitted, in the order they are tried
+   * (PlanInputs.film, 26 Dec 2026), all of them before another showing of it.
+   * "before": the outing's usual order, a meal before the film keeping an
+   * hour and five minutes at the table. "after": the film first and the meal
+   * straight after it, which is every showing at the start of the outing and
+   * most of a morning's: with the usual order alone, somebody who picked ten
+   * o'clock was given coffee and the 12:45. "rushed": the usual order again,
+   * with the stop before cut to forty minutes. "drink": the film and a last
+   * drink, when there is no time to eat before it and nowhere to after.
+   */
+  type FilmShape = "before" | "after" | "rushed" | "drink";
+  /** When they could be sat somewhere else after a film: its length, twenty minutes for the trailers and the door, and the ride. */
+  const outOfFilm = (x: Anchor) => (x.at ?? startMinutes) + (x.event.runtime_mins ?? 120) + 20 + TRAVEL_ALLOWANCE;
   /** A film early in the evening with time for dinner straight after it, sat down by nine. */
   const filmFirstFits = (x: { event: EventRow; at: number | null }) =>
     x.at != null && x.at <= startMinutes + 45 && x.at + (x.event.runtime_mins ?? 120) + 20 + 15 <= 21 * 60;
@@ -2204,13 +2218,20 @@ function planWith(
      * that leaves room for something before it (an hour in, near enough). A
      * film at the very start of the outing is fine when it is the only one
      * that fits.
+     *
+     * From a film's own page (PlanInputs.film, 26 Dec 2026) it is that film
+     * or none, never another in its place: the showing they picked, then its
+     * other showings that day as above.
      */
     if (inputs.movie) {
-      const films = placeable.filter((x) => x.event.kind === "movie" && (x.at == null || x.at >= startMinutes));
+      const films = placeable.filter(
+        (x) => x.event.kind === "movie" && (x.at == null || x.at >= startMinutes) && (!inputs.film || x.event.film_slug === inputs.film)
+      );
       if (films.length) {
         const room = (x: Anchor) => Math.abs((x.at ?? startMinutes) - (startMinutes + 60));
         const fits = (x: Anchor) => genreFits(x.event.vibe_tags, inputs.movieGenres);
-        filmOrder = [...films].sort((a, b) => fits(b) - fits(a) || away(a) - away(b) || room(a) - room(b));
+        const picked = (x: Anchor) => Number(Boolean(inputs.showing) && x.event.id === `movie:${inputs.showing}`);
+        filmOrder = [...films].sort((a, b) => picked(b) - picked(a) || fits(b) - fits(a) || away(a) - away(b) || room(a) - room(b));
         // The first can fail for reasons the ranking cannot see (the ride there, the stop before it).
         fallbacks = filmOrder.slice(1, 10);
         return filmOrder[0];
@@ -2829,18 +2850,41 @@ function planWith(
 
   const attempt = (
     stopCount: number,
-    pin: Anchor | null
+    pin: Anchor | null,
+    shape?: FilmShape
   ): PlannedItinerary | null => {
     const roles = named
       ? namedRoles(named.slice(0, stopCount))
       : withWellness(roleSequence(startHour, stopCount, focusesOf(inputs), inputs.vibes, meetingRole(inputs)), inputs);
+    // A bar suits the outing, for a stop too late to be anything else.
+    const lastDrinkSuits = inputs.occasion !== "family_day" && inputs.occasion !== "business_meeting" && inputs.alcohol !== "none";
+    /*
+     * The film first (FilmShape "after"), and the meal behind it, sat down to
+     * by a quarter to eleven, or a last drink ("drink"). A narrowed focus
+     * keeps its own kinds of stop behind the film.
+     */
+    const filmFirst = (shape === "after" || shape === "drink") && pin != null;
+    if (filmFirst) {
+      if (meetingRole(inputs) || (stopCount > 1 && (shape === "after" ? outOfFilm(pin) > 22 * 60 + 45 : !lastDrinkSuits || focusTypes.length > 0))) return null;
+      const doing = roles.indexOf("activity");
+      const rest: Role[] =
+        shape === "drink"
+          ? ["lounge"]
+          : focusTypes.length
+            ? [...roles]
+            : ["meal", ...roles.filter((r, i) => r !== "meal" && r !== "cafe" && i !== doing)];
+      roles.splice(0, roles.length, ...(["activity", ...rest] as Role[]).slice(0, stopCount));
+    }
+    // Where a stop falls by the clock: with the film first, everything after it waits for the film to end.
+    const startOf = (i: number): number =>
+      filmFirst && i > 0 ? roles.slice(1, i).reduce((t, r) => t + roleMinutes(r) + TRAVEL_ALLOWANCE, outOfFilm(pin)) : nominalStart(roles, i);
     /*
      * Dessert is not a one-in-the-morning stop: the plan check kept finding
      * them, at places mostly shut by then. Past half eleven the slot is a
      * last drink instead, or, on a family day or a meeting, it goes.
      */
     for (let i = roles.length - 1; i >= 0 && !named; i--) {
-      if (roles[i] !== "dessert" || nominalStart(roles, i) < 23 * 60 + 30) continue;
+      if (roles[i] !== "dessert" || startOf(i) < 23 * 60 + 30) continue;
       if (inputs.occasion === "family_day" || inputs.occasion === "business_meeting" || inputs.alcohol === "none") roles.splice(i, 1);
       else roles[i] = "lounge";
     }
@@ -2850,9 +2894,8 @@ function planWith(
      * was, it fell back to a cafe's brownies at one in the morning, labelled
      * dessert (19 Dec 2026). An event that night still takes its slot over.
      */
-    const lastDrinkSuits = inputs.occasion !== "family_day" && inputs.occasion !== "business_meeting" && inputs.alcohol !== "none";
     for (let i = 0; i < roles.length && !named && lastDrinkSuits && !focusTypes.length; i++) {
-      if (roles[i] === "activity" && nominalStart(roles, i) >= 23 * 60 + 30) roles[i] = "lounge";
+      if (roles[i] === "activity" && startOf(i) >= 23 * 60 + 30) roles[i] = "lounge";
     }
 
     /*
@@ -2887,7 +2930,7 @@ function planWith(
       if (named) {
         const v = candidates.venues.find((x) => x.id === named[i]);
         return v
-          ? optionsForVenue(v, role, nominalStart(roles, i), {
+          ? optionsForVenue(v, role, startOf(i), {
               doorOnly: false,
               dessertAfter: roles.slice(i + 1).includes("dessert"),
               beforeMeal: role !== "meal" && roles.slice(i + 1).includes("meal"),
@@ -2896,7 +2939,7 @@ function planWith(
       }
       return optionsFor(
         role,
-        nominalStart(roles, i),
+        startOf(i),
         clubHopping && role === "lounge" && roles.slice(0, i).includes("lounge"),
         // One dessert an evening: a meal followed by a dessert stop leaves it to that stop.
         roles.slice(i + 1).includes("dessert"),
@@ -3314,8 +3357,8 @@ function planWith(
          */
         const late = laid[pinnedIndex].arrivalMinutes - pin.at;
         const before = laid[pinnedIndex - 1];
-        // Unasked, the film never rushes dinner: an hour and five minutes at the table at least.
-        const least = unaskedFilm && before?.role === "meal" ? 65 : 40;
+        // Unasked, the film never rushes dinner: an hour and five minutes at the table at least. Nor a film picked on its page, the first time round.
+        const least = (unaskedFilm || shape === "before") && before?.role === "meal" ? 65 : 40;
         if (pin.event.kind === "movie" && late > 0 && before && before.durationMins - late >= least) {
           before.durationMins -= late;
           for (let i = pinnedIndex; i < laid.length; i++) laid[i].arrivalMinutes -= late;
@@ -3568,7 +3611,7 @@ function planWith(
         (role === "meal" && FALLBACK_TYPES.meal.includes(venue.type)) ||
         (role !== "activity" && standIn(role, venue.type))
       )
-        return roleLabel(role, nominalStart(roles, i));
+        return roleLabel(role, startOf(i));
       if (role === "activity" && orders.some((o) => isDessertAt(venue, o.item))) return "DESSERT";
       return TYPE_LABEL[venue.type] ?? ROLE_LABEL[role];
     }
@@ -3750,10 +3793,18 @@ function planWith(
     stopCountFor(inputs.hours, focusesOf(inputs), inputs.vibes, inputs.stops),
     Math.max(floor, candidates.venues.length)
   );
+  // A film picked on its own page is tried every way it could fit; anything else has the one (FilmShape).
+  const shapesFor = (pin: Anchor | null): (FilmShape | undefined)[] => {
+    if (!inputs.film || pin?.event.kind !== "movie") return [undefined];
+    // Out by ten, dinner is after it; later than that, a quick one before it is better than a late one.
+    return outOfFilm(pin) <= 22 * 60 ? ["before", "after", "rushed", "drink"] : ["before", "rushed", "after", "drink"];
+  };
   // Named places are the evening: no event takes one of their slots.
-  for (let count = named ? named.length : wanted; count >= floor; count--) {
-    const plan = attempt(count, named ? null : anchor);
-    if (plan) return plan;
+  for (const shape of named ? [undefined] : shapesFor(anchor)) {
+    for (let count = named ? named.length : wanted; count >= floor; count--) {
+      const plan = attempt(count, named ? null : anchor, shape);
+      if (plan) return plan;
+    }
   }
 
   /*
@@ -3771,14 +3822,22 @@ function planWith(
    */
   if (anchor && !named) {
     for (const next of fallbacks) {
-      for (let count = wanted; count >= floor; count--) {
-        const plan = attempt(count, next);
-        if (plan) return plan;
+      for (const shape of shapesFor(next)) {
+        for (let count = wanted; count >= floor; count--) {
+          const plan = attempt(count, next, shape);
+          if (plan) return plan;
+        }
       }
     }
   }
 
-  if (anchor) {
+  /*
+   * A film picked on its own page is the outing, so it is never quietly left
+   * out: null here, and the route looks further, then a little dearer, and
+   * only then plans the rest without it and says so. (With no showing of it
+   * in those hours the anchor is not the film, and the rest is planned.)
+   */
+  if (anchor && !(inputs.film && anchor.event.kind === "movie")) {
     for (let count = wanted; count >= floor; count--) {
       const plan = attempt(count, null);
       if (plan) return plan;

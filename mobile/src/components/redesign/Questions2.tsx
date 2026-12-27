@@ -398,6 +398,8 @@ export function ShapeNight({ inputs, update }: { inputs: PlanInputs; update: (p:
         </View>
       ) : null}
 
+      {/* Not for a night round one film they picked: that is already what it is made of. */}
+      {inputs.film ? null : (
       <Pressable
         accessibilityRole="switch"
         accessibilityState={{ checked: Boolean(inputs.eventNight) }}
@@ -427,6 +429,7 @@ export function ShapeNight({ inputs, update }: { inputs: PlanInputs; update: (p:
           </Body>
         </View>
       </Pressable>
+      )}
     </View>
   );
 }

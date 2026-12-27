@@ -2,6 +2,8 @@ import { adminDataClient } from "@/lib/adminAuth";
 import { fetchAllRows } from "@/lib/fetchAll";
 import { tidyName } from "@/lib/nudges";
 import { addDays } from "@/lib/lineupText";
+import { filmsFrom, readShowings, stillToCome } from "@/lib/films";
+import type { FilmChoice } from "@/lib/filmFlyers";
 import { FlyerMaker, type EventChoice, type PhotoChoice, type PlaceChoice } from "./FlyerMaker";
 
 export const dynamic = "force-dynamic";
@@ -49,7 +51,7 @@ export default async function FlyerMakerPage({ searchParams }: { searchParams: {
     areas: { name: string } | null;
   };
   type V = { id: string; name: string; type: string; image_url: string | null; areas: { name: string } | null };
-  const [events, venues] = await Promise.all([
+  const [events, venues, showings] = await Promise.all([
     fetchAllRows<E>(
       (a, b) =>
         db
@@ -72,7 +74,15 @@ export default async function FlyerMakerPage({ searchParams }: { searchParams: {
           .order("id")
           .range(a, b) as unknown as PromiseLike<{ data: V[] | null; error: unknown }>
     ).catch(() => [] as V[]),
+    readShowings(db, today).catch(() => []),
   ]);
+
+  // Films with a showing still to come, and the cinemas each is on at (owner, 26 Dec 2026: flyers for movies).
+  const cinema = filmsFrom(showings);
+  const filmChoices: FilmChoice[] = cinema.films
+    .map((f) => ({ ...f, showings: stillToCome(f.showings) }))
+    .filter((f) => f.showings.length)
+    .map((f) => ({ ...f, cinemas: cinema.cinemas.filter((c) => f.showings.some((s) => s.cinema === c.id)) }));
 
   // One entry per event: the same name at the same place, its dates together.
   const groups = new Map<string, E[]>();
@@ -121,6 +131,7 @@ export default async function FlyerMakerPage({ searchParams }: { searchParams: {
   // The photo picker in the editor: events and places that have one.
   const photos: PhotoChoice[] = [
     ...eventChoices.filter((e) => e.hasPhoto).map((e) => ({ kind: "event" as const, id: e.on[0].id, label: `${e.title} · ${e.on[0].date}` })),
+    ...filmChoices.filter((f) => f.poster).map((f) => ({ kind: "film" as const, id: f.showings[0].id, label: f.title })),
     ...placeChoices.filter((p) => p.hasPhoto).map((p) => ({ kind: "venue" as const, id: p.id, label: `${p.name}${p.area ? ` · ${p.area}` : ""}` })),
   ];
 
@@ -134,12 +145,13 @@ export default async function FlyerMakerPage({ searchParams }: { searchParams: {
     <div className="max-w-[1200px]">
       <h1>Flyer maker</h1>
       <p className="mt-1 max-w-[760px] text-[14px] text-mutedbrown">
-        Make a flyer in Duro!&apos;s look. Pick one event for a poster, or several for a schedule; or a place for its spotlight or menu. The picture
+        Make a flyer in Duro!&apos;s look. Pick one event for a poster, or several for a schedule; or a film for its poster or showtimes; or a place for its spotlight or menu. The picture
         updates as you type; download it when it looks right. Keep names, dates and prices to what is in Duro!.
       </p>
       <FlyerMaker
         events={eventChoices}
         places={placeChoices}
+        films={filmChoices}
         photos={photos}
         initial={initial}
         pickPlace={placeChoices.find((p) => p.id === searchParams.venue) ?? null}
