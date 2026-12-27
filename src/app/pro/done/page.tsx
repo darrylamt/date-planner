@@ -15,6 +15,8 @@ import { Celebrate } from "./Celebrate";
  * unlocked appearing one by one, and the way back into the app.
  */
 export const dynamic = "force-dynamic";
+// Read as it is now, never as it was at this person's last payment (Next keeps the reads of a page like this one).
+export const fetchCache = "force-no-store";
 export const metadata: Metadata = { title: "Welcome to Duro! Pro", robots: { index: false } };
 
 type Tx = {

@@ -21,6 +21,12 @@ import { sendExpoPush, tokensForUsers, type PushMessage } from "@/lib/pushServer
  * between six and nine in the morning.
  */
 export const dynamic = "force-dynamic";
+/*
+ * Next keeps what a GET-only job reads and answers the next run with it, for
+ * good. Found 27 Dec 2026: a phone added since the last greeting
+ * would not have been asked for (nudges and the blog were caught out by this).
+ */
+export const fetchCache = "force-no-store";
 export const maxDuration = 60;
 
 /** Morning, so it lands before the day starts rather than during it. */

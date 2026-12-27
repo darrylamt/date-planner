@@ -16,6 +16,12 @@ import { runStarAlerts } from "@/lib/starAlerts";
  * anybody has turned it on.
  */
 export const dynamic = "force-dynamic";
+/*
+ * Next keeps what a GET-only job reads and answers the next run with it, for
+ * good. Found 27 Dec 2026: the list of people with nudges on was
+ * weeks old, so nobody who turned them on after it was ever sent one.
+ */
+export const fetchCache = "force-no-store";
 export const maxDuration = 60;
 
 const KINDS: NudgeKind[] = ["weekend", "new", "lapsed"];

@@ -9,6 +9,12 @@ import { freshUrls, pingIndexNow } from "@/lib/indexnow";
  * &kind= picks the topic whatever the day.
  */
 export const dynamic = "force-dynamic";
+/*
+ * Next keeps what a GET-only job reads and answers the next run with it, for
+ * good. Found 27 Dec 2026: the blog could not see what it had
+ * written, so it wrote about Osu for a month and then East Legon.
+ */
+export const fetchCache = "force-no-store";
 export const maxDuration = 60;
 
 const KINDS: BlogKind[] = ["cheap-eats", "date-night", "spotlight", "weekend", "coming-up", "cafes"];

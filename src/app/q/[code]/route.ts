@@ -11,6 +11,8 @@ import { SITE_URL } from "@/lib/site";
  * told how often its sticker is used.
  */
 export const dynamic = "force-dynamic";
+// A place switched back on, or renamed, is found at the next scan (Next would keep the first answer for good).
+export const fetchCache = "force-no-store";
 
 export async function GET(_req: Request, { params }: { params: { code: string } }) {
   const code = params.code.toLowerCase();

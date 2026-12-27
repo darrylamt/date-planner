@@ -76,7 +76,7 @@ async function venuesWithMenus(db: SupabaseClient, types: string[]) {
   for (let i = 0; i < menuIds.length; i += 150) {
     const ids = menuIds.slice(i, i + 150);
     const d = await fetchAllRows<Dish>((a, b) =>
-      db.from("menu_items").select("id, venue_id, name, price_ghs, category, recommend_count").in("venue_id", ids).gt("price_ghs", 0).order("id").range(a, b) as never
+      db.from("menu_items").select("venue_id, name, price_ghs, category, recommend_count").in("venue_id", ids).gt("price_ghs", 0).order("id").range(a, b) as never
     );
     dishes.push(...d.map((x) => ({ ...x, price_ghs: Number(x.price_ghs) })));
   }

@@ -87,19 +87,27 @@ export async function understandMenus(
     batch = 120,
     deadlineMs = Infinity,
     fromEnd = false,
+    changedSince,
   }: {
     limit?: number;
     batch?: number;
     deadlineMs?: number;
     /** Work from the end of the list: a second reader meeting the first in the middle. */
     fromEnd?: boolean;
+    /** Look only at dishes never read, or touched since then: the whole table is some five megabytes a night. */
+    changedSince?: Date;
   } = {}
 ): Promise<{ read: number; left: number; stopped?: string }> {
   const started = Date.now();
   const [rows, { data: venues }] = await Promise.all([
     fetchAllRows<Row>(
       (from, to) =>
-        db.from("menu_items").select("id, venue_id, name, notes, category, price_ghs, understood_hash").order("id").range(from, to),
+        (changedSince
+          ? db.from("menu_items").select("id, venue_id, name, notes, category, price_ghs, understood_hash").or(`understood_hash.is.null,updated_at.gte.${changedSince.toISOString()}`)
+          : db.from("menu_items").select("id, venue_id, name, notes, category, price_ghs, understood_hash")
+        )
+          .order("id")
+          .range(from, to),
       1000,
       6
     ),

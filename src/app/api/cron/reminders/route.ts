@@ -40,6 +40,12 @@ import type { SavedPlan } from "@/lib/types";
  * itself whether now is a reasonable time and no-ops when it is not.
  */
 export const dynamic = "force-dynamic";
+/*
+ * Next keeps what a GET-only job reads and answers the next run with it, for
+ * good. Found 27 Dec 2026: a phone added since the last reminder
+ * would not have been asked for (nudges and the blog were caught out by this).
+ */
+export const fetchCache = "force-no-store";
 export const maxDuration = 60;
 
 /** Sent between these hours the evening before. */

@@ -53,6 +53,10 @@ export function createServiceClient(): SupabaseClient {
  * a shared plan switched to Surprise mode kept showing every stop in
  * production while the same code locally hid them (16 Nov 2026). Not the
  * default: pages built ahead of time (areas, menus, the sitemap) rely on it.
+ *
+ * The trap: a route with only a GET and `dynamic = "force-dynamic"` that never
+ * reads a cookie keeps every read for good, signed or not. Such a route wants
+ * this client, or `fetchCache = "force-no-store"` (the daily jobs, 27 Dec 2026).
  */
 export function createFreshServiceClient(): SupabaseClient {
   return createBareClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, {
@@ -89,7 +93,7 @@ export function createCatalogClient(service = false): SupabaseClient {
 export async function getCaller(req: Request): Promise<{ id: string; anonymous: boolean } | null> {
   const token = req.headers.get("authorization")?.match(/^Bearer\s+(.+)$/i)?.[1];
   const { data, error } = token
-    ? await createServiceClient().auth.getUser(token)
+    ? await createFreshServiceClient().auth.getUser(token)
     : await createClient().auth.getUser();
   const user = error ? null : data.user;
   return user ? { id: user.id, anonymous: Boolean(user.is_anonymous) } : null;

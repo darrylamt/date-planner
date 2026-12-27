@@ -13,6 +13,12 @@ import { understandMenus } from "@/lib/menuUnderstand";
  * whose description changed, so a person's taste reaches new venues too.
  */
 export const dynamic = "force-dynamic";
+/*
+ * Next keeps what a GET-only job reads and answers the next run with it, for
+ * good. Found 27 Dec 2026: new places were never scored, and 286 of
+ * 701 had no embedding, because the same first ones were done every night.
+ */
+export const fetchCache = "force-no-store";
 export const maxDuration = 60;
 
 export async function GET(req: Request) {
@@ -26,8 +32,8 @@ export async function GET(req: Request) {
     const pull = await refreshPull(db);
     // Embeddings failing (the free quota) must not lose the pull that worked.
     const embedded = await embedChangedVenues(db).catch((e) => ({ error: (e as Error).message }));
-    // And dishes added or edited since (menuUnderstand.ts, 0096), in whatever time is left.
-    const dishes = await understandMenus(db, { limit: 480, deadlineMs: 20_000 }).catch((e) => ({ error: (e as Error).message }));
+    // And dishes added or edited this past week (menuUnderstand.ts, 0096), in whatever time is left.
+    const dishes = await understandMenus(db, { limit: 480, deadlineMs: 20_000, changedSince: new Date(Date.now() - 7 * 24 * 3600 * 1000) }).catch((e) => ({ error: (e as Error).message }));
     return NextResponse.json({ ok: true, ...pull, embedded, dishes });
   } catch (e) {
     console.error("pull refresh failed", e);
