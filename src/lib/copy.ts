@@ -218,8 +218,11 @@ export async function writePlanCopy(
  * so failing the whole request over prose would throw away a working plan.
  */
 export function fallbackCopy(inputs: PlanInputs, plan: PlannedItinerary): PlanCopy {
+  // A plan at noon is not an evening (27 Dec 2026).
+  const hour = Number(inputs.startTime.slice(0, 2));
+  const part = hour >= 21 ? "A night" : hour >= 16 ? "An evening" : inputs.hours > 5 ? "A day" : hour >= 12 ? "An afternoon" : "A morning";
   return {
-    title: `An evening in ${plan.stops[0]?.venue.areas?.name ?? "Accra"}`,
+    title: `${part} in ${plan.stops[0]?.venue.areas?.name ?? "Accra"}`,
     personal_summary: inputs.vibes.join(" · "),
     budget_note: plan.trimmed
       ? `Kept simple to stay inside ${ghs(inputs.budget)}.`

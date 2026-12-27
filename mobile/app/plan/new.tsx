@@ -59,7 +59,7 @@ import {
   occasionLabel,
 } from "../../src/components/redesign/Questions";
 import { PlanReveal } from "../../src/components/redesign/PlanReveal";
-import { BuildingNight, DayPicker, ShapeNight } from "../../src/components/redesign/Questions2";
+import { DayPicker, ShapeNight } from "../../src/components/redesign/Questions2";
 import { AreaMapView } from "../../src/components/redesign/AreaMapView";
 import { Body, LookButton } from "../../src/components/look";
 import { isDriving } from "../../src/lib/budget";
@@ -367,7 +367,6 @@ export default function PlanNew() {
       const data = await generatePlan(finalInputs);
 
       if (data.status === "ok") {
-        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
         // A key for this plan, kept through swaps and saving, and its stops counted as shown (signals.ts).
         const itinerary = { ...data.itinerary, plan_key: newPlanKey() };
         trackStops("shown", itinerary, finalInputs.occasion);
@@ -553,23 +552,6 @@ export default function PlanNew() {
     </OccasionThemeProvider>
   );
 
-  if (phase.name === "loading") {
-    return (
-      <BuildingNight
-        inputs={inputs}
-        chips={[
-          ...(film ? [film.title] : []),
-          occasionLabel(inputs.occasion),
-          inputs.partySize === 1 ? "Just you" : `${inputs.partySize} people`,
-          filmDecides && cinema ? `Around ${cinema.name}` : inputs.surpriseMe ? "Anywhere good" : inputs.near ? "Near you" : inputs.areaNames.slice(0, 2).join(" & ") || inputs.city || "Accra",
-          `GHS ${inputs.budget.toLocaleString()}`,
-          shortDate(inputs.date),
-          time12(inputs.startTime),
-        ]}
-      />
-    );
-  }
-
   if (phase.name === "no_match") {
     return themed(
       <NoMatch
@@ -601,11 +583,16 @@ export default function PlanNew() {
     return themed(<ErrorState message={phase.message} onRetry={() => void generate()} />);
   }
 
-  if (phase.name === "result" && !full) {
+  /*
+   * Built and revealed on one screen, returned from one place so it stays the
+   * same screen: the plan fills it in when it comes (owner, 27 Dec 2026).
+   */
+  if (phase.name === "loading" || (phase.name === "result" && !full)) {
     return (
       <PlanReveal
-        itinerary={phase.itinerary}
+        itinerary={phase.name === "result" ? phase.itinerary : null}
         inputs={inputs}
+        film={film && showing ? { title: film.title, cinema: cinema?.name ?? null, time: showing.time, venueId: cinema?.venue_id ?? null } : null}
         saving={saving}
         saved={Boolean(shareSlug)}
         onSave={() => void handleSave()}

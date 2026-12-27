@@ -9,6 +9,18 @@ type AndroidSymbol = NonNullable<Extract<SymbolViewProps["name"], object>["andro
  * never leaves a hole, but add it here when you use it.
  */
 export const MATERIAL: Record<string, AndroidSymbol> = {
+  // Found missing on 27 Dec 2026: a stepper's minus, the ways to travel and Durobot's cards were plain circles on Android.
+  airplane: "flight",
+  "binoculars.fill": "visibility",
+  "bus.fill": "directions_bus",
+  "cloud.sun.fill": "partly_cloudy_day",
+  "ferry.fill": "directions_boat",
+  flag: "flag",
+  "info.circle.fill": "info",
+  minus: "remove",
+  "shield.lefthalf.filled": "shield",
+  "tag.fill": "sell",
+  "ticket.fill": "confirmation_number",
   "app.badge": "app_badging",
   bell: "notifications",
   "bell.fill": "notifications_active",

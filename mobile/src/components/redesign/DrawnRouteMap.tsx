@@ -19,7 +19,7 @@ const AnimatedPath = Animated.createAnimatedComponent(Path);
  * Where the stops sit on the panel: their real positions, fitted to it, or
  * an easy diagonal when the plan has too few pins to place.
  */
-function placeStops(it: Itinerary, w: number, h: number): { x: number; y: number }[] {
+export function placeStops(it: Itinerary, w: number, h: number): { x: number; y: number }[] {
   const pad = 46;
   const pins = it.stops.map((s) => (s.lat != null && s.lng != null ? { lat: Number(s.lat), lng: Number(s.lng) } : null));
   const known = pins.filter((p): p is { lat: number; lng: number } => p != null);
@@ -86,6 +86,21 @@ function smoothPath(pts: { x: number; y: number }[]): { d: string; length: numbe
   return { d, length };
 }
 
+/** A few streets, for the feel of a map. The building screen draws the same ones, so its map becomes this one. */
+export function Streets({ width, height }: { width: number; height: number }) {
+  const look = useLook();
+  return (
+    <Path
+      d={`M0 ${height * 0.8} L${width} ${height * 0.6} M0 ${height * 0.42} L${width} ${height * 0.52} M${width * 0.23} 0 L${width * 0.38} ${height} M${width * 0.66} 0 L${width * 0.59} ${height} M0 ${height * 0.15} L${width} ${height * 0.08}`}
+      stroke={look.id === "daylight" ? "#E2E4E9" : look.colors.text}
+      strokeOpacity={look.id === "daylight" ? 1 : 0.07}
+      strokeWidth={7}
+      strokeLinecap="round"
+      fill="none"
+    />
+  );
+}
+
 export function DrawnRouteMap({ itinerary, height }: { itinerary: Itinerary; height: number }) {
   const look = useLook();
   const c = look.colors;
@@ -108,15 +123,7 @@ export function DrawnRouteMap({ itinerary, height }: { itinerary: Itinerary; hei
   return (
     <View style={{ width, height, backgroundColor: look.id === "daylight" ? "#F3F4F6" : look.tile }}>
       <Svg width={width} height={height}>
-        {/* A few streets, for the feel of a map. */}
-        <Path
-          d={`M0 ${height * 0.8} L${width} ${height * 0.6} M0 ${height * 0.42} L${width} ${height * 0.52} M${width * 0.23} 0 L${width * 0.38} ${height} M${width * 0.66} 0 L${width * 0.59} ${height} M0 ${height * 0.15} L${width} ${height * 0.08}`}
-          stroke={look.id === "daylight" ? "#E2E4E9" : c.text}
-          strokeOpacity={look.id === "daylight" ? 1 : 0.07}
-          strokeWidth={7}
-          strokeLinecap="round"
-          fill="none"
-        />
+        <Streets width={width} height={height} />
         {route.d ? (
           <>
             <Path d={route.d} stroke={look.primary} strokeOpacity={0.22} strokeWidth={14} strokeLinecap="round" fill="none" />

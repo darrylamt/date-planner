@@ -15,12 +15,13 @@ import {
   generateTrip,
   type Trip,
   type TripComfort,
+  type TripPlace,
   type TripRange,
   type TripStay,
   type TripTravel,
   type TripWay,
 } from "../../src/lib/api";
-import { BuildSteps, PlanLoader } from "../../src/components/redesign/PlanLoader";
+import { TripBuilding } from "../../src/components/redesign/TripBuilding";
 import { ProSheet } from "../../src/components/profile/ProSheet";
 import { stopColours } from "../../src/components/redesign/stopColours";
 import { Body, Display, KenteBand, LookBackground, LookButton, LookScreen, RoundButton } from "../../src/components/look";
@@ -72,7 +73,8 @@ export default function TripPlan() {
   // The free trip this month is used: what to say, and the Pro sheet.
   const [limit, setLimit] = useState<string | null>(null);
   const [proSheet, setProSheet] = useState(false);
-  const [placeName, setPlaceName] = useState<{ name: string; gateway: string } | null>(null);
+  // Where a trip can go, for the screen while this one is built.
+  const [places, setPlaces] = useState<TripPlace[]>([]);
   const [wayId, setWayId] = useState<string | null>(null);
   const [stayAt, setStayAt] = useState(0);
   const colours = stopColours(look);
@@ -94,15 +96,19 @@ export default function TripPlan() {
 
   useEffect(() => {
     build();
-    void fetchTripPlaces().then((list) => {
-      const p = list.find((x) => x.slug === inputs.to);
-      if (p) setPlaceName({ name: p.name, gateway: p.gatewayTown });
-    });
-  }, [build, inputs.to]);
+    void fetchTripPlaces().then(setPlaces);
+  }, [build]);
 
   // ── building ──────────────────────────────────────────────────────────
+  if (!trip && !limit && !error) {
+    return (
+      <>
+        <Stack.Screen options={{ headerShown: false }} />
+        <TripBuilding place={places.find((p) => p.slug === inputs.to) ?? null} places={places} arrive={inputs.arrive} nights={inputs.nights} people={inputs.partySize} />
+      </>
+    );
+  }
   if (!trip) {
-    const name = placeName?.name ?? "there";
     return (
       <View style={{ flex: 1 }}>
         <Stack.Screen options={{ headerShown: false }} />
@@ -121,7 +127,7 @@ export default function TripPlan() {
               <LookButton label="Back" kind="outline" onPress={() => router.back()} />
               <ProSheet visible={proSheet} onClose={() => setProSheet(false)} tier="free" onPurchased={() => (setProSheet(false), build())} />
             </>
-          ) : error ? (
+          ) : (
             <>
               <Display size={32} weight="700">
                 That didn&apos;t work
@@ -131,24 +137,6 @@ export default function TripPlan() {
               </Body>
               <LookButton label="Try again" onPress={build} />
               <LookButton label="Back" kind="outline" onPress={() => router.back()} />
-            </>
-          ) : (
-            <>
-              <View style={{ alignSelf: "center" }}>
-                <PlanLoader size={176} />
-              </View>
-              <Display size={36} weight="700">
-                Putting your trip together
-              </Display>
-              <BuildSteps
-                stepMs={1400}
-                steps={[
-                  `Finding ways from Accra to ${placeName?.gateway ?? name}`,
-                  `Looking for places to stay in ${name}`,
-                  "Planning each day",
-                  "Adding it all up",
-                ]}
-              />
             </>
           )}
         </View>
