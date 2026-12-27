@@ -45,16 +45,16 @@ export function Switch({ options, current, label }: { options: { key: string; la
 
 /**
  * One number with its name. `change` is how far it moved since the window
- * before; for everything counted here, up is good.
+ * before. Up is good, unless `fewer` says the opposite.
  */
-export function Stat({ label, value, note, change, unit = "", href }: { label: string; value: number | string; note?: React.ReactNode; change?: number | null; unit?: string; href?: string }) {
+export function Stat({ label, value, note, change, unit = "", href, fewer }: { label: string; value: number | string; note?: React.ReactNode; change?: number | null; unit?: string; href?: string; fewer?: boolean }) {
   const body = (
     <>
       <div className="text-[13px] font-semibold text-mutedbrown">{label}</div>
       <div className="mt-1.5 flex flex-wrap items-baseline gap-x-2.5">
         <span className="adm-num text-ink">{typeof value === "number" ? value.toLocaleString("en-GB") : value}</span>
         {change ? (
-          <span className="adm-change" data-way={change > 0 ? "up" : "down"}>
+          <span className="adm-change" data-way={change > 0 === !fewer ? "up" : "down"}>
             {change > 0 ? "▲" : "▼"} {Math.abs(change).toLocaleString("en-GB")}
             {unit}
           </span>

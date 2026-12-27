@@ -2,7 +2,8 @@ import Link from "next/link";
 import { adminDataClient } from "@/lib/adminAuth";
 import { AdminIcon } from "@/components/admin/AdminIcon";
 import { Help } from "@/components/admin/Help";
-import { PeriodPicker, periodFrom } from "@/components/admin/Period";
+import { PeriodPicker } from "@/components/admin/PeriodPicker";
+import { moved, periodFrom, share } from "@/components/admin/period";
 import { Waiting, Work } from "@/components/admin/TodayLists";
 import { Stat } from "@/components/admin/ui";
 
@@ -17,26 +18,28 @@ export default async function AdminTodayPage({ searchParams }: { searchParams: {
   const db = await adminDataClient();
   const period = periodFrom(searchParams.period);
 
-  /** How many rows in the window, and in the one before it (none for all time). Counted, never fetched. */
-  const counted = async (table: string, only?: { column: string; is: string }): Promise<[number, number | null]> => {
+  /** How many rows in the window, and in the one before it (none for all time). Counted, never fetched; null when it couldn't be, which is not the same as none. */
+  const counted = async (table: string, only: Record<string, string | boolean> = {}, filled?: string): Promise<[number | null, number | null]> => {
     const ask = () => {
-      const q = db.from(table).select("*", { count: "exact", head: true });
-      return only ? q.eq(only.column, only.is) : q;
+      const q = db.from(table).select("*", { count: "exact", head: true }).match(only);
+      return filled ? q.not(filled, "is", null) : q;
     };
-    if (!period.since || !period.before) return [(await ask()).count ?? 0, null];
+    if (!period.since || !period.before) return [(await ask()).count, null];
     const [now, before] = await Promise.all([ask().gte("created_at", period.since), ask().gte("created_at", period.before).lt("created_at", period.since)]);
-    return [now.count ?? 0, before.count ?? 0];
+    return [now.count, before.count];
   };
-  const [made, full, saved, joined, chats] = await Promise.all([
-    counted("plan_demand"),
-    counted("plan_demand", { column: "outcome", is: "ok" }),
+  const [made, full, saved, joined, asked] = await Promise.all([
+    // The team's own tests are left out, here and on Plans, so the two agree.
+    counted("plan_demand", { team: false }),
+    counted("plan_demand", { team: false, outcome: "ok" }),
     counted("plans"),
-    counted("profiles"),
-    counted("conversations"),
+    // Guests have a profile too, one with no email on it: 87 of the 294 on 27 Dec 2026.
+    counted("profiles", {}, "email"),
+    // Questions, as Numbers -> Durobot counts them: a chat can be begun in one month and used in the next.
+    counted("messages", { role: "user", "content->0->>type": "text" }),
   ]);
 
-  const change = ([now, before]: [number, number | null]) => (before === null ? null : now - before);
-  const share = (n: number | null, of: number | null) => (n !== null && of ? Math.round((n / of) * 100) : null);
+  const change = ([now, before]: [number | null, number | null]) => moved(now, before);
   const fullNow = share(full[0], made[0]);
   const fullBefore = share(full[1], made[1]);
   const today = new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "Africa/Accra" }).format(new Date());
@@ -65,19 +68,19 @@ export default async function AdminTodayPage({ searchParams }: { searchParams: {
             <Help about="these numbers" small>
               {period.days
                 ? `The arrows compare with the ${period.days} days before.`
-                : "Plans made are counted from 30 September 2026, when counting began. The rest are from the start."}{" "}
+                : "Plans asked for are counted from 30 September 2026, when counting began. The rest are from the start."}{" "}
               &ldquo;Came back full&rdquo; is the share of plans that filled every stop where people asked.
             </Help>
           </h2>
-          <PeriodPicker path="/admin" current={period.key} />
+          <PeriodPicker current={period.key} />
         </div>
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-          <Stat label="Plans made" value={made[0]} change={change(made)} href="/admin/demand" />
-          <Stat label="Came back full" value={fullNow === null ? "–" : `${fullNow}%`} change={fullNow !== null && fullBefore !== null ? fullNow - fullBefore : null} unit="%" href="/admin/demand" />
-          <Stat label="Plans saved" value={saved[0]} change={change(saved)} />
-          <Stat label="New accounts" value={joined[0]} change={change(joined)} />
+          <Stat label="Plans asked for" value={made[0] ?? "–"} change={change(made)} href={`/admin/demand?period=${period.key}`} />
+          <Stat label="Came back full" value={fullNow === null ? "–" : `${fullNow}%`} change={moved(fullNow, fullBefore)} unit="%" href={`/admin/demand?period=${period.key}`} />
+          <Stat label="Plans saved" value={saved[0] ?? "–"} change={change(saved)} />
+          <Stat label="New accounts" value={joined[0] ?? "–"} change={change(joined)} />
           <div className="max-lg:col-span-2">
-            <Stat label="Durobot chats" value={chats[0]} change={change(chats)} href="/admin/durobot" />
+            <Stat label="Durobot questions" value={asked[0] ?? "–"} change={change(asked)} href={`/admin/durobot?period=${period.key}`} />
           </div>
         </div>
       </section>

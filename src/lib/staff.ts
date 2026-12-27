@@ -39,17 +39,22 @@ export const signedIn = cache(async (): Promise<{ id: string; email: string } | 
   return { id: claims.sub, email: typeof claims.email === "string" ? claims.email : "" };
 });
 
-/** Who is asking and what they may do, once per request. Null when signed out or neither. */
+/**
+ * Who is asking and what they may do, once per request. Null when signed out
+ * or neither. When the database can't say, this throws: nobody comes in
+ * either way, but "no access" sent the owner to the sign-in page for a read
+ * that had only failed.
+ */
 export const adminAccess = cache(async (): Promise<AdminAccess | null> => {
   const user = await signedIn();
   if (!user) return null;
   const db = createFreshServiceClient();
-  const [{ data: profile }, { data: roles }] = await Promise.all([
+  const [{ data: profile, error: unread }, { data: roles, error: unlisted }] = await Promise.all([
     db.from("profiles").select("is_admin").eq("id", user.id).maybeSingle(),
-    // Null before 0095: nobody is staff, and admins are unaffected.
     db.from("staff_roles").select("role").eq("user_id", user.id),
   ]);
   const isAdmin = Boolean((profile as { is_admin?: boolean } | null)?.is_admin);
+  if (unread || (unlisted && !isAdmin)) throw new Error("Could not read who may come in.");
   const list = ((roles ?? []) as { role: string }[])
     .map((r) => r.role)
     .filter((r): r is StaffRole => (STAFF_ROLES as readonly string[]).includes(r));

@@ -2,7 +2,8 @@ import { adminDataClient } from "@/lib/adminAuth";
 import { fetchAllRows } from "@/lib/fetchAll";
 import { AdminIcon } from "@/components/admin/AdminIcon";
 import { AdminLink } from "@/components/admin/AdminLink";
-import { PeriodPicker, periodFrom } from "@/components/admin/Period";
+import { PeriodPicker } from "@/components/admin/PeriodPicker";
+import { periodFrom } from "@/components/admin/period";
 import { Bar, Empty, Stat } from "@/components/admin/ui";
 import { MEAL_PROBLEMS, checkMeals, type LoggedStop, type MealProblemKind } from "@/lib/mealChecks";
 import type { MenuItem } from "@/lib/types";
@@ -85,7 +86,7 @@ export default async function AdminMealsPage({ searchParams }: { searchParams: {
   return (
     <>
       <Bar>
-        <PeriodPicker path="/admin/meals" current={period.key} />
+        <PeriodPicker current={period.key} />
       </Bar>
       {plans.length ? (
         <div className="mb-6 grid max-w-[560px] grid-cols-2 gap-3">

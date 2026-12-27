@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { fetchAllRows } from "./fetchAll";
-import { avgIsNotAPrice, freeToVisit } from "./budget";
+import { avgIsNotAPrice, freeToVisit, waitingOnPrice } from "./budget";
 import { DEFAULT_RADIUS_KM } from "./planConstants";
 import { haversineKm } from "./transport";
 
@@ -11,10 +11,10 @@ import { haversineKm } from "./transport";
  * without one is not short of anything.
  */
 export const COVERAGE_KINDS = [
-  { id: "eat", label: "places to eat", types: ["restaurant"], discover: "restaurants" },
-  { id: "drinks", label: "bars and lounges", types: ["lounge"], discover: "bars" },
-  { id: "do", label: "things to do", types: ["activity", "outdoor"], discover: "things to do" },
-  { id: "sweet", label: "cafes and dessert", types: ["cafe", "dessert"], discover: "dessert shops" },
+  { id: "eat", label: "To eat", types: ["restaurant"], discover: "restaurants" },
+  { id: "drinks", label: "Bars", types: ["lounge"], discover: "bars" },
+  { id: "do", label: "To do", types: ["activity", "outdoor"], discover: "things to do" },
+  { id: "sweet", label: "Cafés", types: ["cafe", "dessert"], discover: "dessert shops" },
 ] as const;
 
 export type CoverageKind = (typeof COVERAGE_KINDS)[number]["id"];
@@ -26,13 +26,9 @@ export interface AreaCoverage {
   held: number;
   /** Of those, the ones a plan can actually use: priced, free, or priced at the door. */
   plannable: number;
-  /** Active but withheld from every plan until somebody gives them a price. */
+  /** What Admin's No price page lists here: withheld from every plan until somebody gives it a price. */
   waiting: number;
-  /** Those venues, so the page can name them rather than only count them. */
-  waitingVenues: { id: string; name: string; type: string }[];
   byKind: Record<CoverageKind, number>;
-  /** Kinds with nothing plannable here at all. */
-  missing: CoverageKind[];
   /**
    * Plannable venues a plan here can actually use: in the area, or within the
    * default reach of its middle, exactly as the planner keeps them. La holds
@@ -119,65 +115,17 @@ export async function liveAreas(supabase: SupabaseClient): Promise<{ id: string;
     .map((a) => ({ id: a.id, name: a.name, city: a.city || "Accra" }));
 }
 
-export async function areaCoverage(supabase: SupabaseClient): Promise<AreaCoverage[]> {
-  type V = PlannableFacts & {
-    name: string;
-    area_id: string | null;
-    lat: number | null;
-    lng: number | null;
-  };
-  const [{ data: areas }, venues, menuRows, covers] = await Promise.all([
-    supabase.from("areas").select("id, name"),
-    fetchAllRows<V>((a, b) =>
-      supabase
-        .from("venues")
-        .select("id, name, area_id, type, is_free, price_source, avg_cost_per_person_ghs, menu_shared_from, entry_fee_ghs, lat, lng")
-        .eq("is_active", true)
-        .order("id")
-        .range(a, b)
-    ),
-    fetchAllRows<{ venue_id: string }>((a, b) => supabase.from("menu_items").select("venue_id").order("id").range(a, b)),
-    fetchAllRows<{ venue_id: string }>((a, b) =>
-      supabase.from("venue_schedules").select("venue_id").not("cover_ghs", "is", null).order("id").range(a, b)
-    ),
-  ]);
+/** What areaCoverage needs to know about a place. Stays are never a stop on an outing: leave them out. */
+export interface CoverageVenue extends PlannableFacts {
+  area_id: string | null;
+  lat: number | null;
+  lng: number | null;
+  is_active: boolean | null;
+  business_status: string | null;
+}
 
-  const hasMenu = new Set(menuRows.map((m) => m.venue_id));
-  const byDoor = new Set(covers.map((c) => c.venue_id));
-  const plannable = (v: V) => isPlannable(v, hasMenu, byDoor);
-
-  const out = new Map<string, AreaCoverage>();
-  for (const a of (areas ?? []) as { id: string; name: string }[]) {
-    out.set(a.id, {
-      id: a.id,
-      name: a.name,
-      held: 0,
-      plannable: 0,
-      waiting: 0,
-      waitingVenues: [],
-      byKind: { eat: 0, drinks: 0, do: 0, sweet: 0 },
-      missing: [],
-      reach: 0,
-      reachByKind: { eat: 0, drinks: 0, do: 0, sweet: 0 },
-      thin: true,
-      fixedByPricing: false,
-    });
-  }
-  for (const v of venues) {
-    const c = v.area_id ? out.get(v.area_id) : undefined;
-    if (!c) continue;
-    c.held++;
-    if (!plannable(v)) {
-      c.waiting++;
-      c.waitingVenues.push({ id: v.id, name: v.name, type: v.type });
-      continue;
-    }
-    c.plannable++;
-    const kind = COVERAGE_KINDS.find((k) => (k.types as readonly string[]).includes(v.type));
-    if (kind) c.byKind[kind.id]++;
-  }
-  // Each area's middle from its pinned venues, and every venue's position:
-  // its own pin, or its area's middle, the stand-in the planner uses.
+/** The middle of each area, from the places in it with a pin. */
+export function areaMiddles(venues: Pick<CoverageVenue, "area_id" | "lat" | "lng">[]): Map<string, { lat: number; lng: number }> {
   const sums = new Map<string, { lat: number; lng: number; n: number }>();
   for (const v of venues) {
     if (!v.area_id || v.lat == null || v.lng == null) continue;
@@ -187,10 +135,48 @@ export async function areaCoverage(supabase: SupabaseClient): Promise<AreaCovera
     s.n++;
     sums.set(v.area_id, s);
   }
-  const middle = (areaId: string | null) => {
-    const s = areaId ? sums.get(areaId) : undefined;
-    return s ? { lat: s.lat / s.n, lng: s.lng / s.n } : null;
-  };
+  return new Map([...sums].map(([id, s]) => [id, { lat: s.lat / s.n, lng: s.lng / s.n }]));
+}
+
+/**
+ * Worked out from rows the page has read already: `every` place on file
+ * (switched off or not, stays aside), whose menus are held, and who charges
+ * at the door on some days. It used to read the whole catalogue and every
+ * dish in it for itself: 28 pages of menu rows, one after another.
+ */
+export function areaCoverage(areas: { id: string; name: string }[], every: CoverageVenue[], hasMenu: Set<string>, byDoor: Set<string>): AreaCoverage[] {
+  const venues = every.filter((v) => v.is_active);
+  const plannable = (v: CoverageVenue) => isPlannable(v, hasMenu, byDoor);
+
+  const out = new Map<string, AreaCoverage>();
+  for (const a of areas) {
+    out.set(a.id, {
+      id: a.id,
+      name: a.name,
+      held: 0,
+      plannable: 0,
+      waiting: 0,
+      byKind: { eat: 0, drinks: 0, do: 0, sweet: 0 },
+      reach: 0,
+      reachByKind: { eat: 0, drinks: 0, do: 0, sweet: 0 },
+      thin: true,
+      fixedByPricing: false,
+    });
+  }
+  for (const v of every) {
+    const c = v.area_id ? out.get(v.area_id) : undefined;
+    if (!c) continue;
+    if (waitingOnPrice(v, hasMenu.has(v.menu_shared_from || v.id))) c.waiting++;
+    if (!v.is_active) continue;
+    c.held++;
+    if (!plannable(v)) continue;
+    c.plannable++;
+    const kind = COVERAGE_KINDS.find((k) => (k.types as readonly string[]).includes(v.type));
+    if (kind) c.byKind[kind.id]++;
+  }
+  // Every venue's position: its own pin, or its area's middle, the stand-in the planner uses.
+  const middles = areaMiddles(venues);
+  const middle = (areaId: string | null) => (areaId ? (middles.get(areaId) ?? null) : null);
   const placed = venues.map((v) => ({
     area: v.area_id,
     priced: plannable(v),
@@ -201,16 +187,18 @@ export async function areaCoverage(supabase: SupabaseClient): Promise<AreaCovera
     n <= 5 || k.eat === 0 || k.drinks + k.do + k.sweet === 0;
 
   for (const c of out.values()) {
-    c.missing = COVERAGE_KINDS.filter((k) => c.byKind[k.id] === 0).map((k) => k.id);
     const here = middle(c.id);
-    // What it could reach with everything it holds priced, beside what it reaches now.
+    // What it could reach with everything it holds itself priced, beside what it reaches now.
     let ifPriced = 0;
     const ifPricedByKind: Record<CoverageKind, number> = { eat: 0, drinks: 0, do: 0, sweet: 0 };
     for (const u of placed) {
       const inReach = u.area === c.id || (here != null && u.at != null && haversineKm(here, u.at) <= DEFAULT_RADIUS_KM);
       if (!inReach) continue;
-      ifPriced++;
-      if (u.kind) ifPricedByKind[u.kind]++;
+      // Next door's unpriced places are next door's to price, so they don't count towards this one being fixed.
+      if (u.priced || u.area === c.id) {
+        ifPriced++;
+        if (u.kind) ifPricedByKind[u.kind]++;
+      }
       if (!u.priced) continue;
       c.reach++;
       if (u.kind) c.reachByKind[u.kind]++;

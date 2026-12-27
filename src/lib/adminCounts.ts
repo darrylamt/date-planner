@@ -96,8 +96,9 @@ export async function adminCounts({ fresh = false } = {}): Promise<AdminCounts> 
 
 /**
  * Every read at once, and only the number wherever the database can do the
- * counting. Any table that is not there yet reads as nothing waiting: the
- * page whose job is to show what needs doing is the worst one to take down.
+ * counting. A table that is not there yet reads as nothing waiting. A read
+ * that failed doesn't: this throws, and the browser keeps the numbers it had
+ * (adminLive.ts), rather than ticking off a report nobody has seen.
  */
 async function count(): Promise<AdminCounts> {
   const db = createFreshServiceClient();
@@ -138,6 +139,10 @@ async function count(): Promise<AdminCounts> {
       monthsEvents("id, venue_id, cost_ghs").or("venue_id.is.null,cost_ghs.is.null"),
       monthsEvents("id, venue_id, cost_ghs, venues!inner(is_active, type)").or("is_active.eq.false,type.eq.stay", { referencedTable: "venues" }),
     ]);
+
+  // Asked for by number alone, a missing table is no error, only no number.
+  if ([all, phonesPending, phonesReported, noHours, unlinked, reports, issues, gaderin, vendors, listings, reviews, groups, unpricedEvents, closedEvents].some((r) => r.error))
+    throw new Error("Could not count what is waiting.");
 
   /*
    * Through the share everywhere: a branch priced from another venue's menu

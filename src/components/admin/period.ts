@@ -1,8 +1,7 @@
-import { Switch } from "./ui";
-
 /**
  * The window an admin page's numbers cover: 7, 30 or 90 days, or all time,
- * as ?period= so a link or a refresh keeps it.
+ * as ?period= so a link or a refresh keeps it. A plain file: the pages that
+ * read it are drawn on the server.
  */
 export const PERIODS = [
   { key: "7", label: "7 days", days: 7 },
@@ -26,7 +25,8 @@ export function periodFrom(raw: string | undefined, fallback: PeriodKey = "7"): 
   };
 }
 
-/** The switch. `path` is the page it sits on, and `fallback` the window it opens with. */
-export function PeriodPicker({ path, current, fallback = "7" }: { path: string; current: string; fallback?: PeriodKey }) {
-  return <Switch label="Period" current={current} options={PERIODS.map((p) => ({ key: p.key, label: p.label, href: p.key === fallback ? path : `${path}?period=${p.key}` }))} />;
-}
+/** How far a number moved since the window before, or nothing when there was no window before. */
+export const moved = (now: number | null, before: number | null) => (now === null || before === null ? null : now - before);
+
+/** `n` out of `of`, as a whole percentage: nothing out of nothing has none. */
+export const share = (n: number | null, of: number | null) => (n !== null && of ? Math.round((100 * n) / of) : null);

@@ -72,6 +72,7 @@ export function VenueForm({
   venue,
   schedules,
   menuOwners = [],
+  find = "",
 }: {
   areas: Area[];
   /** Areas with a centre derived from the venues already in them. */
@@ -84,6 +85,8 @@ export function VenueForm({
    * themselves. Empty on a form that was rendered before this existed.
    */
   menuOwners?: { id: string; name: string; area: string }[];
+  /** What to have ready in the Google search, for a new one. */
+  find?: string;
 }) {
   const router = useRouter();
   const supabase = createClient();
@@ -643,7 +646,7 @@ export function VenueForm({
 
   return (
     <div className="max-w-[820px]">
-      <PlacesLookup initialName={v.name} linkedPlaceId={v.google_place_id || null} onApply={applyPlace} />
+      <PlacesLookup initialName={v.name || find} linkedPlaceId={v.google_place_id || null} onApply={applyPlace} />
 
       <FieldGroup
         title="The place"

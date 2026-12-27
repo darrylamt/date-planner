@@ -908,6 +908,33 @@ button.adm-tile:not(:disabled):hover { border-color: #cfc8be; box-shadow: var(--
 .adm-change { font-size: 13px; font-weight: 700; color: var(--a-ok); white-space: nowrap; }
 .adm-change[data-way="down"] { color: var(--a-danger); }
 
+/* So many a day, as columns. The whole height answers to the pointer, not only the column. */
+.adm-cols { display: flex; height: 116px; gap: 2px; border-bottom: 1px solid var(--a-line); }
+.adm-cols > span { position: relative; display: flex; flex: 1 1 0; min-width: 0; align-items: flex-end; justify-content: center; border-radius: 5px 5px 0 0; outline: none; }
+.adm-cols > span > i { width: 100%; max-width: 26px; border-radius: 4px 4px 0 0; background: var(--a-accent); }
+.adm-cols > span:hover,
+.adm-cols > span:focus { background: var(--a-sunken); }
+.adm-cols > span:hover::after,
+.adm-cols > span:focus::after {
+  content: attr(data-tip);
+  position: absolute;
+  bottom: calc(100% + 5px);
+  left: 50%;
+  z-index: 5;
+  transform: translateX(-50%);
+  border-radius: 8px;
+  background: var(--a-nav);
+  padding: 5px 9px;
+  color: #fff;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+}
+/* Near either end it leans inwards, so it never leaves the page. */
+.adm-cols > span:nth-child(-n + 6)::after { left: 0; transform: none; }
+.adm-cols > span:nth-last-child(-n + 6)::after { right: 0; left: auto; transform: none; }
+
 /* A list of things to go and do: a line each, the number first. */
 .adm-list { overflow: hidden; border: 1px solid var(--a-line); border-radius: 14px; }
 .adm-row { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 8px 14px; }

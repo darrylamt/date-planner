@@ -1,9 +1,13 @@
+import { PeriodPicker } from "@/components/admin/PeriodPicker";
+import { moved, periodFrom, share } from "@/components/admin/period";
+import { Bar, Empty, Stat } from "@/components/admin/ui";
 import { adminDataClient } from "@/lib/adminAuth";
+import { occasionName } from "@/lib/demandStats";
 import { fetchAllRows } from "@/lib/fetchAll";
 
 export const dynamic = "force-dynamic";
 
-interface ShareRow {
+interface Step {
   created_at: string;
   kind: "view" | "plan_your_own" | "app_store";
   page: "shared_plan" | "get" | "home" | "name_poll" | "split";
@@ -11,158 +15,130 @@ interface ShareRow {
   occasion: string | null;
 }
 
-const pct = (n: number, of: number) => (of ? `${Math.round((100 * n) / of)}%` : "–");
+/** Where somebody came from: what was shared, or a page of the site. */
+type From = "plan" | "bill" | "home" | "get" | "poll";
+const FROM: { id: From; label: string; shared: boolean }[] = [
+  { id: "plan", label: "Shared plans", shared: true },
+  { id: "bill", label: "Shared bills", shared: true },
+  { id: "home", label: "Home page", shared: false },
+  { id: "get", label: "Get the app page", shared: false },
+  { id: "poll", label: "Name poll", shared: false },
+];
+/** /get reached from a shared plan carries that plan with it, and counts for the plan. */
+const fromOf = (r: Step): From => (r.page === "shared_plan" || (r.page === "get" && r.plan_slug) ? "plan" : r.page === "split" ? "bill" : r.page === "name_poll" ? "poll" : r.page);
 
-/**
- * Whether shared plans bring anybody in.
- *
- * From share_events (0070): anonymous, one row per step. A shared plan opened
- * in a browser (link previews do not count, the page counts itself once it
- * runs), "Plan your own" tapped, the App Store badge tapped, on the shared
- * page or on /get after arriving from one. What happens inside the App Store
- * is Apple's to count, under the campaign the links carry.
- */
-export default async function AdminSharingPage({ searchParams }: { searchParams: { days?: string } }) {
-  // "all" reaches back before anything was recorded.
-  const all = searchParams.days === "all";
-  const days = all ? 36500 : Math.min(365, Math.max(1, Number(searchParams.days) || 30));
-  const since = new Date(Date.now() - days * 86400000).toISOString();
-  const supabase = await adminDataClient();
+function counted(steps: Step[]) {
+  const n = (kind: Step["kind"]) => steps.filter((r) => r.kind === kind).length;
+  return { opened: n("view"), own: n("plan_your_own"), store: n("app_store"), plans: new Set(steps.filter((r) => r.kind === "view" && r.plan_slug).map((r) => r.plan_slug)).size };
+}
 
-  let rows: ShareRow[] = [];
-  let missing = false;
-  try {
-    rows = await fetchAllRows<ShareRow>((a, b) =>
-      supabase
-        .from("share_events")
-        .select("created_at, kind, page, plan_slug, occasion")
-        .gte("created_at", since)
-        .order("id")
-        .range(a, b)
-    );
-  } catch {
-    missing = true;
-  }
-
-  const opens = rows.filter((r) => r.kind === "view" && r.page === "shared_plan");
-  const plansOpened = new Set(opens.map((r) => r.plan_slug).filter(Boolean)).size;
-  const planYourOwn = rows.filter((r) => r.kind === "plan_your_own");
-  // From a shared plan: the badge on the plan itself, or /get reached by "Plan your own".
-  const storeFromShares = rows.filter((r) => r.kind === "app_store" && (r.page === "shared_plan" || (r.page === "get" && r.plan_slug)));
-  // Shared bills (/b/<code>, migration 0077), counted apart from plans.
-  const billOpens = rows.filter((r) => r.kind === "view" && r.page === "split").length;
-  const storeFromBills = rows.filter((r) => r.kind === "app_store" && r.page === "split").length;
-  const storeElsewhere = rows.filter((r) => r.kind === "app_store" && !storeFromShares.includes(r) && r.page !== "split");
-
-  const byOccasion = new Map<string, { plans: Set<string>; opens: number; pyo: number; store: number }>();
-  const row = (o: string | null) => {
-    const key = (o ?? "unknown").replace(/_/g, " ");
-    const s = byOccasion.get(key) ?? { plans: new Set<string>(), opens: 0, pyo: 0, store: 0 };
-    byOccasion.set(key, s);
-    return s;
-  };
-  for (const r of opens) {
-    const s = row(r.occasion);
-    s.opens++;
-    if (r.plan_slug) s.plans.add(r.plan_slug);
-  }
-  for (const r of planYourOwn) row(r.occasion).pyo++;
-  for (const r of storeFromShares) row(r.occasion).store++;
-  const occasions = [...byOccasion.entries()].sort((a, b) => b[1].opens - a[1].opens);
-
+/** A number and its share of the times it was opened. */
+function Cell({ n, of }: { n: number; of?: number }) {
   return (
-    <div className="max-w-[1000px]">
-      <div className="flex flex-wrap items-baseline justify-between gap-3">
-        <h1 className="font-display text-[24px] font-bold">Sharing</h1>
-        <div className="flex gap-2 text-[13px]">
-          {[7, 30, 90].map((d) => (
-            <a key={d} href={`/admin/sharing?days=${d}`} className={`rounded-full px-3 py-1 font-semibold ${d === days ? "bg-ink text-white" : "bg-white ring-1 ring-black/10"}`}>
-              {d} days
-            </a>
-          ))}
-          <a href="/admin/sharing?days=all" className={`rounded-full px-3 py-1 font-semibold ${all ? "bg-ink text-white" : "bg-white ring-1 ring-black/10"}`}>
-            All time
-          </a>
-        </div>
-      </div>
-      <p className="mt-1 text-[14px] text-mutedbrown">
-        What a shared plan leads to, anonymously: no account, no address, nothing stored on the visitor&apos;s phone.
-      </p>
-
-      {missing ? (
-        <div className="card mt-5 p-5 text-[14px]">
-          Run migration <b>0070_share_events.sql</b> first. Shares are counted from then on.
-        </div>
-      ) : (
-        <>
-          <div className="mt-5 grid grid-cols-2 gap-3 md:grid-cols-4">
-            <Stat label="Shared plans opened" value={String(plansOpened)} note={`${opens.length} opens in all`} />
-            <Stat label="Plan your own" value={String(planYourOwn.length)} note={`${pct(planYourOwn.length, opens.length)} of opens`} />
-            <Stat label="To the App Store" value={String(storeFromShares.length)} note={`${pct(storeFromShares.length, opens.length)} of opens`} />
-            <Stat label="App Store, other pages" value={String(storeElsewhere.length)} note="home, /get, the poll" />
-          </div>
-          <div className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-4">
-            <Stat label="Shared bills opened" value={String(billOpens)} note="the split link in a group chat" />
-            <Stat label="Bill to the App Store" value={String(storeFromBills)} note={`${pct(storeFromBills, billOpens)} of bill opens`} />
-          </div>
-
-          <div className="card mt-5 overflow-x-auto p-4">
-            <h2 className="mb-2 text-[16px] font-bold">By occasion</h2>
-            <table className="tbl w-full">
-              <thead>
-                <tr>
-                  <th>Occasion</th>
-                  <th>Plans opened</th>
-                  <th>Opens</th>
-                  <th>Plan your own</th>
-                  <th>To the App Store</th>
-                </tr>
-              </thead>
-              <tbody>
-                {occasions.map(([name, s]) => (
-                  <tr key={name}>
-                    <td className="font-bold capitalize">{name}</td>
-                    <td className="font-mono">{s.plans.size}</td>
-                    <td className="font-mono">{s.opens}</td>
-                    <td className="font-mono">
-                      {s.pyo} <span className="text-mutedbrown">({pct(s.pyo, s.opens)})</span>
-                    </td>
-                    <td className="font-mono">
-                      {s.store} <span className="text-mutedbrown">({pct(s.store, s.opens)})</span>
-                    </td>
-                  </tr>
-                ))}
-                {!occasions.length ? (
-                  <tr>
-                    <td colSpan={5} className="py-6 text-center text-mutedbrown">
-                      No shared plans opened in this window yet.
-                    </td>
-                  </tr>
-                ) : null}
-              </tbody>
-            </table>
-          </div>
-
-          <div className="card mt-5 p-4 text-[13px]">
-            <h2 className="text-[16px] font-bold">Downloads</h2>
-            <p className="mt-1 text-mutedbrown">
-              Apple counts the installs, not us. Every App Store link on the site carries a campaign:{" "}
-              <b>shared_plan</b> from a shared plan, <b>get_page</b> from the Get the app page, and <b>name_poll</b> from
-              the poll. See them in App Store Connect under App Analytics, Acquisition, Campaigns.
-            </p>
-          </div>
-        </>
-      )}
-    </div>
+    <td className="text-right tabular-nums">
+      {n || <span className="text-mutedbrown">–</span>}
+      {n && of ? <span className="text-mutedbrown"> · {share(n, of)}%</span> : null}
+    </td>
   );
 }
 
-function Stat({ label, value, note }: { label: string; value: string; note: string }) {
+/**
+ * Whether a shared plan or bill brings anybody in: opened, "Plan your own"
+ * pressed, the App Store badge pressed (share_events, 0070). Previews in a
+ * chat don't count: a page counts itself once it runs.
+ */
+export default async function AdminSharingPage({ searchParams }: { searchParams: { period?: string } }) {
+  const db = await adminDataClient();
+  const period = periodFrom(searchParams.period, "30");
+  const both = await fetchAllRows<Step>((a, b) => {
+    let q = db.from("share_events").select("created_at, kind, page, plan_slug, occasion").order("id");
+    if (period.before) q = q.gte("created_at", period.before);
+    return q.range(a, b);
+  });
+  // By the moment, not by the text: the database writes its times a little differently.
+  const start = period.since ? Date.parse(period.since) : 0;
+  const steps = both.filter((r) => Date.parse(r.created_at) >= start);
+  const now = counted(steps);
+  const was = period.since ? counted(both.filter((r) => Date.parse(r.created_at) < start)) : null;
+
+  const places = FROM.map((f) => ({ ...f, ...counted(steps.filter((r) => fromOf(r) === f.id)) })).filter((f) => f.shared || f.store || f.opened);
+  const plans = steps.filter((r) => fromOf(r) === "plan");
+  const occasions = [...new Set(plans.map((r) => r.occasion))].map((o) => ({ o, ...counted(plans.filter((r) => r.occasion === o)) })).sort((a, b) => b.opened - a.opened || b.store - a.store);
+
   return (
-    <div className="card p-4">
-      <div className="text-[12px] font-semibold uppercase tracking-wide text-mutedbrown">{label}</div>
-      <div className="mt-1 font-display text-[22px] font-bold">{value}</div>
-      <div className="text-[12px] text-mutedbrown">{note}</div>
-    </div>
+    <>
+      <Bar>
+        <PeriodPicker current={period.key} fallback="30" />
+      </Bar>
+      <div className="mb-7 grid grid-cols-3 gap-3">
+        <Stat label="Links opened" value={now.opened} change={was && moved(now.opened, was.opened)} />
+        <Stat label="Plan your own" value={now.own} change={was && moved(now.own, was.own)} />
+        <Stat label="To the App Store" value={now.store} change={was && moved(now.store, was.store)} />
+      </div>
+      {steps.length ? (
+        <div className="grid grid-cols-1 gap-8">
+          <section className="min-w-0">
+            <h2 className="adm-section-title mb-3">Where from</h2>
+            <div className="adm-table">
+              <table className="tbl w-full">
+                <thead>
+                  <tr>
+                    <th>From</th>
+                    <th className="text-right">Opened</th>
+                    <th className="text-right">Plan your own</th>
+                    <th className="text-right">
+                      <span className="max-sm:hidden">To the </span>App Store
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {places.map((p) => (
+                    <tr key={p.id}>
+                      <td className="font-semibold">{p.label}</td>
+                      <Cell n={p.opened} />
+                      <Cell n={p.own} of={p.opened} />
+                      <Cell n={p.store} of={p.opened} />
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+          {occasions.length ? (
+            <section className="min-w-0">
+              <h2 className="adm-section-title mb-3">Shared plans, by what they were for</h2>
+              <div className="adm-table">
+                <table className="tbl w-full">
+                  <thead>
+                    <tr>
+                      <th>For</th>
+                      <th className="text-right">Plans</th>
+                      <th className="text-right">Opened</th>
+                      <th className="hidden text-right sm:table-cell">Plan your own</th>
+                      <th className="text-right">
+                        <span className="max-sm:hidden">To the </span>App Store
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {occasions.map((x) => (
+                      <tr key={x.o ?? ""}>
+                        <td className="font-semibold">{occasionName(x.o)}</td>
+                        <Cell n={x.plans} />
+                        <Cell n={x.opened} />
+                        <td className="hidden text-right tabular-nums sm:table-cell">{x.own || <span className="text-mutedbrown">–</span>}</td>
+                        <Cell n={x.store} of={x.opened} />
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          ) : null}
+        </div>
+      ) : (
+        <Empty icon="share">Nobody opened a shared link in this time.</Empty>
+      )}
+    </>
   );
 }
