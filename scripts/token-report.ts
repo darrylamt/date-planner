@@ -33,6 +33,7 @@ const admin = createClient(
 const PRICES: Record<string, { in: number; out: number }> = {
   "claude-sonnet-5": { in: 2, out: 10 },
   "claude-opus-5": { in: 5, out: 25 },
+  "claude-haiku-5-5": { in: 0.1, out: 0.5 },
   "claude-haiku-4-5": { in: 1, out: 5 },
 };
 const FALLBACK = { in: 2, out: 10 };

@@ -5,26 +5,22 @@ import type { ChatBlock, ModelReply, ModelRequest, Provider, StopReason } from "
 /**
  * Claude, behind the common interface.
  *
- * Sonnet rather than Haiku, decided by measurement rather than by price list.
+ * Haiku 5.5, thinking a little, since 27 Dec 2026. Sonnet 5 cost about 3.8 US
+ * cents for a question that found the cache gone, six times what the
+ * subscription was priced on; this is about 0.2. The same 47 conversations
+ * went to both on the same day (npm run chat:eval): 40 came back clean from
+ * Haiku and 39 from Sonnet. The owner's word was to switch if the answers did
+ * not suffer for it, and they did not.
  *
- * The plan called for Haiku 4.5 at $1/$5 against Sonnet 5's $2/$10. Then the
- * prefix was counted: system plus five tools is 2,599 tokens. Haiku 4.5 will
- * not cache a prefix below 4,096, four times Sonnet's 1,024 floor, and it does
- * not warn, it simply bills the whole prefix at full rate on every turn. So
- * the real comparison on this workload is Haiku uncached against Sonnet
- * cached, which is roughly $0.0064 a turn against $0.0080. Twenty-five per
- * cent, not half, for a model that is markedly better at the thing this
- * feature is entirely about: refusing to answer when the catalogue is silent.
+ * Haiku 4.5 had been passed over because it would not cache a prefix under
+ * 4,096 tokens and ours was 2,599. The prefix is over 11,000 now, so any of
+ * them caches it.
  *
- * Padding the prompt to clear 4,096 would buy the cache back, and would mean
- * writing a thousand tokens of instruction nobody needs in order to qualify
- * for a discount. Not worth having.
- *
- * ANTHROPIC_CHAT_MODEL overrides, so the eval can put the two against the same
- * questions without a deploy. Re-count the prefix if the tools grow: crossing
- * 4,096 makes Haiku viable again and the maths changes back.
+ * ANTHROPIC_CHAT_MODEL and ANTHROPIC_CHAT_EFFORT override. The eval uses them
+ * to put two models to the same questions, and they are the way back: set the
+ * model to claude-sonnet-5 on Vercel and redeploy.
  */
-const DEFAULT_MODEL = "claude-sonnet-5";
+const DEFAULT_MODEL = "claude-haiku-5-5";
 
 type Effort = "low" | "medium" | "high";
 
