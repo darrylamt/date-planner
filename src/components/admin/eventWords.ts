@@ -1,16 +1,5 @@
-/**
- * How the admin writes an event's day and kind. The day is built by hand
- * because a browser and the server don't always agree on "Sat 2 Jan" or
- * "Sat, 2 Jan", and React complains when they differ.
- */
-const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
-/** "2027-01-02" as "Sat 2 Jan". */
-export function dayLabel(iso: string): string {
-  const d = new Date(`${iso}T12:00:00Z`);
-  return Number.isNaN(d.getTime()) ? iso : `${DAYS[d.getUTCDay()]} ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`;
-}
+/** How the admin writes an event's day, price and kind. */
+export { dayLabel } from "./dates";
 
 export const timeLabel = (t: string | null | undefined) => t?.slice(0, 5) ?? null;
 export const ticketLabel = (ghs: number | null | undefined) => (ghs == null ? null : Number(ghs) === 0 ? "Free" : `GHS\u00a0${Number(ghs).toLocaleString("en-GB")}`);

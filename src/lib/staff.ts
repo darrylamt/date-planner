@@ -63,6 +63,11 @@ export function allows(access: AdminAccess | null, roles: readonly StaffRole[] =
   return access.isAdmin || roles.some((r) => access.roles.includes(r));
 }
 
+/** Where somebody who may not come in goes: the sign-in page, which says why to somebody signed in already. */
+export async function wayIn(): Promise<string> {
+  return (await signedIn()) ? "/staff/login?why=access" : "/staff/login";
+}
+
 /** Where a staff login lands: their first role's page. Admins land on Today. */
 export function homeFor(access: AdminAccess): string {
   return access.isAdmin ? "/admin" : ROLE_HOME[access.roles[0]];

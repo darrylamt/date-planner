@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { staffEmail } from "@/lib/staffRoles";
@@ -35,37 +35,53 @@ export default function StaffLoginPage() {
 
   return (
     <div className="admin flex min-h-screen items-center justify-center px-4">
-      <main className="w-full max-w-[400px]">
-        <div className="mb-6 flex items-center gap-2">
+      <main className="w-full max-w-[380px]">
+        <div className="mb-5 flex items-center gap-2">
           <Logo size={22} href={null} />
           <span className="adm-brand-tag">Team</span>
         </div>
+        <Suspense fallback={null}>
+          <Why />
+        </Suspense>
         <form onSubmit={signIn} className="card p-6">
           <h1 className="!text-[22px]">Sign in</h1>
-          <p className="mt-1 text-[14px] text-mutedbrown">With the username and password you were given.</p>
-          <label className="flbl mt-5">Username</label>
-          <input
-            className="inp"
-            autoCapitalize="none"
-            autoCorrect="off"
-            autoComplete="username"
-            value={username}
-            onChange={(e) => setUsername(e.target.value.trim().toLowerCase())}
-          />
-          <label className="flbl mt-3">Password</label>
-          <input className="inp" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
-          {error ? <p className="mt-3 text-[14px] text-staletext">{error}</p> : null}
+          <label className="mt-5 block">
+            <span className="flbl">Username</span>
+            <input
+              className="inp"
+              autoCapitalize="none"
+              autoCorrect="off"
+              autoComplete="username"
+              value={username}
+              onChange={(e) => setUsername(e.target.value.trim().toLowerCase())}
+            />
+          </label>
+          <label className="mt-3 block">
+            <span className="flbl">Password</span>
+            <input className="inp" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+          </label>
+          {error ? (
+            <p role="alert" className="mt-3 text-[14px] text-staletext">
+              {error}
+            </p>
+          ) : null}
           <button type="submit" className="btn mt-5 w-full" disabled={busy || !username || !password}>
             {busy ? "Signing in…" : "Sign in"}
           </button>
         </form>
-        <p className="mt-4 text-center text-[13px] text-mutedbrown">
+        <p className="mt-4 text-center text-[13.5px] text-mutedbrown">
           The owner?{" "}
-          <Link href="/login?next=/admin" className="underline">
+          <Link href="/login?next=/admin" className="font-semibold underline">
             Sign in with your own account
           </Link>
         </p>
       </main>
     </div>
   );
+}
+
+/** For somebody who is signed in already, as somebody the admin isn't open to (wayIn, staff.ts). */
+function Why() {
+  if (useSearchParams().get("why") !== "access") return null;
+  return <p className="mb-4 text-[14px]">The account you&apos;re signed in with can&apos;t open the admin.</p>;
 }

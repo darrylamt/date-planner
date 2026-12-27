@@ -53,10 +53,12 @@ export function usePagedRows<T>(
   matches?: (row: T, needle: string) => boolean,
   pageSize: number = ADMIN_PAGE_SIZE,
   /** Tells two lists on one page apart. */
-  name = ""
+  name = "",
+  /** What to search for to begin with, from a link that asked for it. */
+  first = ""
 ) {
   const key = `${usePathname()}#${name}`;
-  const [query, setQuery] = useState(() => left.get(key)?.query ?? "");
+  const [query, setQuery] = useState(() => first || (left.get(key)?.query ?? ""));
   const [requestedPage, setRequestedPage] = useState(() => left.get(key)?.page ?? 0);
 
   const needle = fold(query.trim());
@@ -168,6 +170,21 @@ export function LinkRow({ href, children, className = "" }: { href: string; chil
         if (e.metaKey || e.ctrlKey) return void window.open(href, "_blank");
         setGoing(href.split("?")[0]);
         router.push(href);
+      }}
+    >
+      {children}
+    </tr>
+  );
+}
+
+/** A row that opens a panel over the list. Its name should still be a button inside it, for the keyboard. */
+export function OpenRow({ onOpen, children, className = "" }: { onOpen: () => void; children: ReactNode; className?: string }) {
+  return (
+    <tr
+      className={`adm-linkrow ${className}`}
+      onClick={(e) => {
+        if (e.defaultPrevented || (e.target as HTMLElement).closest("a, button, input, select, textarea, label, summary") || window.getSelection()?.toString()) return;
+        onOpen();
       }}
     >
       {children}

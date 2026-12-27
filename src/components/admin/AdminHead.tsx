@@ -48,7 +48,8 @@ export function AdminHead({ access }: { access: Access }) {
   const own = page.href === at;
 
   if (!own || page.button) {
-    const back = page.button ? tabs[0] : page;
+    // "Add a stay" goes back to Stays, not to the section's first tab.
+    const back = page.button ? (tabs.find((t) => page.href.startsWith(`${t.href}/`)) ?? tabs[0]) : page;
     return (
       <AdminLink href={cameFrom(back.href)} className="adm-back">
         <AdminIcon name="back" size={15} /> {back.label}

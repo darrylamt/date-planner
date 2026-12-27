@@ -69,7 +69,7 @@ export function AdminActivity() {
       const target = e.target instanceof Element ? e.target : null;
       if (!target) return;
 
-      const button = target.closest<HTMLElement>('button, [role="button"], input[type="submit"]');
+      const button = target.closest<HTMLElement>('button, summary, [role="button"], input[type="submit"]');
       if (button && !(button as HTMLButtonElement).disabled) last = { el: button, at: performance.now() };
 
       const a = target.closest<HTMLAnchorElement>("a[href]");

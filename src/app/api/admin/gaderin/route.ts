@@ -27,15 +27,14 @@ async function datesOf(db: SupabaseClient, slug: string, change: { is_active: fa
 }
 
 export async function POST(req: Request) {
-  const parsed = bodySchema.safeParse(await req.json().catch(() => null));
-  if (!parsed.success) return NextResponse.json({ error: "Bad request." }, { status: 400 });
-  const body = parsed.data;
-
   // Events staff too (0095). These writes run as the service role, so the
   // database cannot see who made them: each one is logged here instead.
   const gate = await requireStaff(["events"]);
   if (!gate.ok) return gate.response;
   const { supabase } = gate;
+  const parsed = bodySchema.safeParse(await req.json().catch(() => null));
+  if (!parsed.success) return NextResponse.json({ error: "Bad request." }, { status: 400 });
+  const body = parsed.data;
   const log = async (venueId: string | null, changes: Record<string, unknown>) => {
     if (gate.isAdmin) return;
     await supabase.from("staff_edits").insert({
@@ -47,7 +46,6 @@ export async function POST(req: Request) {
       changes,
     });
   };
-
 
   if (body.action === "link") {
     const { data: venue } = await supabase

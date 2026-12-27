@@ -4,6 +4,12 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { GHANA_REGIONS } from "@/lib/stays";
 import { photoCredit } from "@/lib/trips";
+import { Field, FieldGroup, Tick } from "./Field";
+import { ImageField } from "./ImageField";
+import { PinField } from "./PinField";
+import { postTo } from "./Records";
+import { SaveBar } from "./SaveBar";
+import { cameFrom, useUnsaved } from "./adminLive";
 
 export interface DestinationDraft {
   existing: boolean;
@@ -36,192 +42,160 @@ const slugOf = (name: string) =>
   name
     .toLowerCase()
     .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
+    .replace(/[\u0300-\u036f]/g, "")
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
     .slice(0, 40);
 
-/**
- * A destination for Trips (0101): where it is, the town buses and flights
- * arrive at and the last leg from there, a blurb in our own words, what
- * people go for, and a photo with its credit. Saved through /api/admin/trips.
- */
-export function DestinationForm({ initial }: { initial: DestinationDraft }) {
+const problemWith = (d: DestinationDraft) =>
+  !d.name.trim() || !d.slug
+    ? "Give it a name first."
+    : !d.region
+      ? "Choose its region first."
+      : d.gateway_town.trim().length < 2
+        ? "Say which town buses and flights arrive at first."
+        : null;
+
+/** One destination (0101): where it is, how people get there, what to say about it and its photo. */
+export function DestinationForm({ initial, towns, children }: { initial: DestinationDraft; towns: string[]; children?: React.ReactNode }) {
   const router = useRouter();
-  const [d, setD] = useState<DestinationDraft>(initial);
+  const [saved, setSaved] = useState(initial);
+  const [d, setD] = useState(initial);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const set = (patch: Partial<DestinationDraft>) => setD((cur) => ({ ...cur, ...patch }));
+  const dirty = JSON.stringify(d) !== JSON.stringify(saved);
+  useUnsaved(dirty);
   const credit = photoCredit({ image_credit: orNull(d.image_credit), image_license: orNull(d.image_license), image_source: orNull(d.image_source) });
 
   async function save() {
+    const problem = problemWith(d);
+    if (problem) return setError(problem);
     setBusy(true);
     setError(null);
-    try {
-      const res = await fetch("/api/admin/trips", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "destination",
-          existing: d.existing,
-          slug: d.slug,
-          name: d.name.trim(),
-          region: d.region,
-          town: orNull(d.town),
-          gateway_town: d.gateway_town.trim(),
-          last_leg: orNull(d.last_leg),
-          lat: num(d.lat),
-          lng: num(d.lng),
-          radius_km: num(d.radius_km) ?? 10,
-          road_km_from_accra: num(d.road_km_from_accra),
-          blurb: orNull(d.blurb),
-          highlights: d.highlights.split("\n").map((h) => h.trim()).filter(Boolean),
-          best_time: orNull(d.best_time),
-          hero_image: orNull(d.hero_image),
-          image_credit: orNull(d.image_credit),
-          image_license: orNull(d.image_license),
-          image_source: orNull(d.image_source),
-          wiki_url: orNull(d.wiki_url),
-          notes: orNull(d.notes),
-          is_active: d.is_active,
-          sort: num(d.sort) ?? 0,
-        }),
-      });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(json.error ?? "That did not work.");
-      // The button itself says "Done" (AdminActivity).
-      if (!d.existing) router.replace(`/admin/trips/${json.slug}`);
-      else router.refresh();
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
+    const failed = await postTo("/api/admin/trips", {
+      action: "destination",
+      existing: d.existing,
+      slug: d.slug,
+      name: d.name.trim(),
+      region: d.region,
+      town: orNull(d.town),
+      gateway_town: d.gateway_town.trim(),
+      last_leg: orNull(d.last_leg),
+      lat: num(d.lat),
+      lng: num(d.lng),
+      radius_km: num(d.radius_km) ?? 10,
+      road_km_from_accra: num(d.road_km_from_accra),
+      blurb: orNull(d.blurb),
+      highlights: d.highlights.split("\n").map((h) => h.trim()).filter(Boolean),
+      best_time: orNull(d.best_time),
+      hero_image: orNull(d.hero_image),
+      image_credit: orNull(d.image_credit),
+      image_license: orNull(d.image_license),
+      image_source: orNull(d.image_source),
+      wiki_url: orNull(d.wiki_url),
+      notes: orNull(d.notes),
+      is_active: d.is_active,
+      sort: num(d.sort) ?? 0,
+    }).catch(() => "That didn't save. Check the connection and try again.");
+    setBusy(false);
+    if (failed) return setError(failed);
+    setSaved(d);
+    router.push(cameFrom("/admin/trips"));
+    router.refresh();
   }
 
-  const field = (label: string, key: keyof DestinationDraft, props: { placeholder?: string; mono?: boolean; span?: string } = {}) => (
-    <label className={props.span}>
-      <span className="flbl">{label}</span>
-      <input
-        className={`inp h-[42px] ${props.mono ? "font-mono" : ""}`}
-        value={d[key] as string}
-        placeholder={props.placeholder}
-        onChange={(e) => set({ [key]: e.target.value } as Partial<DestinationDraft>)}
-      />
-    </label>
+  const box = (key: keyof DestinationDraft, placeholder?: string, more: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
+    <input className="inp" value={d[key] as string} placeholder={placeholder} onChange={(e) => set({ [key]: e.target.value } as Partial<DestinationDraft>)} {...more} />
   );
 
   return (
-    <div className="grid max-w-[900px] gap-4">
-      <div className="flex flex-wrap items-baseline justify-between gap-3">
-        <h1>{d.existing ? d.name || "A destination" : "Add a destination"}</h1>
-        <a href="/admin/trips" className="text-[13px] font-semibold text-cocoa hover:text-ink">
-          ← All destinations
-        </a>
-      </div>
-
-      <div className="card grid gap-3 p-5 md:grid-cols-3">
-        <h2 className="text-[16px] font-bold md:col-span-3">The place</h2>
-        <label className="md:col-span-2">
-          <span className="flbl">Name</span>
-          <input
-            className="inp h-[42px]"
-            value={d.name}
-            placeholder="Wli waterfalls"
-            onChange={(e) => set({ name: e.target.value, ...(d.existing ? {} : { slug: slugOf(e.target.value) }) })}
-          />
-        </label>
-        <label>
-          <span className="flbl">Short name in links</span>
-          <input
-            className="inp h-[42px] font-mono"
-            value={d.slug}
-            disabled={d.existing}
-            onChange={(e) => set({ slug: slugOf(e.target.value) })}
-          />
-        </label>
-        <label>
-          <span className="flbl">Region</span>
-          <select className="inp h-[42px]" value={d.region} onChange={(e) => set({ region: e.target.value })}>
-            <option value="">Choose…</option>
+    <div className="max-w-[820px]">
+      <datalist id="trip-towns">
+        {towns.map((t) => (
+          <option key={t} value={t} />
+        ))}
+      </datalist>
+      <FieldGroup title="The place">
+        <Field label="Name">
+          <input className="inp" value={d.name} placeholder="Wli waterfalls" onChange={(e) => set({ name: e.target.value, ...(d.existing ? {} : { slug: slugOf(e.target.value) }) })} />
+        </Field>
+        <Field label="Region">
+          <select value={d.region} onChange={(e) => set({ region: e.target.value })}>
+            {d.region ? null : <option value="">Choose one</option>}
             {GHANA_REGIONS.map((r) => (
               <option key={r} value={r}>
                 {r}
               </option>
             ))}
           </select>
-        </label>
-        {field("Town it is in or by", "town", { placeholder: "Wli" })}
-        {field("Buses and flights arrive at", "gateway_town", { placeholder: "Hohoe" })}
-        {field("The last leg, from there", "last_leg", { placeholder: "By road from Hohoe to Wli village, then a forest walk", span: "md:col-span-3" })}
-        {field("Latitude", "lat", { mono: true, placeholder: "7.1058" })}
-        {field("Longitude", "lng", { mono: true, placeholder: "0.6085" })}
-        {field("Counts places within (km)", "radius_km", { mono: true })}
-        {field("Km from Accra by road", "road_km_from_accra", { mono: true })}
-        {field("Order in the list", "sort", { mono: true })}
-        {field("Best time to go", "best_time", { placeholder: "November to March, the dry season" })}
-      </div>
+        </Field>
+        <PinField
+          lat={d.lat}
+          lng={d.lng}
+          onPlace={(p) => {
+            const region = GHANA_REGIONS.find((r) => r === p.region);
+            set({ lat: p.lat == null ? d.lat : String(p.lat), lng: p.lng == null ? d.lng : String(p.lng), ...(d.region || !region ? {} : { region }) });
+          }}
+        />
+        <Field label="Places count as there within, km" help="Stays and places to go this close to the pin belong to this destination.">
+          {box("radius_km", "10", { inputMode: "decimal" })}
+        </Field>
+      </FieldGroup>
 
-      <div className="card grid gap-3 p-5">
-        <h2 className="text-[16px] font-bold">What to say about it</h2>
-        <label>
-          <span className="flbl">Blurb, in our own words (one or two sentences)</span>
-          <textarea className="inp min-h-[64px] py-2" maxLength={300} value={d.blurb} onChange={(e) => set({ blurb: e.target.value })} />
-        </label>
-        <label>
-          <span className="flbl">What people go for, one per line</span>
-          <textarea
-            className="inp min-h-[110px] py-2"
-            value={d.highlights}
-            placeholder={"Walk to the lower falls\nHike to the upper falls"}
-            onChange={(e) => set({ highlights: e.target.value })}
-          />
-        </label>
-        {field("Wikipedia page", "wiki_url", { placeholder: "https://en.wikipedia.org/wiki/…" })}
-      </div>
+      <FieldGroup title="Getting there">
+        <Field label="Buses and flights arrive at" help="The nearest town with a bus or a flight. Wli's is Hohoe.">
+          {box("gateway_town", "Hohoe", { list: "trip-towns" })}
+        </Field>
+        <Field label="Town it is in or by">{box("town", "Wli", { list: "trip-towns" })}</Field>
+        <Field label="The last leg, from there" wide>
+          {box("last_leg", "By road from Hohoe to Wli village, then a forest walk")}
+        </Field>
+        <Field label="From Accra by road, km">{box("road_km_from_accra", undefined, { inputMode: "numeric" })}</Field>
+        {children ? <div className="md:col-span-2">{children}</div> : null}
+      </FieldGroup>
 
-      <div className="card grid gap-3 p-5 md:grid-cols-[200px_1fr]">
-        <h2 className="text-[16px] font-bold md:col-span-2">Photo</h2>
-        <div>
-          {d.hero_image ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={d.hero_image} alt="" className="aspect-[4/3] w-full rounded-lg object-cover" />
-          ) : (
-            <div className="flex aspect-[4/3] w-full items-center justify-center rounded-lg bg-cream text-[13px] text-mutedbrown">No photo</div>
-          )}
-          {credit ? <div className="mt-1 text-[11.5px] text-mutedbrown">{credit}</div> : null}
+      <FieldGroup title="What people read">
+        <Field label="In a sentence or two" wide>
+          <textarea className="ta min-h-[72px]" maxLength={300} value={d.blurb} onChange={(e) => set({ blurb: e.target.value })} />
+        </Field>
+        <Field label="What people go for, one a line" wide>
+          <textarea className="ta min-h-[104px]" value={d.highlights} placeholder={"Walk to the lower falls\nHike to the upper falls"} onChange={(e) => set({ highlights: e.target.value })} />
+        </Field>
+        <Field label="Best time to go">{box("best_time", "November to March, the dry season")}</Field>
+        <Field label="Wikipedia page">{box("wiki_url", "https://", { type: "url" })}</Field>
+      </FieldGroup>
+
+      <FieldGroup title="Photo" help="A Wikimedia photo is free to use as long as its author and licence are shown with it, which the app does. Our own photos need neither.">
+        <div className="md:col-span-2">
+          <ImageField label="" folder="trips" value={d.hero_image} onChange={(hero_image) => set({ hero_image })} hint={credit ?? undefined} />
         </div>
-        <div className="grid gap-3">
-          {field("Photo address (1280 px wide is plenty)", "hero_image")}
-          <div className="grid gap-3 md:grid-cols-2">
-            {field("Taken by", "image_credit", { placeholder: "Stig Nygaard" })}
-            {field("Licence", "image_license", { placeholder: "CC BY 2.0" })}
-          </div>
-          {field("Where it is from (the file's page)", "image_source", { placeholder: "https://commons.wikimedia.org/wiki/File:…" })}
-          <p className="text-[12.5px] text-mutedbrown">
-            A Commons photo under CC BY or CC BY-SA may be used if the author and licence are shown with it, which the app does. Our
-            own photos need no credit.
-          </p>
-        </div>
-      </div>
+        <Field label="Taken by">{box("image_credit", "Stig Nygaard")}</Field>
+        <Field label="Licence">{box("image_license", "CC BY 2.0")}</Field>
+        <Field label="Its page" wide>
+          {box("image_source", "https://commons.wikimedia.org/wiki/File:", { type: "url" })}
+        </Field>
+      </FieldGroup>
 
-      <div className="card grid gap-3 p-5">
-        <label>
-          <span className="flbl">Notes for the team</span>
-          <textarea className="inp min-h-[60px] py-2" value={d.notes} onChange={(e) => set({ notes: e.target.value })} />
-        </label>
-        <label className="flex items-center gap-2 text-[14px]">
-          <input type="checkbox" checked={d.is_active} onChange={(e) => set({ is_active: e.target.checked })} />
-          Offer it in Trips (untick to hide it)
-        </label>
-      </div>
+      <FieldGroup title="For the team">
+        <Field label="Notes" wide>
+          <textarea className="ta min-h-[64px]" value={d.notes} onChange={(e) => set({ notes: e.target.value })} />
+        </Field>
+        <Field label="In the app">
+          <Tick checked={d.is_active} onChange={(is_active) => set({ is_active })}>
+            Offer it in Trips
+          </Tick>
+        </Field>
+        <Field label="Place in the list" help="Low numbers come first.">
+          {box("sort", undefined, { inputMode: "numeric" })}
+        </Field>
+      </FieldGroup>
 
-      <div className="flex flex-wrap items-center gap-3">
-        <button type="button" className="btn" disabled={busy || !d.name.trim() || !d.region || !d.slug || d.gateway_town.trim().length < 2} onClick={() => void save()}>
-          {busy ? "Saving…" : d.existing ? "Save changes" : "Add this destination"}
+      <SaveBar error={error}>
+        <button type="button" className="btn btnsm px-7" disabled={busy || !dirty} onClick={() => void save()}>
+          {busy ? "Saving…" : d.existing ? "Save" : "Add this destination"}
         </button>
-        {error ? <span className="text-[13px] text-staletext">{error}</span> : null}
-      </div>
+      </SaveBar>
     </div>
   );
 }

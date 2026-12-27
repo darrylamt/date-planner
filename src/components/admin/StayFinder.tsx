@@ -1,8 +1,11 @@
 "use client";
 
-import Link from "next/link";
 import { useState } from "react";
 import { STAY_KINDS } from "@/lib/stays";
+import { AdminIcon } from "./AdminIcon";
+import { AdminLink } from "./AdminLink";
+import { TableBox } from "./TableControls";
+import { Bar, Empty } from "./ui";
 
 export interface FinderDestination {
   slug: string;
@@ -38,15 +41,13 @@ const waNumber = (n: string) => {
 };
 
 /**
- * The stay finder (0099, 0101): every hotel, guesthouse, lodge and resort
- * Google lists near a Trips destination, with phone, website, rating and
- * Maps link, so a town is triaged in one sitting. Tick the ones worth having
- * and Add makes them stays with their kind, region, town and contacts filled
- * in; each then needs its rooms, rates and photos. Ask for rates opens
- * WhatsApp with the question already written, for the ones that use it.
+ * Every place to stay Google lists near a destination (0099, 0101), so a town
+ * is gone through in one sitting. Tick the ones worth having and add them:
+ * where they are and how to reach them comes along, and each then needs its
+ * rooms, prices and pictures.
  */
 export function StayFinder({ destinations, initial }: { destinations: FinderDestination[]; initial: string }) {
-  const [dest, setDest] = useState(initial || destinations[0]?.slug || "");
+  const [dest, setDest] = useState(destinations.some((d) => d.slug === initial) ? initial : (destinations[0]?.slug ?? ""));
   const [found, setFound] = useState<Found[] | null>(null);
   const [reach, setReach] = useState<number | null>(null);
   const [picked, setPicked] = useState<Set<string>>(new Set());
@@ -54,11 +55,12 @@ export function StayFinder({ destinations, initial }: { destinations: FinderDest
   const [error, setError] = useState<string | null>(null);
   const [added, setAdded] = useState<{ id: string; name: string }[]>([]);
   const place = destinations.find((d) => d.slug === dest);
+  const fresh = found?.filter((r) => !r.have) ?? [];
 
   async function post(body: unknown) {
     const res = await fetch("/api/admin/stays", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     const json = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(json.error ?? "That did not work.");
+    if (!res.ok) throw new Error(json.error ?? "That didn't work. Try again.");
     return json;
   }
 
@@ -71,7 +73,7 @@ export function StayFinder({ destinations, initial }: { destinations: FinderDest
       const rows = json.results as Found[];
       setFound(rows);
       setReach(json.reachKm as number);
-      // The well-reviewed ones we do not hold yet, ticked to start with.
+      // The well-reviewed ones we don't have yet, ticked to start with.
       setPicked(new Set(rows.filter((r) => !r.have && (r.ratingCount ?? 0) >= 5).map((r) => r.id)));
     } catch (e) {
       setError((e as Error).message);
@@ -85,8 +87,7 @@ export function StayFinder({ destinations, initial }: { destinations: FinderDest
     setBusy(true);
     setError(null);
     try {
-      const places = found.filter((r) => picked.has(r.id) && !r.have);
-      const json = await post({ action: "import", destination: dest, places });
+      const json = await post({ action: "import", destination: dest, places: found.filter((r) => picked.has(r.id) && !r.have) });
       const made = json.added as { id: string; name: string }[];
       setAdded(made);
       if ((json.failures as string[]).length) setError((json.failures as string[]).join(" · "));
@@ -104,152 +105,140 @@ export function StayFinder({ destinations, initial }: { destinations: FinderDest
     `https://wa.me/${waNumber(r.phone!)}?text=${encodeURIComponent(
       `Hello ${r.name}, this is Duro!, the trip planner. We'd like to list you for people planning trips to ${place?.name ?? "your area"}. What are your room types and nightly rates, and how many does each sleep? Is breakfast included?`
     )}`;
-
-  const fresh = found?.filter((r) => !r.have) ?? [];
+  const tick = (id: string, on: boolean) =>
+    setPicked((cur) => {
+      const next = new Set(cur);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
 
   return (
-    <div className="max-w-[1100px]">
-      <div className="flex flex-wrap items-baseline justify-between gap-3">
-        <h1>Find stays</h1>
-        <Link href="/admin/stays" className="text-[13px] font-semibold text-cocoa hover:text-ink">
-          ← All stays
-        </Link>
-      </div>
-      <p className="mt-1 max-w-[760px] text-[14px] text-mutedbrown">
-        Every place to stay Google lists near a destination, with its phone, website and rating. Tick the ones worth having and add
-        them: kind, region, town and contacts are filled in, so each needs only its rooms, rates and photos. Rates never come from
-        here: ask the place.
-      </p>
-
-      <div className="card mt-5 flex flex-wrap items-end gap-3 p-5">
-        <label className="min-w-[240px] flex-1">
-          <span className="flbl">Near</span>
-          <select className="inp h-[42px]" value={dest} onChange={(e) => (setDest(e.target.value), setFound(null), setAdded([]))}>
-            {destinations.map((d) => (
-              <option key={d.slug} value={d.slug}>
-                {d.name} · {d.region}
-              </option>
-            ))}
-          </select>
-        </label>
-        <button type="button" className="btn" disabled={busy || !dest} onClick={() => void find()}>
-          {busy && !found ? "Looking…" : "Find places to stay"}
+    <>
+      <Bar>
+        <select aria-label="Near" className="min-w-0 max-w-full" value={dest} onChange={(e) => (setDest(e.target.value), setFound(null), setAdded([]), setError(null))}>
+          {destinations.map((d) => (
+            <option key={d.slug} value={d.slug}>
+              Near {d.name}
+            </option>
+          ))}
+        </select>
+        <button type="button" className="btn btnsm" disabled={busy || !dest} onClick={() => void find()}>
+          {busy && !found ? "Looking…" : "Find stays"}
         </button>
-      </div>
+      </Bar>
 
-      {error ? <div className="mt-3 text-[13px] text-staletext">{error}</div> : null}
+      {error ? (
+        <p className="mb-4 text-[14px] font-semibold text-staletext" role="alert">
+          {error}
+        </p>
+      ) : null}
 
       {added.length ? (
-        <div className="card mt-4 p-4 text-[14px]">
-          <b>Added {added.length}.</b> Each needs its rooms and rates, and photos:
-          <div className="mt-2 flex flex-wrap gap-2">
+        <div className="adm-card mb-4" role="status">
+          <p className="text-[14px]">
+            <b>{added.length} added.</b> Next, {added.length === 1 ? "its" : "their"} rooms, prices and pictures:
+          </p>
+          <div className="adm-pills mt-2.5">
             {added.map((a) => (
-              <Link key={a.id} href={`/admin/stays/${a.id}`} className="btn2 btnsm">
+              <AdminLink key={a.id} href={`/admin/stays/${a.id}`} className="adm-pill">
                 {a.name}
-              </Link>
+              </AdminLink>
             ))}
           </div>
         </div>
       ) : null}
 
-      {found ? (
+      {!found ? null : !found.length ? (
+        <Empty icon="search">Google lists nowhere to stay near {place?.name}.</Empty>
+      ) : (
         <>
-          <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
+          <Bar
+            end={
+              <>
+                <button type="button" className="adm-quiet" onClick={() => setPicked(picked.size ? new Set() : new Set(fresh.map((r) => r.id)))}>
+                  {picked.size ? "Untick all" : "Tick all the new ones"}
+                </button>
+                <button type="button" className="btn btnsm" disabled={busy || !picked.size} onClick={() => void addPicked()}>
+                  {busy ? "Adding…" : picked.size ? `Add ${picked.size}` : "Add"}
+                </button>
+              </>
+            }
+          >
             <span className="text-[14px] text-mutedbrown">
-              {found.length} within {reach} km of {place?.name}: {fresh.length} new, {found.length - fresh.length} already in.
+              {found.length} within {reach} km, {fresh.length} of them new
             </span>
-            <span className="flex gap-2">
-              <button type="button" className="btn2 btnsm" onClick={() => setPicked(new Set(fresh.map((r) => r.id)))}>
-                Tick all new
-              </button>
-              <button type="button" className="btn2 btnsm" disabled={!picked.size} onClick={() => setPicked(new Set())}>
-                Untick all
-              </button>
-              <button type="button" className="btn btnsm" disabled={busy || !picked.size} onClick={() => void addPicked()}>
-                {busy ? "Adding…" : `Add ${picked.size} as stays`}
-              </button>
-            </span>
-          </div>
-          <div className="mt-3 overflow-x-auto">
+          </Bar>
+          <TableBox>
             <table className="tbl w-full">
               <thead>
                 <tr>
-                  <th></th>
-                  <th>Place</th>
-                  <th>Rated</th>
-                  <th>Reach them</th>
-                  <th>Away</th>
+                  <th className="w-[44px]">
+                    <span className="sr-only">Add</span>
+                  </th>
+                  <th>Stay</th>
+                  <th className="hidden md:table-cell">Rated</th>
+                  <th className="hidden md:table-cell">Away</th>
+                  <th className="hidden md:table-cell">Reach it</th>
                 </tr>
               </thead>
               <tbody>
-                {found.map((r) => (
-                  <tr key={r.id} className={r.have ? "opacity-60" : ""}>
-                    <td>
-                      {r.have ? null : (
-                        <input
-                          type="checkbox"
-                          aria-label={`Add ${r.name}`}
-                          checked={picked.has(r.id)}
-                          onChange={(e) => {
-                            const next = new Set(picked);
-                            if (e.target.checked) next.add(r.id);
-                            else next.delete(r.id);
-                            setPicked(next);
-                          }}
-                        />
-                      )}
-                    </td>
-                    <td>
-                      <span className="block font-semibold">
+                {found.map((r) => {
+                  const rated = r.rating ? `${r.rating.toFixed(1)} (${r.ratingCount ?? 0})` : null;
+                  const links = (
+                    <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                      {r.phone ? <a href={`tel:${r.phone.replace(/\s/g, "")}`}>{r.phone}</a> : <span className="text-staletext">No phone</span>}
+                      {r.phone ? (
+                        <a href={ask(r)} target="_blank" rel="noreferrer" className="font-semibold text-flame">
+                          Ask for prices
+                        </a>
+                      ) : null}
+                      {r.website ? (
+                        <a href={r.website} target="_blank" rel="noreferrer" className="font-semibold text-flame">
+                          Website
+                        </a>
+                      ) : null}
+                      {r.googleMapsUri ? (
+                        <a href={r.googleMapsUri} target="_blank" rel="noreferrer" className="font-semibold text-flame">
+                          Map
+                        </a>
+                      ) : null}
+                    </span>
+                  );
+                  return (
+                    <tr key={r.id} className={r.have ? "adm-dim" : ""}>
+                      <td>
                         {r.have ? (
-                          <Link href={`/admin/stays/${r.have}`} className="text-flame">
-                            {r.name}
-                          </Link>
+                          <AdminIcon name="check" size={16} />
                         ) : (
-                          r.name
+                          <input type="checkbox" className="h-[17px] w-[17px]" aria-label={`Add ${r.name}`} checked={picked.has(r.id)} onChange={(e) => tick(r.id, e.target.checked)} />
                         )}
-                      </span>
-                      <span className="block text-[12.5px] text-mutedbrown">
-                        {kindLabel(r.kind)} · {r.address}
-                        {r.have ? " · already a stay" : ""}
-                      </span>
-                    </td>
-                    <td className="whitespace-nowrap text-[13px]">{r.rating ? `${r.rating.toFixed(1)} (${r.ratingCount ?? 0})` : "–"}</td>
-                    <td className="text-[13px]">
-                      <span className="flex flex-wrap gap-x-3 gap-y-1">
-                        {r.phone ? <a href={`tel:${r.phone.replace(/\s/g, "")}`}>{r.phone}</a> : <span className="text-staletext">no phone</span>}
-                        {r.phone ? (
-                          <a href={ask(r)} target="_blank" rel="noreferrer" className="font-semibold text-flame">
-                            Ask for rates
-                          </a>
-                        ) : null}
-                        {r.website ? (
-                          <a href={r.website} target="_blank" rel="noreferrer" className="font-semibold text-flame">
-                            Website
-                          </a>
-                        ) : null}
-                        {r.googleMapsUri ? (
-                          <a href={r.googleMapsUri} target="_blank" rel="noreferrer" className="font-semibold text-flame">
-                            Maps
-                          </a>
-                        ) : null}
-                      </span>
-                    </td>
-                    <td className="whitespace-nowrap font-mono text-[13px]">{r.km} km</td>
-                  </tr>
-                ))}
-                {!found.length ? (
-                  <tr>
-                    <td colSpan={5} className="py-8 text-center text-mutedbrown">
-                      Google lists no places to stay near {place?.name}.
-                    </td>
-                  </tr>
-                ) : null}
+                      </td>
+                      <td>
+                        {r.have ? (
+                          <AdminLink href={`/admin/stays/${r.have}`} className="font-semibold underline-offset-2 hover:underline">
+                            {r.name}
+                          </AdminLink>
+                        ) : (
+                          <span className="font-semibold">{r.name}</span>
+                        )}
+                        <div className="text-[12.5px] text-mutedbrown">
+                          {[r.have ? "Already here" : null, kindLabel(r.kind), r.address].filter(Boolean).join(" · ")}
+                          <span className="md:hidden"> · {[rated, `${r.km} km`].filter(Boolean).join(" · ")}</span>
+                        </div>
+                        <div className="mt-1 text-[13px] md:hidden">{links}</div>
+                      </td>
+                      <td className="hidden whitespace-nowrap tabular-nums md:table-cell">{rated ?? <span className="text-mutedbrown">–</span>}</td>
+                      <td className="hidden whitespace-nowrap tabular-nums md:table-cell">{r.km} km</td>
+                      <td className="hidden text-[13px] md:table-cell">{links}</td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
-          </div>
+          </TableBox>
         </>
-      ) : null}
-    </div>
+      )}
+    </>
   );
 }

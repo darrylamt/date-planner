@@ -346,11 +346,15 @@ export async function POST(req: Request) {
   const gone = ((had ?? []) as { id: string }[]).map((r) => r.id).filter((id) => !keep.has(id));
   if (gone.length) await db.from("stay_rooms").delete().in("id", gone);
   const now = new Date().toISOString();
-  for (const [i, r] of body.rooms.entries()) {
-    const row = { ...r, venue_id: venueId, sort: i, updated_at: now };
-    const { error } = r.id ? await db.from("stay_rooms").update(row).eq("id", r.id).eq("venue_id", venueId) : await db.from("stay_rooms").insert(row);
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  }
+  // All at once: each says its own place in the list, and one after another a big hotel took seconds.
+  const saved = await Promise.all(
+    body.rooms.map((r, i) => {
+      const row = { ...r, venue_id: venueId, sort: i, updated_at: now };
+      return r.id ? db.from("stay_rooms").update(row).eq("id", r.id).eq("venue_id", venueId) : db.from("stay_rooms").insert(row);
+    })
+  );
+  const failed = saved.find((x) => x.error)?.error;
+  if (failed) return NextResponse.json({ error: failed.message }, { status: 500 });
 
   if (!gate.isAdmin) {
     await db.from("staff_edits").insert({

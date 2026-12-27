@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { adminAccess, allows, homeFor, signedIn, type StaffRole } from "./staff";
+import { adminAccess, allows, homeFor, signedIn, wayIn, type StaffRole } from "./staff";
 import { NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/server";
 
@@ -93,11 +93,9 @@ export async function requireStaff(roles: readonly StaffRole[]): Promise<
  */
 export async function adminDataClient(roles: readonly StaffRole[] = []) {
   const access = await adminAccess();
-  if (!access) {
-    // The layout redirects first; reaching here means that broke, and refusing
-    // loudly beats handing back a service-role client on an unverified request.
-    throw new Error("adminDataClient called without an admin session");
-  }
+  // Nobody signed in, or somebody with no access. The layout sends them away too, but a page is drawn beside
+  // its layout, not after it: this stops here, before there is a service-role client to hand back.
+  if (!access) redirect(await wayIn());
   if (!allows(access, roles)) redirect(homeFor(access));
   return createServiceClient();
 }

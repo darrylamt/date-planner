@@ -1,5 +1,6 @@
-import { cloneElement, isValidElement, useId, type ReactElement, type ReactNode } from "react";
+import { cloneElement, isValidElement, useEffect, useId, useState, type ReactElement, type ReactNode } from "react";
 import { Help } from "./Help";
+import { todayIso } from "./dates";
 
 /**
  * A name and its box, and a "?" on the few that need explaining. The name is
@@ -73,5 +74,42 @@ export function Choices({ options, on, onToggle }: { options: { id: string; labe
         </button>
       ))}
     </div>
+  );
+}
+
+/** The day somebody last made sure of it, and a press for today. */
+export function CheckedOn({ value, onChange, label = "Checked on", help }: { value: string; onChange: (day: string) => void; label?: string; help?: ReactNode }) {
+  return (
+    <Field label={label} help={help}>
+      <div className="flex gap-2">
+        <input type="date" className="inp min-w-0 flex-1" aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} />
+        <button type="button" className="btn2 !h-[38px] px-3 text-[13.5px]" onClick={() => onChange(todayIso())}>
+          Today
+        </button>
+      </div>
+    </Field>
+  );
+}
+
+/** A box for a number that may not be known: empty is null, and "12." stays as typed on its way to 12.50. */
+export function NumberBox({ value, onChange, label, placeholder, whole }: { value: number | null; onChange: (n: number | null) => void; label: string; placeholder?: string; whole?: boolean }) {
+  const [text, setText] = useState(value == null ? "" : String(value));
+  useEffect(() => {
+    setText((t) => ((t.trim() === "" ? null : Number(t)) === value ? t : value == null ? "" : String(value)));
+  }, [value]);
+  return (
+    <input
+      className="inp tabular-nums"
+      inputMode={whole ? "numeric" : "decimal"}
+      aria-label={label}
+      placeholder={placeholder}
+      value={text}
+      onChange={(e) => {
+        const typed = e.target.value.replace(whole ? /\D/g : /[^\d.]/g, "");
+        if (typed && Number.isNaN(Number(typed))) return;
+        setText(typed);
+        onChange(typed === "" ? null : Number(typed));
+      }}
+    />
   );
 }

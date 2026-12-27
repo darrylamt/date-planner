@@ -91,9 +91,9 @@ export const VENUES_FOR_READY = 6;
 export const DAY_TRIP_KM = 80;
 export function missingFor(c: { pricedStays: number; routes: number; venues: number }): string[] {
   const out: string[] = [];
-  if (c.pricedStays < 1) out.push("a stay with rates");
+  if (c.pricedStays < 1) out.push("a stay with a price");
   if (c.routes < 1) out.push("a way there");
-  if (c.venues < VENUES_FOR_READY) out.push(`${VENUES_FOR_READY - c.venues} more places to go`);
+  if (c.venues < VENUES_FOR_READY) out.push(VENUES_FOR_READY - c.venues === 1 ? "1 more place to go" : `${VENUES_FOR_READY - c.venues} more places to go`);
   return out;
 }
 
