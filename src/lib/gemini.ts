@@ -1,3 +1,5 @@
+import { headers } from "next/headers";
+
 /**
  * Gemini on Google AI Studio's free tier (GEMINI_API_KEY), for the jobs that
  * read pictures and tidy the catalogue: menus, event posters, venue copy.
@@ -27,6 +29,34 @@ export const GEMINI_MODELS = [
 
 /** Cheaper first, for small text jobs that do not need the best eyes. */
 export const GEMINI_LIGHT_MODELS = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemma-4-31b-it", "gemini-3.8-flash"];
+
+/**
+ * Whether Google's free tier may be used for whoever is asking.
+ *
+ * Its terms (in force since 23 March 2026, read 27 Dec 2026) allow only the
+ * paid service for people in the European Economic Area, Switzerland and the
+ * UK, and Duro is on sale there. Asked wherever a person's own request would
+ * reach Gemini: the plan check (planCheck.ts) and what venues and planners
+ * have read for them (aiAllowance.ts). The nightly jobs and the scripts serve
+ * nobody in particular, and have no country to ask about.
+ *
+ * Vercel puts the country on every request. With the EU's outermost regions,
+ * which are in the Union under country codes of their own. If the key ever
+ * moves to a paid plan, set GEMINI_PAID=1 and everybody is checked again.
+ */
+const PAID_SERVICE_ONLY = new Set(
+  "AT BE BG HR CY CZ DK EE FI FR DE GR HU IE IT LV LT LU MT NL PL PT RO SK SI ES SE IS LI NO CH GB AX GF GP MF MQ RE YT".split(" ")
+);
+
+export function freeTierAllowed(): boolean {
+  if (process.env.GEMINI_PAID === "1") return true;
+  try {
+    return !PAID_SERVICE_ONLY.has((headers().get("x-vercel-ip-country") ?? "").toUpperCase());
+  } catch {
+    // Not inside a request: a script or a build.
+    return true;
+  }
+}
 
 export type GeminiPart = { inline: { mime: string; data: Buffer } } | { text: string };
 

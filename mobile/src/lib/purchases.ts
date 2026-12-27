@@ -141,11 +141,20 @@ export async function adoptPurchases(): Promise<void> {
   }
 }
 
+/** One length of a plan: a month of it, a year of it. */
 export interface Offer {
+  /** "Yearly", "Monthly": what to call it beside the others. */
+  name: string;
   /** What the store says it costs, already in the viewer's currency. */
   priceString: string;
-  /** "1 month", for the renewal sentence. */
+  /** "month", "3 months": for the renewal sentence, after "per". */
   period: string;
+  /** The same beside a price: "a month", "every 3 months". */
+  each: string;
+  /** What it comes to by the month, as the store writes it. Null for a month or less. An aside: what is charged is priceString. */
+  perMonth: string | null;
+  /** How much less it is than paying by the month for as long, in whole percent. Null with no monthly plan beside it. */
+  saves: number | null;
   /** Days of free trial, 0 when there is none. Shown before the price. */
   trialDays: number;
   /**
@@ -158,34 +167,43 @@ export interface Offer {
   raw: unknown;
 }
 
+/** The lengths a store sells, which it writes as ISO periods. */
+const LENGTHS: Record<string, { name: string; period: string; months: number }> = {
+  P1W: { name: "Weekly", period: "week", months: 0.25 },
+  P1M: { name: "Monthly", period: "month", months: 1 },
+  P2M: { name: "Every 2 months", period: "2 months", months: 2 },
+  P3M: { name: "Every 3 months", period: "3 months", months: 3 },
+  P6M: { name: "Every 6 months", period: "6 months", months: 6 },
+  P1Y: { name: "Yearly", period: "year", months: 12 },
+};
+/** Two of them can be written another way. */
+const ALSO: Record<string, string> = { P7D: "P1W", P12M: "P1Y" };
+const lengthOf = (iso: string | null | undefined) => LENGTHS[ALSO[iso ?? ""] ?? iso ?? ""] ?? LENGTHS.P1M;
+
 /**
- * What is on sale, as the store describes it.
+ * What is on sale, as the store describes it: every length of the plan,
+ * longest first. Empty when there is nothing to sell, or no reaching the store.
  *
  * Never a hardcoded price. App Review rejects a paywall showing a figure that
  * disagrees with the store, and it would disagree the moment anybody opened it
  * outside Ghana or the price changed.
+ *
+ * Until 27 Dec 2026 only the first package in RevenueCat's list was read, so
+ * phones that have not updated still show that one alone: keep Monthly at the
+ * top of the list there. This puts them in order itself.
  */
-export async function fetchOffer(of: Product = "pro"): Promise<Offer | null> {
-  if (!Purchases || !API_KEY) return null;
+export async function fetchOffers(of: Product = "pro"): Promise<Offer[]> {
+  if (!Purchases || !API_KEY) return [];
 
   try {
     const offerings = await Purchases.default.getOfferings();
-    // Pro is the current offering; the group plan is asked for by name, and is null until it is on sale.
-    const pkg = (of === "group" ? offerings.all?.[GROUP_ENTITLEMENT] : offerings.current)?.availablePackages?.[0];
-    if (!pkg) return null;
-
-    const product = pkg.product as {
-      identifier: string;
-      priceString: string;
-      subscriptionPeriod?: string | null;
-      introPrice?: {
-        periodNumberOfUnits?: number;
-        periodUnit?: string;
-        price?: number;
-        priceString?: string;
-        cycles?: number;
-      } | null;
-    };
+    // Pro is the current offering; the group plan is asked for by name, and is not there until it is on sale.
+    const packages = (of === "group" ? offerings.all?.[GROUP_ENTITLEMENT] : offerings.current)?.availablePackages ?? [];
+    const plans = packages
+      .map((pkg) => ({ pkg, product: pkg.product, length: lengthOf(pkg.product.subscriptionPeriod) }))
+      // One of each length, the first listed: two monthly plans would be a slip in the dashboard, not a choice.
+      .filter((p, i, all) => all.findIndex((q) => q.length === p.length) === i)
+      .sort((a, b) => b.length.months - a.length.months);
 
     /*
      * Whatever the paywall says must be what Apple's sheet then says. With an
@@ -196,34 +214,48 @@ export async function fetchOffer(of: Product = "pro"): Promise<Offer | null> {
      * ID that is still eligible. Unknown counts as not, so a doubt shows the
      * regular price, never a cheaper one that would not be charged.
      */
-    let intro = product.introPrice ?? null;
-    if (intro) {
-      try {
-        const eligibility = await Purchases.default.checkTrialOrIntroductoryPriceEligibility([product.identifier]);
-        if (eligibility[product.identifier]?.status !== ELIGIBLE) intro = null;
-      } catch {
-        intro = null;
-      }
-    }
+    const started = plans.filter((p) => p.product.introPrice).map((p) => p.product.identifier);
+    const eligible = started.length ? await Purchases.default.checkTrialOrIntroductoryPriceEligibility(started).catch(() => null) : null;
+    const monthly = plans.find((p) => p.length === LENGTHS.P1M)?.product.price;
 
-    // A free start is a trial; a cheaper one is an offer, said as one.
-    const free = intro != null && Number(intro.price ?? -1) === 0;
-    const trialDays = free ? daysIn(intro!.periodUnit, intro!.periodNumberOfUnits) : 0;
-    const paid =
-      intro && !free && intro.priceString
-        ? { priceString: intro.priceString, span: introSpan(intro.periodUnit, (intro.periodNumberOfUnits ?? 1) * (intro.cycles ?? 1)) }
-        : null;
-
-    return {
-      priceString: product.priceString,
-      period: describePeriod(product.subscriptionPeriod),
-      trialDays,
-      intro: paid,
-      raw: pkg,
-    };
+    return plans.map(({ pkg, product, length }) => {
+      const intro = eligible?.[product.identifier]?.status === ELIGIBLE ? product.introPrice : null;
+      // A free start is a trial; a cheaper one is an offer, said as one.
+      const free = intro != null && Number(intro.price ?? -1) === 0;
+      // Rounded down, never up: "Save 50%" over 49.9% would be a claim that isn't true.
+      const less = monthly && length.months > 1 ? Math.floor((1 - product.price / (monthly * length.months)) * 100 + 1e-6) : 0;
+      return {
+        name: length.name,
+        priceString: product.priceString,
+        period: length.period,
+        each: /^\d/.test(length.period) ? `every ${length.period}` : `a ${length.period}`,
+        perMonth: length.months > 1 ? (product.pricePerMonthString ?? null) : null,
+        saves: less > 0 ? less : null,
+        trialDays: free ? daysIn(intro.periodUnit, intro.periodNumberOfUnits) : 0,
+        intro:
+          intro && !free && intro.priceString
+            ? { priceString: intro.priceString, span: introSpan(intro.periodUnit, (intro.periodNumberOfUnits ?? 1) * (intro.cycles ?? 1)) }
+            : null,
+        raw: pkg,
+      };
+    });
   } catch {
-    return null;
+    return [];
   }
+}
+
+/** "7 days", "1 day". */
+export const daysOf = (n: number) => `${n} day${n === 1 ? "" : "s"}`;
+
+/**
+ * What will be charged, in the order it happens: "7 days free, then $23.99
+ * per year". In words beside every button that buys, because App Review looks
+ * for the length and the price there without a tap (3.1.2).
+ */
+export function termsOf(o: Offer): string {
+  const then = `${o.priceString} per ${o.period}`;
+  if (o.trialDays > 0) return `${daysOf(o.trialDays)} free, then ${then}`;
+  return o.intro ? `${o.intro.priceString} for the first ${o.intro.span}, then ${then}` : then;
 }
 
 export type PurchaseResult = "bought" | "cancelled" | "failed" | "unavailable";
@@ -280,24 +312,6 @@ function introSpan(unit: string | undefined, count: number): string {
   return count === 1 ? word : `${count} ${word}s`;
 }
 
-/** "P1M" → "month", for a sentence rather than a label. */
-function describePeriod(iso: string | null | undefined): string {
-  switch (iso) {
-    case "P1W":
-      return "week";
-    case "P1M":
-      return "month";
-    case "P3M":
-      return "3 months";
-    case "P6M":
-      return "6 months";
-    case "P1Y":
-      return "year";
-    default:
-      return "month";
-  }
-}
-
 /** What Apple says about a subscription, for the subscribed page. */
 export interface Membership {
   /** False once it has been cancelled: it runs to `until` and stops. */
@@ -308,6 +322,10 @@ export interface Membership {
   /** Apple could not take the last payment and is retrying. */
   billingIssue: boolean;
 }
+
+/** The day a plan renews or runs out. With the year when it is not this one: a yearly plan's day is a year away. */
+export const renewalDay = (d: Date) =>
+  d.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: d.getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
 
 /**
  * When the subscription renews, or ends if cancelled. Null when it cannot be

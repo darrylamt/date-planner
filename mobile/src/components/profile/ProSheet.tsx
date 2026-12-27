@@ -8,7 +8,7 @@ import { menusFree } from "../../lib/freeMenus";
 import { useReducedMotion } from "../motion";
 import { GUTTER, HAIRLINE, radius, space } from "../../theme";
 import { useTheme } from "../../lib/useTheme";
-import { configurePurchases, membership, restore, purchasesAvailable, type Membership } from "../../lib/purchases";
+import { configurePurchases, membership, renewalDay, restore, purchasesAvailable, type Membership } from "../../lib/purchases";
 import { NativeSheet } from "../native/NativeSheet";
 import { BILLER, MANAGE_URL, STORE, STORE_ACCOUNT } from "../../lib/store";
 
@@ -198,13 +198,11 @@ export function ProSheet({
   );
 }
 
-const day = (d: Date) => d.toLocaleDateString("en-GB", { day: "numeric", month: "long" });
-
 /** Where the subscription stands, in a line. */
 function standing(m: Membership | null): string {
   if (!m) return "Thank you for backing Duro!";
   if (m.billingIssue) return `${BILLER} is retrying your last payment.`;
   if (!m.until) return "Thank you for backing Duro!";
-  if (!m.renews) return `Cancelled. You keep everything until ${day(m.until)}.`;
-  return m.intro ? `Your first period ends ${day(m.until)}, then it renews.` : `Renews ${day(m.until)}.`;
+  if (!m.renews) return `Cancelled. You keep everything until ${renewalDay(m.until)}.`;
+  return m.intro ? `Your first period ends ${renewalDay(m.until)}, then it renews.` : `Renews ${renewalDay(m.until)}.`;
 }

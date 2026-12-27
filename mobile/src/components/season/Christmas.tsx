@@ -12,7 +12,7 @@ import Animated, {
   withSpring,
   withTiming,
 } from "react-native-reanimated";
-import Svg, { Circle, Defs, G, Path, Pattern, Polygon, Rect } from "react-native-svg";
+import Svg, { Circle, Defs, G, LinearGradient, Path, Pattern, Polygon, RadialGradient, Rect, Stop } from "react-native-svg";
 import { useLook } from "../../lib/appearance";
 import { daysToChristmas, FESTIVE, useSeason, type SeasonDay } from "../../lib/season";
 import { useReducedMotion } from "../motion";
@@ -290,7 +290,8 @@ export function ChristmasCard({ day, onPlan }: { day: SeasonDay; onPlan: () => v
             {words.title}
           </Display>
         )}
-        <Body size={14} weight="500" color={XMAS.icing} style={{ opacity: 0.85 }}>
+        {/* Clear of the canes, like the title: they reach down beside its first line too. */}
+        <Body size={14} weight="500" color={XMAS.icing} style={{ opacity: 0.85, paddingRight: 48 }}>
           {words.sub}
         </Body>
         <Pressable
@@ -336,55 +337,80 @@ export function SeasonSnow() {
   return <Snowfall height={height} count={26} />;
 }
 
-const RIBBONS = {
-  red: { fill: "#D7263D", dark: "#8E1325" },
-  green: { fill: "#23915A", dark: "#135A36" },
-} as const;
-
-/** A bow: two loops, two tails and a knot. */
-export function Bow({ width = 54, tone = "red" }: { width?: number; tone?: keyof typeof RIBBONS }) {
-  const r = RIBBONS[tone];
-  return (
-    <Svg width={width} height={width * (44 / 60)} viewBox="0 0 60 44">
-      <Path d="M28 22 L17 42 L23 40 L25 44 L31 24 Z" fill={r.fill} stroke={r.dark} strokeWidth="1" />
-      <Path d="M32 22 L43 42 L37 40 L35 44 L29 24 Z" fill={r.fill} stroke={r.dark} strokeWidth="1" />
-      <Path d="M30 21 C18 3 1 7 7 21 C1 34 18 37 30 21 Z" fill={r.fill} stroke={r.dark} strokeWidth="1.2" />
-      <Path d="M30 21 C42 3 59 7 53 21 C59 34 42 37 30 21 Z" fill={r.fill} stroke={r.dark} strokeWidth="1.2" />
-      <Path d="M28 20 C20 12 12 12 12 20" stroke={r.dark} strokeWidth="1.4" fill="none" strokeLinecap="round" />
-      <Path d="M32 20 C40 12 48 12 48 20" stroke={r.dark} strokeWidth="1.4" fill="none" strokeLinecap="round" />
-      <Rect x="25" y="14" width="10" height="14" rx="4" fill={r.fill} stroke={r.dark} strokeWidth="1.2" />
-    </Svg>
-  );
+/** Where the wire, the sockets and the bulbs go along the top of a photo this wide. */
+function hang(width: number, index: number) {
+  const top = 2;
+  const swags = Math.max(1, Math.round(width / 110));
+  const step = width / swags;
+  const per = Math.max(4, Math.round(step / 25));
+  const lean = [0, 2.5, 1, 3.5][index % 4];
+  const n = (v: number) => v.toFixed(1);
+  const bulbs: { x: number; y: number }[] = [];
+  let wire = `M0 ${top}`;
+  let sockets = "";
+  let glass = "";
+  for (let k = 0; k < swags; k += 1) {
+    const pull = top + 2 * (k % 2 === 0 ? 11 + lean : 8.5);
+    wire += ` Q${n(step * (k + 0.5))} ${n(pull)} ${n(step * (k + 1))} ${top}`;
+    for (let i = 0; i < per; i += 1) {
+      const t = (i + 0.5) / per;
+      const x = step * (k + t);
+      const onWire = top * ((1 - t) ** 2 + t ** 2) + 2 * t * (1 - t) * pull;
+      const y = onWire + 6;
+      sockets += `M${n(x)} ${n(onWire)}v3`;
+      glass += `M${n(x - 2.7)} ${n(y)}a2.7 3.6 0 1 0 5.4 0a2.7 3.6 0 1 0 -5.4 0`;
+      bulbs.push({ x, y });
+    }
+  }
+  return { wire, sockets, glass, bulbs };
 }
 
+/** As far down as the light reaches: only this much of the photo is drawn over. */
+const LIT = 58;
+
 /**
- * A gift ribbon over a card's photo in the season: one band down, one across,
- * gold-edged, and a bow where they cross. `index` turns the bands red or
- * green and left or right, so a grid looks wrapped by hand rather than
- * stamped. Lay it over the photo inside a view with the photo's rounded
- * corners and overflow hidden.
+ * A string of warm lights along the top of a card's photo in the season
+ * (owner, 27 Dec 2026). It took the place of gift ribbons, which looked bad
+ * and covered what the photo was of. Still, not twinkling: the owner has had
+ * enough animation, and a list full of it would cost every scroll.
+ *
+ * `index` changes how far a string hangs, so a grid looks put up by hand
+ * rather than stamped. `photo` is whether there is one under them: a little
+ * dusk is drawn behind the lights then, which on an empty tile is a smudge.
+ * Lay it inside a view with the photo's rounded corners and overflow hidden.
  */
-export function GiftRibbon({ width, height, index = 0 }: { width: number; height: number; index?: number }) {
-  const row = Math.floor(index / 2);
-  const tone: keyof typeof RIBBONS = (row + index) % 2 === 0 ? "red" : "green";
-  const r = RIBBONS[tone];
-  const band = 11;
-  const x = Math.round(width * (index % 2 === 0 ? 0.72 : 0.28));
-  const y = Math.round(height * 0.24);
-  const bow = Math.min(58, width * 0.36);
+export function FairyLights({ width, index = 0, photo = true }: { width: number; index?: number; photo?: boolean }) {
+  const uid = useId().replace(/[^a-zA-Z0-9]/g, "");
+  const { wire, sockets, glass, bulbs } = useMemo(() => hang(width, index), [width, index]);
   return (
-    <View pointerEvents="none" style={StyleSheet.absoluteFill} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-      <Svg width={width} height={height}>
-        <Rect x={x - band / 2} y={0} width={band} height={height} fill={r.fill} />
-        <Rect x={0} y={y - band / 2} width={width} height={band} fill={r.fill} />
-        <Rect x={x - band / 2} y={0} width={1.2} height={height} fill={XMAS.gold} opacity={0.9} />
-        <Rect x={x + band / 2 - 1.2} y={0} width={1.2} height={height} fill={XMAS.gold} opacity={0.9} />
-        <Rect x={0} y={y - band / 2} width={width} height={1.2} fill={XMAS.gold} opacity={0.9} />
-        <Rect x={0} y={y + band / 2 - 1.2} width={width} height={1.2} fill={XMAS.gold} opacity={0.9} />
+    <View
+      pointerEvents="none"
+      style={{ position: "absolute", left: 0, top: 0, width, height: LIT }}
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+    >
+      <Svg width={width} height={LIT}>
+        <Defs>
+          <LinearGradient id={`dusk${uid}`} x1="0" y1="0" x2="0" y2="1">
+            <Stop offset="0" stopColor="#0B0616" stopOpacity={0.6} />
+            <Stop offset="1" stopColor="#0B0616" stopOpacity={0} />
+          </LinearGradient>
+          <RadialGradient id={`glow${uid}`}>
+            <Stop offset="0" stopColor="#FFE3A0" stopOpacity={1} />
+            <Stop offset="0.25" stopColor="#FFBE45" stopOpacity={0.8} />
+            <Stop offset="0.5" stopColor="#FFAE2B" stopOpacity={0.26} />
+            <Stop offset="1" stopColor="#FFA31C" stopOpacity={0} />
+          </RadialGradient>
+        </Defs>
+        {/* Without it, lights over a bright photo don't look lit. */}
+        {photo ? <Rect width={width} height={LIT} fill={`url(#dusk${uid})`} /> : null}
+        {bulbs.map((b, i) => (
+          <Circle key={i} cx={b.x} cy={b.y} r={13} fill={`url(#glow${uid})`} />
+        ))}
+        <Path d={wire} stroke="#1B120B" strokeOpacity={0.8} strokeWidth={1.2} fill="none" />
+        <Path d={sockets} stroke="#1B120B" strokeWidth={2.6} fill="none" />
+        <Path d={glass} fill="#FFF6DC" />
       </Svg>
-      <View style={{ position: "absolute", left: x - bow / 2, top: y - bow * 0.36 }}>
-        <Bow width={bow} tone={tone} />
-      </View>
     </View>
   );
 }

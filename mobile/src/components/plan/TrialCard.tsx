@@ -36,12 +36,12 @@ export function TrialCard({ onStarted }: { onStarted?: () => void }) {
   return (
     <View style={{ padding: space.lg, gap: space.sm, borderRadius: radius.card, backgroundColor: c.backgroundElement, borderWidth: HAIRLINE, borderColor: c.border }}>
       {state === "done" ? (
-        <Text variant="body">You've got Duro! Pro for 7 days: unlimited Durobot, Surprise mode, and lists and alerts for your starred places. Nothing to pay and nothing to cancel.</Text>
+        <Text variant="body">You've got Duro! Pro for 7 days: 150 messages with Durobot, Surprise mode, and lists and alerts for your starred places. Nothing to pay and nothing to cancel.</Text>
       ) : (
         <>
           <Text variant="headline">Try Duro! Pro free for 7 days</Text>
           <Text variant="subheadline" tone="secondary">
-            Ask Durobot as much as you like, send plans in Surprise mode, and get alerts for places you star. No card, nothing to cancel: it simply ends after a week.
+            Get 150 messages with Durobot, send plans in Surprise mode, and get alerts for places you star. No card, nothing to cancel: it simply ends after a week.
           </Text>
           {state !== "offer" && state !== "busy" ? (
             <Text variant="footnote" style={{ color: c.danger }}>

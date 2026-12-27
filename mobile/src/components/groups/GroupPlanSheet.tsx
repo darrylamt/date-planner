@@ -6,6 +6,7 @@ import { Text } from "../Text";
 import { Symbol } from "../Symbol";
 import { Button } from "../Button";
 import { SkeletonOffer } from "../Skeleton";
+import { PlanPicker } from "../PlanPicker";
 import { GUTTER, HAIRLINE, radius, space } from "../../theme";
 import { useTheme } from "../../lib/useTheme";
 import { useLook } from "../../lib/appearance";
@@ -13,7 +14,7 @@ import { NativeSheet } from "../native/NativeSheet";
 import { Display } from "../look";
 import { BILLER, CANCEL_SHORT, MANAGE_URL, STORE_ACCOUNT } from "../../lib/store";
 import { SITE_URL } from "../../lib/site";
-import { configurePurchases, fetchOffer, membership, purchase, purchasesAvailable, restore, type Membership, type Offer } from "../../lib/purchases";
+import { configurePurchases, fetchOffers, membership, purchase, purchasesAvailable, renewalDay, restore, termsOf, type Membership, type Offer } from "../../lib/purchases";
 import { changeRoom, type GroupPlan } from "../../lib/rooms";
 import { refreshGroups } from "../../lib/groupList";
 import { rereadDetails } from "../../lib/roomLive";
@@ -52,6 +53,8 @@ export function GroupPlanSheet({
   const look = useLook();
   const insets = useSafeAreaInsets();
   const [plan, setPlan] = useState<GroupPlan | null>(null);
+  const [offers, setOffers] = useState<Offer[]>([]);
+  /** The one chosen: the longest to begin with. */
   const [offer, setOffer] = useState<Offer | null>(null);
   const [member, setMember] = useState<Membership | null>(null);
   const [loading, setLoading] = useState(true);
@@ -69,10 +72,11 @@ export function GroupPlanSheet({
     let on = true;
     void (async () => {
       const [groups] = await Promise.all([refreshGroups({ force: true }), configurePurchases()]);
-      const [found, has] = await Promise.all([fetchOffer("group"), groups.plan?.active ? membership("group") : null]);
+      const [found, has] = await Promise.all([fetchOffers("group"), groups.plan?.active ? membership("group") : null]);
       if (!on) return;
       setPlan(groups.plan);
-      setOffer(found);
+      setOffers(found);
+      setOffer(found[0] ?? null);
       setMember(has);
       setLoading(false);
     })();
@@ -155,7 +159,7 @@ export function GroupPlanSheet({
   const active = plan?.active ?? false;
   const covering = plan?.covering ?? 0;
   const covers = plan?.covers ?? GROUPS;
-  const until = plan?.until ? new Date(plan.until).toLocaleDateString("en-GB", { day: "numeric", month: "long" }) : null;
+  const until = plan?.until ? renewalDay(new Date(plan.until)) : null;
 
   return (
     <NativeSheet visible={visible} onClose={onClose} detents={["large"]}>
@@ -205,21 +209,7 @@ export function GroupPlanSheet({
             </View>
           ) : offer ? (
             <View>
-              <View style={{ alignItems: "center" }}>
-                <View style={{ flexDirection: "row", alignItems: "baseline", gap: space.xs }}>
-                  <Text variant="title1" weight="800">
-                    {offer.trialDays > 0 ? "Free" : offer.intro ? offer.intro.priceString : offer.priceString}
-                  </Text>
-                  <Text variant="subheadline" tone="secondary">
-                    {offer.trialDays > 0 ? `for ${offer.trialDays} days` : offer.intro ? `for the first ${offer.intro.span}` : `per ${offer.period}`}
-                  </Text>
-                </View>
-                {offer.trialDays > 0 || offer.intro ? (
-                  <Text variant="footnote" tone="secondary" style={{ marginTop: 2 }}>
-                    {`then ${offer.priceString} per ${offer.period}`}
-                  </Text>
-                ) : null}
-              </View>
+              <PlanPicker offers={offers} chosen={offer} onChoose={setOffer} disabled={busy !== null} />
               <Button
                 title={busy === "buy" ? "One moment…" : room ? `Pay for ${room.name}` : "Get the group plan"}
                 onPress={() => void buy()}
@@ -229,7 +219,7 @@ export function GroupPlanSheet({
               />
               {/* The length, the price and that it continues: in the sentence, as App Review asks (3.1.2). */}
               <Text variant="caption1" tone="tertiary" center style={{ marginTop: space.sm }}>
-                {`${offer.priceString} per ${offer.period} for one person; the group pays nothing else. Renews automatically until cancelled. Cancel any time ${CANCEL_SHORT}. ${BILLER} takes the payment.`}
+                {`${termsOf(offer)} for one person; the group pays nothing else. Renews automatically until cancelled. Cancel any time ${CANCEL_SHORT}. ${BILLER} takes the payment.`}
               </Text>
             </View>
           ) : (

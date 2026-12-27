@@ -9,7 +9,7 @@ import { SectionHeading } from "./SectionHeading";
 import { useTheme } from "../../lib/useTheme";
 import { fetchFeatured, type FeaturedVenue } from "../../lib/data";
 import { useSeason } from "../../lib/season";
-import { GiftRibbon } from "../season/Christmas";
+import { FairyLights } from "../season/Christmas";
 
 /**
  * A few places worth knowing about this week.
@@ -127,12 +127,8 @@ function Card({ row, index }: { row: FeaturedVenue; index: number }) {
             <Symbol name="fork.knife" size={22} color={c.textTertiary} />
           </View>
         )}
-        {/* At Christmas, wrapped like a present: a ribbon and a bow over the picture. */}
-        {christmas ? (
-          <View pointerEvents="none" style={{ position: "absolute", left: 0, top: 0, width: 232, height: 116 }}>
-            <GiftRibbon width={232} height={116} index={index} />
-          </View>
-        ) : null}
+        {/* At Christmas, lights along the top of the picture. */}
+        {christmas ? <FairyLights width={232} index={index} photo={!!row.image_url} /> : null}
 
         <View style={{ padding: space.md, gap: 3 }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: space.xs }}>

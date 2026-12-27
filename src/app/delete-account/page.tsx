@@ -51,7 +51,7 @@ export default function DeleteAccountPage() {
         <p className="mt-2 text-body">
           Deleting your account does not cancel Duro Pro or a group plan, because Apple or Google holds it. On Android: Play Store app
           → your profile → <strong>Payments &amp; subscriptions</strong> → Subscriptions. On iPhone: Settings → your name →
-          Subscriptions. If you subscribed on our website, cancel it there, while you can still sign in.
+          Subscriptions. If you subscribed on our website, deleting your account cancels that for you.
         </p>
       </section>
 

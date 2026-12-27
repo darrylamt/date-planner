@@ -226,7 +226,9 @@ export default function PrivacyPage() {
           and say if something does not fit. It is never sent your name, who the
           plan is for, or anything you wrote in your own words. It is
           Google&apos;s free service, so Google may use what it is sent to
-          improve its products, and its reviewers may read it.
+          improve its products, and its reviewers may read it. If you plan from
+          the European Economic Area, the UK or Switzerland, this check is left
+          out and nothing is sent.
         </p>
         <p>
           <strong>The companies that run parts of Duro for us.</strong> Our
@@ -277,13 +279,14 @@ export default function PrivacyPage() {
           still closed.
         </p>
         <p>
-          Deleting your account does not cancel a subscription, to Duro Pro or
-          for a group, because Apple or Google holds it rather than us. Cancel it
-          first: on an iPhone, in Settings, under your name, then Subscriptions;
-          on Android, in the Play Store app, under your profile, then Payments
-          &amp; subscriptions. If you subscribed on our website, cancel it there
-          first, while you can still sign in. A group you were paying for stays
-          there for the others to read, and somebody else can take over paying.
+          Deleting your account does not cancel a subscription bought in the App
+          Store or on Google Play, to Duro Pro or for a group, because Apple or
+          Google holds it rather than us. Cancel it first: on an iPhone, in
+          Settings, under your name, then Subscriptions; on Android, in the Play
+          Store app, under your profile, then Payments &amp; subscriptions. If you
+          subscribed on our website, we cancel that for you before anything is
+          deleted. A group you were paying for stays there for the others to
+          read, and somebody else can take over paying.
         </p>
         <p>
           If you cannot get into the app, email{" "}

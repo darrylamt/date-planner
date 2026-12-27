@@ -352,20 +352,6 @@ export default function Home() {
                 <HowStep n="3" title="Get the whole outing, priced" body="Back-to-back stops from real menus, inside your budget." />
               </View>
             ) : null}
-
-            <View style={{ paddingHorizontal: GUTTER, marginTop: 28, flexDirection: "row", gap: 10, flexWrap: "wrap" }}>
-              <SmallLink
-                label="Split a bill"
-                onPress={() => {
-                  setBillSource(null);
-                  router.push("/split");
-                }}
-              />
-            </View>
-
-            <Body size={12} tone="tertiary" style={{ paddingHorizontal: GUTTER, marginTop: 28 }}>
-              Menu prices come from our catalogue and can change. Transport is always an estimate.
-            </Body>
           </>
         ) : null}
       </ScrollView>
@@ -479,29 +465,5 @@ function HowStep({ n, title, body }: { n: string; title: string; body: string })
         </Body>
       </View>
     </View>
-  );
-}
-
-function SmallLink({ label, onPress }: { label: string; onPress: () => void }) {
-  const look = useLook();
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      style={({ pressed }) => ({
-        height: 38,
-        paddingHorizontal: 14,
-        borderRadius: 19,
-        borderWidth: 1,
-        borderColor: look.tileEdge,
-        justifyContent: "center",
-        alignSelf: "flex-start",
-        opacity: pressed ? 0.7 : 1,
-      })}
-    >
-      <Body size={14} weight="600">
-        {label}
-      </Body>
-    </Pressable>
   );
 }

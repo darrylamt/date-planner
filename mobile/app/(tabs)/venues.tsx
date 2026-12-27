@@ -22,7 +22,7 @@ import { record } from "../../src/lib/usage";
 import { Body, Display, KenteBand } from "../../src/components/look";
 import { useLook } from "../../src/lib/appearance";
 import { useSeason } from "../../src/lib/season";
-import { CandyCaneBand, festiveInk, GiftRibbon } from "../../src/components/season/Christmas";
+import { CandyCaneBand, FairyLights, festiveInk } from "../../src/components/season/Christmas";
 
 /** Further than this from every place we hold, "near me" is not a useful question. */
 const TOO_FAR_KM = 100;
@@ -48,7 +48,7 @@ export default function Venues() {
   const c = useTheme();
   const look = useLook();
   const insets = useSafeAreaInsets();
-  // At Christmas every card is wrapped: a ribbon and a bow over the photo (owner, 9 Dec).
+  // At Christmas every photo has lights along the top (owner, 27 Dec: not the gift ribbons it had).
   const christmas = useSeason().season === "christmas";
   const ink = festiveInk(look.scheme);
   const [venues, setVenues] = useState<VenueListing[] | null>(null);
@@ -320,7 +320,7 @@ function Card({ v, index, price, from, christmas, onOpen }: { v: VenueListing; i
         }}
       >
         {v.image_url ? <Image source={{ uri: v.image_url }} style={{ width: w, height: h }} contentFit="cover" transition={150} /> : <Symbol name="building.2" size={28} color={c.textTertiary} />}
-        {christmas ? <GiftRibbon width={w} height={h} index={index} /> : null}
+        {christmas ? <FairyLights width={w} index={index} photo={!!v.image_url} /> : null}
       </View>
       <View style={{ gap: 1, paddingHorizontal: 2 }}>
         <Display size={16} weight="700" numberOfLines={2}>

@@ -12,14 +12,17 @@ import { useIsDark, useTheme } from "../../lib/useTheme";
 import { CANCEL_SHORT, STORE_ACCOUNT } from "../../lib/store";
 import {
   configurePurchases,
-  fetchOffer,
+  daysOf,
+  fetchOffers,
   purchase,
   purchasesAvailable,
   restore,
+  termsOf,
   type Offer,
 } from "../../lib/purchases";
 import type { SymbolViewProps } from "expo-symbols";
 import { SkeletonOffer } from "../Skeleton";
+import { PlanPicker } from "../PlanPicker";
 import { MENUS_FREE_LABEL, SAY_MENUS_FREE_UNTIL, menusFree } from "../../lib/freeMenus";
 import { SITE_URL } from "../../lib/site";
 
@@ -156,7 +159,10 @@ export function Paywall({
   accountless?: boolean;
 }) {
   const c = useTheme();
+  const dark = useIsDark();
   const reduced = useReducedMotion();
+  const [offers, setOffers] = useState<Offer[]>([]);
+  /** The one chosen: the longest to begin with, as on the website. */
   const [offer, setOffer] = useState<Offer | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<"buy" | "restore" | null>(null);
@@ -166,9 +172,10 @@ export function Paywall({
     let active = true;
     void (async () => {
       await configurePurchases();
-      const found = await fetchOffer();
+      const found = await fetchOffers();
       if (!active) return;
-      setOffer(found);
+      setOffers(found);
+      setOffer(found[0] ?? null);
       setLoading(false);
     })();
     return () => {
@@ -242,7 +249,7 @@ export function Paywall({
     }
   }
 
-  const trial = offer && offer.trialDays > 0 ? `${offer.trialDays} day${offer.trialDays === 1 ? "" : "s"}` : null;
+  const trial = offer && offer.trialDays > 0 ? daysOf(offer.trialDays) : null;
 
   return (
     <Card>
@@ -283,21 +290,15 @@ export function Paywall({
           <SkeletonOffer />
         ) : offer ? (
           <>
-            {/* The price as the store states it, large, with what follows it. */}
-            <View style={{ alignItems: "center", marginTop: space.xl }}>
-              <View style={{ flexDirection: "row", alignItems: "baseline", gap: space.xs }}>
-                <Text variant="title1" weight="800">
-                  {trial ? "Free" : offer.intro ? offer.intro.priceString : offer.priceString}
-                </Text>
-                <Text variant="subheadline" tone="secondary">
-                  {trial ? `for ${trial}` : offer.intro ? `for the first ${offer.intro.span}` : `per ${offer.period}`}
-                </Text>
-              </View>
-              {trial || offer.intro ? (
-                <Text variant="footnote" tone="secondary" style={{ marginTop: 2 }}>
-                  then {offer.priceString} per {offer.period}
-                </Text>
-              ) : null}
+            {/* The price as the store states it, or one for each length there is. */}
+            <View style={{ marginTop: space.xl }}>
+              <PlanPicker
+                offers={offers}
+                chosen={offer}
+                onChoose={setOffer}
+                disabled={busy !== null}
+                tint={{ edge: dark ? GOLD : GOLD_DEEP, wash: dark ? "rgba(229,176,78,0.14)" : "rgba(229,176,78,0.16)", pill: GOLD, onPill: ON_GOLD }}
+              />
             </View>
 
             <BuyButton
@@ -308,7 +309,7 @@ export function Paywall({
                     ? `Try ${trial} free`
                     : offer.intro
                       ? `Subscribe, ${offer.intro.priceString} for the first ${offer.intro.span}`
-                      : `Subscribe, ${offer.priceString}`
+                      : `Subscribe, ${offer.priceString} ${offer.each}`
               }
               disabled={busy !== null}
               reduced={reduced}
@@ -321,12 +322,7 @@ export function Paywall({
               it continues until cancelled, all visible without tapping anything.
             */}
             <Text variant="caption1" tone="tertiary" center style={{ marginTop: space.sm }}>
-              {trial
-                ? `${trial} free, then ${offer.priceString} per ${offer.period}. `
-                : offer.intro
-                  ? `${offer.intro.priceString} for the first ${offer.intro.span}, then ${offer.priceString} per ${offer.period}. `
-                  : `${offer.priceString} per ${offer.period}. `}
-              Renews automatically until cancelled. Cancel any time {CANCEL_SHORT}.
+              {`${termsOf(offer)}. Renews automatically until cancelled. Cancel any time ${CANCEL_SHORT}.`}
             </Text>
           </>
         ) : (

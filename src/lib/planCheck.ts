@@ -2,7 +2,7 @@ import { SPOTLIGHT_EVENT_IDS } from "./spotlight";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Candidates } from "./matching";
 import { planItinerary, type PlannedItinerary } from "./planner";
-import { geminiJSON } from "./gemini";
+import { freeTierAllowed, geminiJSON } from "./gemini";
 import type { PlanInputs } from "./types";
 
 /**
@@ -93,6 +93,8 @@ export async function checkPlan(
 ): Promise<PlannedItinerary> {
   // PLAN_CHECK=off turns it off without a deploy of code.
   if (process.env.PLAN_CHECK === "off") return plan;
+  // Nor for somebody planning from where Google's free tier may not be used: they get the planner's own plan (27 Dec 2026).
+  if (!freeTierAllowed()) return plan;
   const started = Date.now();
   const spare = SPARE_UNTIL_MS - (started - requestStart);
   if (spare < 3000) {

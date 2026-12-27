@@ -24,14 +24,19 @@ export async function countSavedPlans(): Promise<number> {
  * user is an admin operation, and the key that can do it must never be in a
  * shipped app. The session cookie decides whose account is deleted, so there
  * is no id here to get wrong.
+ *
+ * Null once it is gone; otherwise what to tell the person. The server says
+ * why when it can: nothing is deleted while a subscription it holds for them
+ * could not be stopped (27 Dec 2026).
  */
-export async function deleteAccount(): Promise<boolean> {
-  if (!BASE) return false;
+export async function deleteAccount(): Promise<string | null> {
+  const failed = "Could not delete the account. Try again.";
+  if (!BASE) return failed;
 
   const {
     data: { session },
   } = await supabase.auth.getSession();
-  if (!session) return false;
+  if (!session) return failed;
 
   try {
     const res = await fetch(`${BASE}/api/account/delete`, {
@@ -41,9 +46,11 @@ export async function deleteAccount(): Promise<boolean> {
         Authorization: `Bearer ${session.access_token}`,
       },
     });
-    return res.ok;
+    if (res.ok) return null;
+    const why = (await res.json().catch(() => null)) as { error?: string; reason?: string } | null;
+    return why?.reason === "subscription" && why.error ? why.error : failed;
   } catch {
-    return false;
+    return failed;
   }
 }
 

@@ -139,18 +139,13 @@ export default function WhoPays() {
           disabled={spinning || !ready}
           onPress={() => wheel.current?.spin()}
         />
-        {/* The same height with a line of help in it as with the buttons, for the same reason. */}
-        <View style={{ minHeight: 44, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: space.sm }}>
-          {winner ? (
-            <>
-              <Button title="Tell the group" icon="square.and.arrow.up" kind="tinted" size="medium" onPress={() => void share()} />
-              <Button title="Split it instead" kind="gray" size="medium" onPress={() => router.push("/split")} />
-            </>
-          ) : (
-            <Text variant="footnote" tone={nudged ? "tint" : "secondary"} weight={nudged ? "600" : undefined} center>
-              {nudged ? "Too gentle to count. Give it a proper push." : "Flick the wheel, either way, or tap it."}
-            </Text>
-          )}
+        <Text variant="footnote" tone={nudged ? "tint" : "secondary"} weight={nudged ? "600" : undefined} center>
+          {nudged ? "Too gentle to count. Give it a proper push." : "Flick the wheel, either way, or tap it."}
+        </Text>
+        {/* Splitting is here before a spin as well as after: Home's own button for it went on 27 Dec 2026, and its tile for this screen promises it. */}
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: space.sm }}>
+          {winner ? <Button title="Tell the group" icon="square.and.arrow.up" kind="tinted" size="medium" onPress={() => void share()} /> : null}
+          <Button title="Split it instead" kind="gray" size="medium" onPress={() => router.push("/split")} />
         </View>
       </View>
 

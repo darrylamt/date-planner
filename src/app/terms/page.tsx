@@ -87,7 +87,9 @@ export default function TermsPage() {
           <strong>Duro Pro</strong> is an auto-renewable subscription. It gives
           you more of the assistant, the chat that plans with you and answers
           questions about the catalogue, and as many trips and starred places as
-          you like. It runs for <strong>one month</strong> and renews monthly.
+          you like. It runs for <strong>one month</strong>, or for{" "}
+          <strong>one year</strong> where that is offered, whichever you choose,
+          and renews for the same length each time.
         </p>
         <p>
           {/*
@@ -118,8 +120,8 @@ export default function TermsPage() {
             subscription that one person takes out for their groups. It covers up
             to {ROOMS_PER_PLAN} groups of up to {ROOM_PEOPLE} people, and{" "}
             {ROOM_QUESTIONS} questions to Duro a month between them. Everybody else joins and takes part for free. It
-            runs for <strong>one month</strong> and renews monthly, and the price
-            is shown in your own currency before you buy.
+            runs for <strong>one month</strong>, or for <strong>one year</strong> where that is offered, whichever you
+            choose, and renews for the same length each time. The price is shown in your own currency before you buy.
           </p>
           <p>
             It is separate from Duro Pro: neither one includes the other. If it
@@ -158,14 +160,14 @@ export default function TermsPage() {
           */}
           Refunds are handled by the store rather than by us: Apple through
           reportaproblem.apple.com, Google through the Play Store. Deleting your
-          Duro account does not cancel a subscription, because the store holds
-          it and not us. Cancel it first, then delete the account.
+          Duro account does not cancel a subscription bought in a store, because
+          the store holds it and not us. Cancel it first, then delete the account.
         </p>
         {/* No link and no price: this page opens from the iPhone app, which may not send anybody to pay elsewhere. */}
         <p>
           If you subscribed on our website instead, Paystack takes the payment
           and the subscription renews in the same way. You cancel it from the page
-          you subscribed on, signed in, so do that before deleting your account.
+          you subscribed on, signed in. Deleting your account cancels it too.
         </p>
       </Section>
 

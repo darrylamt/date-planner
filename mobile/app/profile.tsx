@@ -26,7 +26,7 @@ import { useAppearance } from "../src/lib/appearance";
 import { useLook } from "../src/lib/appearance";
 import { LookPicker } from "../src/components/redesign/LookPicker";
 import { useSeason } from "../src/lib/season";
-import { BILLER, CANCEL_WHERE, REVIEW_URL } from "../src/lib/store";
+import { BILLER, CANCEL_WHERE, REVIEW_URL, STORE } from "../src/lib/store";
 import { IssueSheet } from "../src/components/IssueSheet";
 import { getAiConsent, setAiConsent } from "../src/lib/aiConsent";
 import { nudgesOn, setNudges } from "../src/lib/nudges";
@@ -153,7 +153,7 @@ export default function Profile() {
        * Deleting the row here stops nothing at Apple, and somebody who
        * assumed it did would be charged again next month.
        */
-        `Your account, saved plans and conversations go for good. This cannot be undone.\n\nIf you subscribe to Duro Pro, ${BILLER} keeps billing until you cancel it ${CANCEL_WHERE}.`,
+        `Your account, saved plans and conversations go for good. This cannot be undone.\n\nIf you have a subscription from ${STORE}, ${BILLER} keeps billing until you cancel it ${CANCEL_WHERE}.`,
       actions: [
         {
           text: "Delete account",
@@ -180,9 +180,9 @@ export default function Profile() {
   async function runDelete() {
     setBusy(true);
     try {
-      const ok = await deleteAccount();
-      if (!ok) {
-        setToast("Could not delete the account. Try again.");
+      const why = await deleteAccount();
+      if (why) {
+        Alert.alert("Your account is still here", why);
         return;
       }
       await clearDraft();
@@ -456,7 +456,7 @@ export default function Profile() {
               ? "Subscribed"
               : hasAccount && allowance
                 ? `Free · ${allowance.remaining} of ${allowance.allowance} messages left this month`
-                : "Unlimited chat with the assistant"
+                : "150 messages a month with Durobot"
           }
           chevron
           /*

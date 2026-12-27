@@ -1,3 +1,4 @@
+import { freeTierAllowed } from "@/lib/gemini";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
 
 /**
@@ -53,6 +54,7 @@ export async function takeRead(caller: AiCaller, kind: "menu" | "flyer" | "venue
   if (caller.admin || (kind === "menu" && caller.staff.includes("menus")) || (kind === "flyer" && caller.staff.includes("events"))) {
     return { ok: true };
   }
+  if (!freeTierAllowed()) return { ok: false, message: "We can't read pictures for you in the EU, the UK or Switzerland yet. Please fill this in by hand." };
   const db = createServiceClient();
   const since = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
   const { count, error } = await db
