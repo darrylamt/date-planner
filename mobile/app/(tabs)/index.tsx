@@ -60,7 +60,7 @@ export default function Home() {
   const insets = useSafeAreaInsets();
   const [picked, setMode] = useState<Mode>("outings");
   // Groups are there for whoever they are open to, and nobody else sees the word (groupList.ts).
-  const { open: groupsOpen, rooms } = useGroups();
+  const { open: groupsOpen, rooms, refresh: refreshGroupList } = useGroups();
   const mode: Mode = picked === "groups" && !groupsOpen ? "outings" : picked;
   const unread = rooms.some((r) => r.unread > 0 && !r.muted && !r.archived);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -78,8 +78,10 @@ export default function Home() {
   useFocusEffect(
     useCallback(() => {
       setFocused(true);
+      // Asked again on coming back to Home, when what is known is old enough: groups may have opened to them since.
+      void refreshGroupList();
       return () => setFocused(false);
-    }, [])
+    }, [refreshGroupList])
   );
   useShake(() => {
     void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);

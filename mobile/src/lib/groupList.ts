@@ -10,8 +10,8 @@ import { fetchGroups, type GroupPlan, type ListedRoom } from "./rooms";
  *
  * Until groups are open to everybody, most people are told they are not
  * (`open` false) and never see a word about them; that answer is kept for a
- * few hours, so opening Home does not ask it every time. What was last known
- * is kept on the phone, so the list is there before the network is.
+ * little while, so opening Home does not ask it every time. What was last
+ * known is kept on the phone, so the list is there before the network is.
  */
 export interface Groups {
   /** Whether this app shows groups at all. */
@@ -23,7 +23,14 @@ export interface Groups {
 }
 
 const KEY = "duro.groups.v1";
-const CLOSED_FOR = 6 * 3_600_000;
+/**
+ * How long a "not open to you" is believed. Ten minutes, because it can stop being true at any moment: a plan is
+ * given by hand, or a link is opened on another phone. It was six hours, and the owner, given a plan just after
+ * opening the app, could not find Groups for the rest of the morning (27 Dec 2026).
+ */
+const CLOSED_FOR = 10 * 60_000;
+/** Without an account the only news there can be is groups opening to everybody. */
+const NOBODY_FOR = 6 * 3_600_000;
 const FRESH_FOR = 10_000;
 const NONE: Groups = { open: false, plan: null, rooms: [], loaded: false };
 /** Whose list it is while nobody is signed in: an empty one, that says only whether groups are open. */
@@ -88,7 +95,7 @@ export async function refreshGroups({ force = false }: { force?: boolean } = {})
         // Not something this version wrote: read it afresh.
       }
     }
-    if (!force && state.loaded && Date.now() - readAt < (state.open && me !== NOBODY ? FRESH_FOR : CLOSED_FOR)) return state;
+    if (!force && state.loaded && Date.now() - readAt < (me === NOBODY ? NOBODY_FOR : state.open ? FRESH_FOR : CLOSED_FOR)) return state;
     const r = await fetchGroups();
     // Out of reach: what was known stands.
     if (!r.ok || whose !== me) return state;
