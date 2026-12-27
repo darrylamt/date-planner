@@ -7,6 +7,7 @@ import type { PlacedVenue } from "@/lib/venueFromPlace";
 import { AdminIcon } from "./AdminIcon";
 import { addVenueName, venueNames } from "./adminLive";
 import type { PaletteVenue } from "./CommandPalette";
+import { useIntoView } from "./FindBox";
 
 /** A chosen venue, with what a form needs of it. */
 export interface Place {
@@ -79,6 +80,9 @@ export function VenueBox({ value, onChange, start = "", near, label = "Venue", k
     if (open && !all) void venueNames().then(setAll);
   }, [open, all]);
 
+  const typed = query.trim().length > 1;
+  const list = useIntoView(open && typed ? hits.length + (found?.length ?? 0) + 1 : 0);
+
   function openUp() {
     setOpen(true);
     if (!query && first) setQuery(first);
@@ -125,7 +129,6 @@ export function VenueBox({ value, onChange, start = "", near, label = "Venue", k
       </div>
     );
 
-  const typed = query.trim().length > 1;
   return (
     <div ref={box} className="relative" onBlur={(e) => !box.current?.contains(e.relatedTarget as Node | null) && setOpen(false)}>
       <input
@@ -161,7 +164,7 @@ export function VenueBox({ value, onChange, start = "", near, label = "Venue", k
         }}
       />
       {open && typed ? (
-        <div className="adm-pop" role="listbox" aria-label={label}>
+        <div ref={list} className="adm-pop" role="listbox" aria-label={label}>
           {found ? (
             <>
               <div className="adm-pop-say">On Google. Press one to add it.</div>

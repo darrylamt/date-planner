@@ -1,58 +1,54 @@
+import { PhoneReview, type PhoneRow } from "@/components/admin/PhoneReview";
 import { adminDataClient } from "@/lib/adminAuth";
-import { PhoneReview } from "@/components/admin/PhoneReview";
+import { fetchAllRows } from "@/lib/fetchAll";
+import { phoneToCheck, type PhoneBits } from "@/lib/phoneCheck";
 
 export const dynamic = "force-dynamic";
 
+interface Row extends PhoneBits {
+  id: string;
+  name: string;
+  phone_approved_at: string | null;
+  instagram_handle: string | null;
+  google_maps_url: string | null;
+  areas: { name: string; city: string | null } | null;
+  venue_pull: { shown: number | null } | null;
+}
+
+const PRESSING = ["reported", "unapproved", "proposed", null];
+
 /** Approval gate for the one field that gets dialled under our name. */
 export default async function AdminPhonesPage() {
-  const supabase = await adminDataClient();
-
-  const [{ data: venues }, { data: collisions }] = await Promise.all([
-    supabase
-      .from("venues")
-      .select(
-        "id, name, phone, phone_pending, phone_status, phone_source, instagram_handle, google_maps_url, phone_report_count, phone_reported_at, areas(name)"
-      )
-      .order("name"),
-    supabase.from("venue_phone_collisions").select("*"),
-  ]);
-
-  const rows = (venues ?? []).map((v: any) => ({
-    id: v.id,
-    name: v.name,
-    area: v.areas?.name ?? "no area",
-    phone: v.phone,
-    phone_pending: v.phone_pending,
-    phone_status: v.phone_status,
-    phone_source: v.phone_source,
-    instagram_handle: v.instagram_handle,
-    google_maps_url: v.google_maps_url,
-    phone_report_count: v.phone_report_count ?? 0,
-    phone_reported_at: v.phone_reported_at,
-  }));
-
-  // Reported numbers first: a live number someone has questioned is the most
-  // urgent thing on this page.
-  const pending = rows
-    .filter((r) => r.phone_status === "pending" && r.phone_pending)
-    .sort((a, b) => b.phone_report_count - a.phone_report_count);
-  const approved = rows
-    .filter((r) => r.phone_status === "approved" && r.phone)
-    .sort((a, b) => b.phone_report_count - a.phone_report_count);
-
-  return (
-    <div>
-      <h1 className="font-display text-[24px] font-bold">Phone review</h1>
-      <p className="mt-1 max-w-[680px] text-[14px] text-mutedbrown">
-        A number here gets dialled by a real person over WhatsApp with a message
-        signed &ldquo;sent via Duro&rdquo;. Scammers create fake listings and edit
-        real ones to swap their own number in, so nothing goes live automatically, an import, the menu reader and the verifier can only ever propose.
-      </p>
-      <PhoneReview
-        pending={pending}
-        approved={approved}
-        collisions={(collisions ?? []) as any}
-      />
-    </div>
+  const db = await adminDataClient();
+  const venues = await fetchAllRows<Row>(
+    (a, b) =>
+      db
+        .from("venues")
+        .select("id, name, phone, phone_pending, phone_status, phone_approved_at, phone_report_count, instagram_handle, google_maps_url, areas(name, city), venue_pull(shown)")
+        .or("phone.not.is.null,phone_pending.not.is.null")
+        .order("id")
+        .range(a, b) as unknown as PromiseLike<{ data: Row[] | null; error: unknown }>
   );
+
+  // The most pressing first, and then the places that turn up in the most plans.
+  const shown = new Map(venues.map((v) => [v.id, Number(v.venue_pull?.shown ?? 0)]));
+  const rows: PhoneRow[] = venues
+    .filter((v) => v.phone || v.phone_pending)
+    .map((v) => ({
+      id: v.id,
+      name: v.name,
+      area: v.areas?.name ?? "",
+      town: v.areas?.city || "Accra",
+      live: v.phone || null,
+      pending: v.phone_status === "rejected" ? null : v.phone_pending || null,
+      approved: Boolean(v.phone_approved_at),
+      why: phoneToCheck(v),
+      reports: v.phone_report_count ?? 0,
+      instagram: v.instagram_handle,
+      maps: v.google_maps_url,
+    }))
+    .filter((r) => r.live || r.pending)
+    .sort((a, b) => PRESSING.indexOf(a.why) - PRESSING.indexOf(b.why) || shown.get(b.id)! - shown.get(a.id)! || a.name.localeCompare(b.name));
+
+  return <PhoneReview rows={rows} />;
 }

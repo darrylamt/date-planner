@@ -108,7 +108,10 @@ export async function venueFromPlace(
       type,
       area_id: areaId,
       price_band: bandFromPriceLevel(d.priceLevel) ?? "mid",
-      phone: d.phone,
+      // Google's number waits to be approved like any other: scammers change the ones on listings (Admin, Phone numbers).
+      phone_pending: d.phone,
+      phone_status: d.phone ? "pending" : "none",
+      phone_source: d.phone ? "Google, when the place was added" : null,
       google_maps_url: d.googleMapsUri,
       lat: d.lat,
       lng: d.lng,

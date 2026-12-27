@@ -3,6 +3,15 @@
 import { useEffect, useRef, useState } from "react";
 import { AdminIcon } from "./AdminIcon";
 
+/** A list that opens at the foot of a page or a panel is brought up to where it can be read. `rows` is how many it has, 0 when it is closed. */
+export function useIntoView(rows: number) {
+  const list = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (rows) list.current?.scrollIntoView({ block: "nearest" });
+  }, [rows]);
+  return list;
+}
+
 /**
  * A box that finds one of many as it is typed in, and hands it over: an
  * event, a photo, a place. Its rows can come when it is first opened, so a
@@ -43,6 +52,7 @@ export function FindBox<T>({ rows, match, line, onPick, onOpen, onLeave, label, 
 
   const typed = query.trim();
   const hits = typed.length < least ? [] : (rows ?? []).filter((r) => !typed || match(r, typed)).slice(0, 10);
+  const list = useIntoView(open ? hits.length : 0);
   const leave = () => {
     setOpen(false);
     onLeave?.();
@@ -89,7 +99,7 @@ export function FindBox<T>({ rows, match, line, onPick, onOpen, onLeave, label, 
         }}
       />
       {open && typed.length >= least ? (
-        <div className="adm-pop" role="listbox" aria-label={label}>
+        <div ref={list} className="adm-pop" role="listbox" aria-label={label}>
           {failed ? (
             <div className="adm-pop-say">That didn&apos;t load. Reload the page to try again.</div>
           ) : !rows ? (

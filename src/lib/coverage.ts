@@ -58,7 +58,7 @@ export interface AreaCoverage {
  * them unpriced plans like a neighbourhood with two. Counting only active rows
  * would call it covered; this says it has two and eight waiting.
  */
-interface PlannableFacts {
+export interface PlannableFacts {
   id: string;
   type: string;
   is_free: boolean | null;
@@ -74,7 +74,7 @@ interface PlannableFacts {
  * planned. Free to visit, a door price (a weekly cover or a recorded entry,
  * 0075), or a real price from a menu or an average.
  */
-function isPlannable(v: PlannableFacts, hasMenu: Set<string>, byDoor: Set<string>): boolean {
+export function isPlannable(v: PlannableFacts, hasMenu: Set<string>, byDoor: Set<string>): boolean {
   if (freeToVisit(v)) return true;
   if (byDoor.has(v.id)) return true;
   if (v.entry_fee_ghs != null) return true;
@@ -85,12 +85,24 @@ function isPlannable(v: PlannableFacts, hasMenu: Set<string>, byDoor: Set<string
 }
 
 /**
+ * The venues with a dish at a price. One of each venue's dishes is asked for,
+ * in one go: every dish on file used to be read to find them, 28 pages one
+ * after another.
+ */
+export async function pricedMenus(supabase: SupabaseClient): Promise<Set<string>> {
+  const rows = await fetchAllRows<{ id: string }>((a, b) =>
+    supabase.from("venues").select("id, menu_items!inner(id)").gt("menu_items.price_ghs", 0).limit(1, { referencedTable: "menu_items" }).order("id").range(a, b)
+  );
+  return new Set(rows.map((r) => r.id));
+}
+
+/**
  * The areas with at least one venue a plan could use, for the app's
  * "where" lists. Listing an area with only unpriced venues in it offers a
  * place that can only answer "we could not plan that".
  */
 export async function liveAreas(supabase: SupabaseClient): Promise<{ id: string; name: string; city: string }[]> {
-  const [{ data: areas }, venues, menuRows, covers] = await Promise.all([
+  const [{ data: areas }, venues, hasMenu, covers] = await Promise.all([
     supabase.from("areas").select("id, name, city").order("name"),
     fetchAllRows<PlannableFacts & { area_id: string | null }>((a, b) =>
       supabase
@@ -100,14 +112,11 @@ export async function liveAreas(supabase: SupabaseClient): Promise<{ id: string;
         .order("id")
         .range(a, b)
     ),
-    fetchAllRows<{ venue_id: string }>((a, b) =>
-      supabase.from("menu_items").select("venue_id").gt("price_ghs", 0).order("id").range(a, b)
-    ),
+    pricedMenus(supabase),
     fetchAllRows<{ venue_id: string }>((a, b) =>
       supabase.from("venue_schedules").select("venue_id").not("cover_ghs", "is", null).order("id").range(a, b)
     ),
   ]);
-  const hasMenu = new Set(menuRows.map((m) => m.venue_id));
   const byDoor = new Set(covers.map((c) => c.venue_id));
   const live = new Set(venues.filter((v) => v.area_id && isPlannable(v, hasMenu, byDoor)).map((v) => v.area_id!));
   return ((areas ?? []) as { id: string; name: string; city: string | null }[])

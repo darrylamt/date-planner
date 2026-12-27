@@ -79,22 +79,33 @@ export function isNeighbourhood(name: string): boolean {
 export async function ensureAreaId(
   supabase: SupabaseClient,
   rawName: string,
-  city = "Accra"
+  /** The town it is in, when that is known. */
+  city?: string
 ): Promise<{ id: string; created: boolean } | null> {
   const name = rawName.trim();
   if (!name) return null;
+  const same = (a: string | null) => (a || "Accra").trim().toLowerCase() === (city || "Accra").trim().toLowerCase();
 
   /*
    * An existing area of this name is still usable: the guard is about what
    * gets created, and refusing to resolve one already in the table would break
    * every venue currently filed under it.
    */
-  const { data: known } = await supabase
-    .from("areas")
-    .select("id")
-    .ilike("name", name)
-    .maybeSingle();
-  if (known?.id) return { id: known.id as string, created: false };
+  const { data } = await supabase.from("areas").select("id, city").ilike("name", name.replace(/[\\%_]/g, "\\$&"));
+  const known = (data ?? []) as { id: string; city: string | null }[];
+  const here = known.find((a) => same(a.city));
+  if (here) return { id: here.id, created: false };
+
+  /*
+   * The same name in another town is another place (27 Dec 2026). By name
+   * alone, Laboma Beach on Accra's Beach Road was filed under Takoradi's,
+   * 195 km away. It is still the one meant when no town was given, or one we
+   * have no areas in: Elmina is filed under Cape Coast.
+   */
+  if (known.length) {
+    const { data: town } = city ? await supabase.from("areas").select("id").ilike("city", city.trim()).limit(1) : { data: null };
+    if (!town?.length) return { id: known[0].id, created: false };
+  }
 
   if (!isNeighbourhood(name)) {
     console.warn(`refusing to create "${name}" as an area: it is a district, not a neighbourhood`);
@@ -103,7 +114,7 @@ export async function ensureAreaId(
 
   const { data: inserted, error } = await supabase
     .from("areas")
-    .insert({ name, city })
+    .insert({ name, city: city || "Accra" })
     .select("id")
     .single();
 

@@ -1,57 +1,18 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
-import { Toast } from "@/components/Toast";
-import type { Area } from "@/lib/types";
+import { fold } from "@/lib/fold";
+import { AdminLink } from "./AdminLink";
+import { Field } from "./Field";
+import { Pills } from "./Pills";
+import { askFor } from "./Records";
+import { SaveBar } from "./SaveBar";
+import { Bar, Empty } from "./ui";
 
-/**
- * Find venues in an area and add them in bulk.
- *
- * The bottleneck in the catalogue was never typing, it was knowing what to
- * type. This asks Google what is actually in a neighbourhood so the work
- * becomes triage: tick the places that belong, skip the ones that don't.
- *
- * What gets added is deliberately a stub, no price, no menu, no vibe tags,
- * because Google knows a place exists but not what an evening there costs.
- * Everything added lands in the unpriced queue, which is the list of venues to
- * go and find menus for.
- */
-/** Towns worth searching beyond the two cities, offered as suggestions; any name works. */
-const TOWNS = [
-  "Accra",
-  "Kumasi",
-  "Takoradi",
-  "Cape Coast",
-  "Elmina",
-  "Tamale",
-  "Ho",
-  "Koforidua",
-  "Sunyani",
-  "Kasoa",
-  "Winneba",
-  "Ada",
-  "Akosombo",
-  "Obuasi",
-  "Techiman",
-  "Bolgatanga",
-  "Wa",
-];
+/** What Google is asked for, as Plans' "What to add next" names them (COVERAGE_KINDS). */
+const KINDS = ["restaurants", "bars", "cafes", "lounges", "dessert shops", "things to do", "parks", "art galleries", "bowling", "padel courts"];
 
-const KINDS = [
-  "restaurants",
-  "bars",
-  "cafes",
-  "lounges",
-  "dessert shops",
-  "things to do",
-  "parks",
-  "art galleries",
-  "bowling",
-  "padel courts",
-];
-
-interface Result {
+interface Found {
   id: string;
   name: string;
   address: string;
@@ -63,322 +24,245 @@ interface Result {
   priceLevel: string | null;
   rating: number | null;
   ratingCount: number | null;
-  /** The neighbourhood it will be filed under, from its address. */
+  /** The neighbourhood it goes under, from its address, and whether there is one yet. */
   area: string | null;
-  /** Whether that area already exists, or will be created. */
   areaKnown: boolean;
+  /** We have it. */
   already: boolean;
+  /** We have one by that name somewhere else: the area it is in. */
+  branch: string | null;
 }
 
-export function Discover({
-  areas,
-  initial,
-}: {
-  areas: Area[];
-  /** A search to start with, from a link: the demand page sends the gap it found. */
-  initial?: { area?: string; what?: string };
-}) {
-  const router = useRouter();
-  const [what, setWhat] = useState(KINDS.find((k) => k === initial?.what) ?? KINDS[0]);
-  const startArea = areas.find((a) => a.name === initial?.area);
-  const [city, setCity] = useState(startArea?.city || "Accra");
-  // Optional: blank searches the whole town.
-  const [area, setArea] = useState(startArea?.name ?? "");
+interface Search {
+  what: string;
+  town: string;
+  area: string;
+  results: Found[] | null;
+  /** The parts of town the search of all of it turned up. */
+  hoods: { name: string; count: number }[];
+  /** Added since: Google's id, and ours. */
+  added: Record<string, string>;
+}
+
+/** The last search, so opening a place that was added and coming back doesn't lose the others. */
+let last: Search | null = null;
+
+const isShut = (r: Found) => r.businessStatus === "CLOSED_PERMANENTLY" || r.businessStatus === "CLOSED_TEMPORARILY";
+const named = (kind: string) => kind[0].toUpperCase() + kind.slice(1);
+
+/**
+ * Find places in a town and add the ones that belong. What is added has no
+ * price and no menu, because Google knows a place exists but not what an
+ * evening there costs, so it waits on No price until somebody gives it one.
+ */
+export function Discover({ areas, towns, start }: { areas: { name: string; town: string }[]; towns: string[]; start: { area?: string; what?: string } }) {
+  const asked = Boolean(start.area && start.what);
+  const [s, setS] = useState<Search>(() => {
+    if (last && !asked) return last;
+    const area = areas.find((a) => a.name === start.area);
+    return { what: KINDS.find((k) => k === start.what) ?? KINDS[0], town: area?.town ?? "Accra", area: area?.name ?? "", results: null, hoods: [], added: {} };
+  });
+  const set = (patch: Partial<Search>) => setS((cur) => (last = { ...cur, ...patch }));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [results, setResults] = useState<Result[] | null>(null);
-  const [neighbourhoods, setNeighbourhoods] = useState<{ name: string; count: number }[]>([]);
-  const cities = [...new Set([...areas.map((a) => a.city || "Accra"), ...TOWNS])];
-  const areasHere = areas.filter((a) => (a.city || "Accra").toLowerCase() === city.trim().toLowerCase());
-  const [picked, setPicked] = useState<Set<string>>(new Set());
-  const [toast, setToast] = useState<string | null>(null);
+  const [ticked, setTicked] = useState<Set<string>>(new Set());
+  const [failed, setFailed] = useState<Record<string, string>>({});
+  const [show, setShow] = useState("new");
 
-  async function post(body: unknown) {
-    const res = await fetch("/api/admin/discover", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
-    const json = await res.json();
-    if (!res.ok) throw new Error(json.error ?? "Request failed.");
-    return json;
-  }
+  const here = areas.filter((a) => fold(a.town) === fold(s.town.trim()));
 
-  async function search(inArea = area) {
-    if (city.trim().length < 2) return setError("Pick a city or town first.");
+  async function search(area = s.area) {
+    if (s.town.trim().length < 2) return setError("Choose a town first.");
     setBusy(true);
     setError(null);
-    setResults(null);
-    setPicked(new Set());
-    try {
-      const json = await post({ action: "search", what, city: city.trim(), area: inArea.trim() });
-      setResults(json.results as Result[]);
-      // Kept from the whole-town search, so the chips stay while you look closer.
-      if (!inArea.trim()) setNeighbourhoods(json.neighbourhoods ?? []);
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
+    setTicked(new Set());
+    setFailed({});
+    setShow("new");
+    set({ area, results: null, added: {} });
+    const got = await askFor<{ town: string; results: Found[]; hoods: Search["hoods"] }>("/api/admin/discover", { action: "search", what: s.what, city: s.town.trim(), area: area.trim() }).catch(() => ({ error: "That didn't work. Check the connection.", data: null }));
+    setBusy(false);
+    if (got.error !== null || !got.data) return setError(got.error);
+    // Looking closer at one part of town keeps the others there to press.
+    set({ town: got.data.town, results: got.data.results, ...(area.trim() ? {} : { hoods: got.data.hoods }) });
   }
 
-  /*
-   * Arriving from "What to add next" with both named, the search is the
-   * whole reason for the visit, so it runs rather than waiting for a tap.
-   * Once: a ref, because development renders effects twice.
-   */
+  /* Sent here from Plans with both named, the search is what was asked for. Once: development runs effects twice. */
   const started = useRef(false);
   useEffect(() => {
-    if (started.current || !initial?.area || !initial?.what) return;
+    if (started.current || !asked) return;
     started.current = true;
     void search();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  async function add() {
-    const chosen = (results ?? []).filter((r) => picked.has(r.id));
-    if (!chosen.length) return;
+  const results = s.results ?? [];
+  const views = [
+    { id: "new", label: "New", on: (r: Found) => !r.already && !isShut(r) },
+    { id: "have", label: "Already here", on: (r: Found) => r.already },
+    { id: "shut", label: "Closed", on: (r: Found) => !r.already && isShut(r) },
+  ];
+  const view = views.find((v) => v.id === show) ?? views[0];
+  const rows = results.filter(view.on);
+  const open = results.filter((r) => views[0].on(r) && !s.added[r.id]);
 
+  async function add() {
+    const chosen = open.filter((r) => ticked.has(r.id));
     setBusy(true);
     setError(null);
-    try {
-      const json = await post({
-        action: "add",
-        city: city.trim(),
-        area: area.trim(),
-        places: chosen.map((r) => ({
-          area: r.area,
-          id: r.id,
-          name: r.name,
-          address: r.address,
-          lat: r.lat,
-          lng: r.lng,
-          priceLevel: r.priceLevel,
-          rating: r.rating,
-          ratingCount: r.ratingCount,
-          primaryType: r.primaryType,
-          types: r.types,
-        })),
-      });
-
-      setToast(
-        `Added ${json.added} venue(s)${json.skipped ? `, skipped ${json.skipped} already held` : ""}${json.areasCreated ? `, ${json.areasCreated} new area(s)` : ""}. They join plans once their menu goes in.`
-      );
-      // Reflect what is now held, without a second round trip.
-      setResults((cur) =>
-        (cur ?? []).map((r) => (picked.has(r.id) ? { ...r, already: true } : r))
-      );
-      setPicked(new Set());
-      router.refresh();
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
+    const got = await askFor<{ added: { place: string; venue: string }[]; failed: { place: string; error: string }[] }>("/api/admin/discover", {
+      action: "add",
+      city: s.town.trim(),
+      area: s.area.trim(),
+      places: chosen.map(({ id, name, address, lat, lng, priceLevel, rating, ratingCount, primaryType, types, area }) => ({ id, name, address, lat, lng, priceLevel, rating, ratingCount, primaryType, types, area })),
+    }).catch(() => ({ error: "That didn't work. Check the connection.", data: null }));
+    setBusy(false);
+    if (got.error !== null || !got.data) return setError(got.error);
+    const now = got.data.added;
+    set({ added: { ...s.added, ...Object.fromEntries(now.map((a) => [a.place, a.venue])) } });
+    setFailed(Object.fromEntries(got.data.failed.map((f) => [f.place, f.error])));
+    setTicked(new Set(got.data.failed.map((f) => f.place)));
+    if (got.data.failed.length) setError(`${got.data.failed.length === 1 ? "One" : got.data.failed.length} couldn't be added.`);
   }
 
-  const addable = (results ?? []).filter((r) => !r.already);
-
   return (
-    <div>
-      <h1 className="font-display text-[24px] font-bold">Discover venues</h1>
-      <p className="mt-1 max-w-[680px] text-[14px] text-mutedbrown">
-        Pick a city or town anywhere in Ghana. Leave the area blank to search the whole place: each result
-        shows the neighbourhood it will be filed under, and the neighbourhoods found appear as chips to look
-        closer. Added venues join plans once their menu goes in.
-      </p>
-
-      <div className="mt-5 flex flex-wrap items-end gap-3">
-        <label className="flex flex-col">
-          <span className="flbl">What</span>
-          <select className="inp" value={what} onChange={(e) => setWhat(e.target.value)}>
+    <>
+      <form
+        className="mb-5 grid grid-cols-1 items-end gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1fr_auto]"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void search();
+        }}
+      >
+        <Field label="What">
+          <select className="inp" value={s.what} onChange={(e) => set({ what: e.target.value })}>
             {KINDS.map((k) => (
               <option key={k} value={k}>
-                {k}
+                {named(k)}
               </option>
             ))}
           </select>
-        </label>
-
-        <label className="flex flex-col">
-          <span className="flbl">City or town</span>
-          <input
-            className="inp"
-            list="admin-city-list"
-            value={city}
-            onChange={(e) => {
-              setCity(e.target.value);
-              setArea("");
-              setNeighbourhoods([]);
-            }}
-            placeholder="Kumasi"
-          />
-          <datalist id="admin-city-list">
-            {cities.map((c) => (
-              <option key={c} value={c} />
-            ))}
-          </datalist>
-        </label>
-
-        <label className="flex flex-col">
-          <span className="flbl">Area, optional</span>
-          <input
-            className="inp"
-            list="admin-area-list"
-            value={area}
-            onChange={(e) => setArea(e.target.value)}
-            placeholder="Whole town"
-          />
-          <datalist id="admin-area-list">
-            {areasHere.map((a) => (
-              <option key={a.id} value={a.name} />
-            ))}
-          </datalist>
-        </label>
-
-        <button type="button" className="btn btnsm" disabled={busy} onClick={() => void search()}>
-          {busy ? "Searching…" : "Search"}
+        </Field>
+        <Field label="Town">
+          <input className="inp" list="find-towns" value={s.town} onChange={(e) => set({ town: e.target.value, area: "", hoods: [] })} />
+        </Field>
+        <Field label="Area">
+          <input className="inp" list="find-areas" placeholder="All of it" value={s.area} onChange={(e) => set({ area: e.target.value })} />
+        </Field>
+        <button type="submit" className="btn !h-[38px] px-6" disabled={busy}>
+          {busy && !s.results ? "Searching…" : "Search"}
         </button>
-      </div>
+        <datalist id="find-towns">
+          {towns.map((t) => (
+            <option key={t} value={t} />
+          ))}
+        </datalist>
+        <datalist id="find-areas">
+          {here.map((a) => (
+            <option key={a.name} value={a.name} />
+          ))}
+        </datalist>
+      </form>
 
-      {neighbourhoods.length ? (
-        <div className="mt-4">
-          <div className="text-[13px] text-mutedbrown">Neighbourhoods found in {city}, tap one to look closer:</div>
-          <div className="mt-2 flex flex-wrap gap-1.5">
-            {area ? (
-              <button
-                type="button"
-                className="chip"
-                onClick={() => {
-                  setArea("");
-                  void search("");
-                }}
-              >
-                ← All of {city}
-              </button>
-            ) : null}
-            {neighbourhoods.map((n) => (
-              <button
-                key={n.name}
-                type="button"
-                className={`chip ${area === n.name ? "chip-on" : ""}`}
-                onClick={() => {
-                  setArea(n.name);
-                  void search(n.name);
-                }}
-              >
-                {n.name} · {n.count}
-              </button>
-            ))}
-          </div>
+      {s.hoods.length > 1 ? (
+        <div className="mb-4">
+          <Pills
+            label="Part of town"
+            options={[{ id: "", label: `All of ${s.town}` }, ...s.hoods.map((h) => ({ id: h.name, label: h.name, n: h.count }))]}
+            current={s.area}
+            onPick={(area) => void search(area)}
+          />
         </div>
       ) : null}
 
-      {error ? <p className="mt-4 text-[13px] text-staletext">{error}</p> : null}
-
-      {results ? (
+      {s.results ? (
         <>
-          <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
-            <div className="text-[14px] text-mutedbrown">
-              {results.length} found · {addable.length} new · {picked.size} selected
-            </div>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                className="btn2 btnsm"
-                onClick={() => setPicked(new Set(addable.map((r) => r.id)))}
-              >
-                Select all new
-              </button>
-              <button
-                type="button"
-                className="btn btnsm"
-                disabled={busy || !picked.size}
-                onClick={add}
-              >
-                Add {picked.size || ""} to catalogue
-              </button>
-            </div>
-          </div>
-
-          <ul className="mt-3 space-y-2">
-            {results.map((r) => {
-              const shut =
-                r.businessStatus === "CLOSED_PERMANENTLY" ||
-                r.businessStatus === "CLOSED_TEMPORARILY";
-              const on = picked.has(r.id);
-
-              return (
-                <li key={r.id}>
-                  <label
-                    className={`flex cursor-pointer items-start gap-3 rounded-bar border p-3 text-ink transition ${
-                      r.already
-                        ? "border-line bg-sand/50 opacity-70"
-                        : on
-                          ? "border-flame bg-shell ring-1 ring-flame/30"
-                          : "border-line bg-shell hover:border-mutedbrown"
-                    }`}
-                  >
-                    <input
-                      type="checkbox"
-                      className="mt-1"
-                      disabled={r.already || shut}
-                      checked={on}
-                      onChange={(e) => {
-                        setPicked((cur) => {
-                          const next = new Set(cur);
-                          if (e.target.checked) next.add(r.id);
+          <Bar
+            end={
+              view.id === "new" && open.length > 1 ? (
+                <button type="button" className="btn2 btnsm" onClick={() => setTicked(ticked.size === open.length ? new Set() : new Set(open.map((r) => r.id)))}>
+                  {ticked.size === open.length ? "Untick all" : `Tick all ${open.length}`}
+                </button>
+              ) : null
+            }
+          >
+            <Pills options={views.map((v) => ({ id: v.id, label: v.label, n: v.id === "new" ? open.length : results.filter(v.on).length }))} current={view.id} onPick={setShow} />
+          </Bar>
+          {rows.length ? (
+            <div className="adm-list">
+              {rows.map((r) => (
+                <FoundLine
+                  key={r.id}
+                  row={r}
+                  venue={s.added[r.id]}
+                  problem={failed[r.id]}
+                  ticked={ticked.has(r.id)}
+                  onTick={
+                    view.id === "new"
+                      ? (on) => {
+                          const next = new Set(ticked);
+                          if (on) next.add(r.id);
                           else next.delete(r.id);
-                          return next;
-                        });
-                      }}
-                    />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-baseline gap-2">
-                        <span className="text-[14px] font-semibold text-ink">{r.name}</span>
-                        {r.primaryType ? (
-                          <span className="rounded-md bg-sand px-1.5 text-[11px] text-mutedbrown">
-                            {r.primaryType.replace(/_/g, " ")}
-                          </span>
-                        ) : null}
-                        {r.rating ? (
-                          <span className="text-[12px] text-mutedbrown">
-                            ★ {r.rating} ({r.ratingCount ?? 0})
-                          </span>
-                        ) : null}
-                        {r.priceLevel ? (
-                          <span className="text-[12px] text-mutedbrown">
-                            {r.priceLevel.replace("PRICE_LEVEL_", "").toLowerCase()}
-                          </span>
-                        ) : null}
-                        {r.already ? (
-                          <span className="rounded-full bg-sand px-1.5 text-[11px] text-ink">
-                            already have it
-                          </span>
-                        ) : null}
-                        {shut ? (
-                          <span className="rounded-full bg-staletext px-1.5 text-[11px] text-white">
-                            closed
-                          </span>
-                        ) : null}
-                      </div>
-                      <div className="mt-0.5 text-[13px] text-mutedbrown">{r.address}</div>
-                      {r.area && !r.already ? (
-                        <div className="mt-1 text-[12.5px] text-cocoa">
-                          Files under <b>{r.area}</b>
-                          {r.areaKnown ? "" : " (new area)"}
-                        </div>
-                      ) : null}
-                    </div>
-                  </label>
-                </li>
-              );
-            })}
-          </ul>
+                          setTicked(next);
+                        }
+                      : undefined
+                  }
+                />
+              ))}
+            </div>
+          ) : (
+            <Empty icon={results.length ? "check" : "search"}>{results.length ? "We have all of them already." : "Google found nothing there."}</Empty>
+          )}
         </>
       ) : null}
+      {ticked.size || error ? (
+        <SaveBar error={error}>
+          {ticked.size ? (
+            <button type="button" className="btn btnsm px-7" disabled={busy} onClick={() => void add()}>
+              Add {ticked.size === 1 ? "1 place" : `${ticked.size} places`}
+            </button>
+          ) : null}
+        </SaveBar>
+      ) : null}
+    </>
+  );
+}
 
-      {toast && <Toast message={toast} />}
+function FoundLine({ row: r, venue, problem, ticked, onTick }: { row: Found; venue?: string; problem?: string; ticked: boolean; onTick?: (on: boolean) => void }) {
+  const said = [r.primaryType ? named(r.primaryType.replace(/_/g, " ")) : null, r.rating ? `★ ${r.rating} (${(r.ratingCount ?? 0).toLocaleString("en-GB")})` : null].filter(Boolean).join(" · ");
+  const body = (
+    <div className="min-w-0 flex-1">
+      <div className="flex flex-wrap items-baseline gap-x-2">
+        <span className="font-semibold">{r.name}</span>
+        <span className="text-[13px] text-mutedbrown">{said}</span>
+      </div>
+      <div className="mt-0.5 text-[13px] text-mutedbrown">{r.address}</div>
+      {r.already || (!r.branch && (r.areaKnown || !r.area)) ? null : (
+        <div className="mt-1.5 flex flex-wrap gap-1.5">
+          {r.branch ? <span className="badge b-off">We have the one in {r.branch}</span> : null}
+          {r.area && !r.areaKnown ? <span className="badge b-off">New area: {r.area}</span> : null}
+        </div>
+      )}
+      {problem ? <div className="mt-1 text-[13px] font-semibold text-staletext">{problem}</div> : null}
     </div>
+  );
+  if (venue)
+    return (
+      <div className="adm-line adm-dim flex flex-wrap items-center gap-x-4 gap-y-2 px-3.5 py-3">
+        {body}
+        <span className="text-[13.5px]">
+          <b className="font-semibold">Added.</b>{" "}
+          <AdminLink href={`/admin/menu/${venue}`} className="font-semibold text-flame">
+            Add its menu
+          </AdminLink>
+        </span>
+      </div>
+    );
+  return onTick ? (
+    <label className="adm-line flex cursor-pointer items-start gap-3 px-3.5 py-3">
+      <input type="checkbox" className="mt-0.5 h-[17px] w-[17px] shrink-0" checked={ticked} onChange={(e) => onTick(e.target.checked)} />
+      {body}
+    </label>
+  ) : (
+    <div className="adm-line px-3.5 py-3">{body}</div>
   );
 }

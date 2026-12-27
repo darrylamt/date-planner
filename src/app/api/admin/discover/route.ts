@@ -1,11 +1,16 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireAdmin } from "@/lib/adminAuth";
+import { medianPins } from "@/lib/areaCentroids";
 import { ensureAreaId } from "@/lib/areas";
+import { fetchAllRows } from "@/lib/fetchAll";
+import { fold } from "@/lib/fold";
+import { CITY_CENTRES } from "@/lib/neighbourhoods";
 import {
   PlacesNotConfigured,
   bandFromPriceLevel,
   discoverPlaces,
+  metresBetweenPoints,
   neighbourhoodOf,
   placesConfigured,
   venueTypeFromPlace,
@@ -22,11 +27,6 @@ import {
  * vibe tags. They land in the unpriced queue and cannot reach a plan until a
  * human gives them a price, because Google knows a place exists but not what
  * an evening there costs.
- *
- * And switched off. The app lists a city as soon as anything active is in
- * it, so the first venues added in a new town would have put it in front of
- * users with nothing behind it. A priced menu switches a venue on by itself
- * (0078), which is the moment it can actually be planned.
  *
  * Any city or town in Ghana. The area is optional: leave it blank to search
  * the whole town, and each result is filed under the neighbourhood Google
@@ -86,38 +86,31 @@ export async function POST(req: Request) {
   }
 
   const { supabase } = gate;
+  // "cape coast" is Cape Coast, for Google and for the areas made in it.
+  const typed = body.city.trim();
+  const said = Object.keys(CITY_CENTRES).find((c) => fold(c) === fold(typed)) ?? typed.replace(/(^|[\s-])\p{L}/gu, (c) => c.toUpperCase());
 
   try {
     if (body.action === "search") {
-      const city = body.city.trim();
-      const found = await discoverPlaces(body.what, body.area, { city });
-
-      // The city's areas, with their centres, to file each result under.
-      const [{ data: areas }, { data: pins }, { data: existing }] = await Promise.all([
-        supabase.from("areas").select("id, name, city"),
-        supabase.from("venues").select("area_id, lat, lng").not("lat", "is", null),
-        // Mark what we already hold, by place id and by name.
-        supabase.from("venues").select("google_place_id, name"),
+      const [found, areas, held] = await Promise.all([
+        discoverPlaces(body.what, body.area, { city: said }),
+        fetchAllRows<{ id: string; name: string; city: string | null }>((a, b) => supabase.from("areas").select("id, name, city").order("id").range(a, b)),
+        fetchAllRows<{ id: string; name: string; area_id: string; lat: number | null; lng: number | null; google_place_id: string | null }>((a, b) =>
+          supabase.from("venues").select("id, name, area_id, lat, lng, google_place_id").order("id").range(a, b)
+        ),
       ]);
-      const sums = new Map<string, { lat: number; lng: number; n: number }>();
-      for (const v of (pins ?? []) as { area_id: string; lat: number; lng: number }[]) {
-        const s = sums.get(v.area_id) ?? { lat: 0, lng: 0, n: 0 };
-        s.lat += Number(v.lat);
-        s.lng += Number(v.lng);
-        s.n++;
-        sums.set(v.area_id, s);
-      }
-      const inCity: AreaForMatch[] = ((areas ?? []) as { id: string; name: string; city: string | null }[])
-        .filter((a) => (a.city || "Accra").toLowerCase() === city.toLowerCase())
-        .map((a) => {
-          const s = sums.get(a.id);
-          return { id: a.id, name: a.name, lat: s ? s.lat / s.n : null, lng: s ? s.lng / s.n : null };
-        });
+      const city = areas.find((a) => fold(a.city || "Accra") === fold(said))?.city || said;
 
-      const haveIds = new Set(
-        (existing ?? []).map((v: { google_place_id: string | null }) => v.google_place_id).filter(Boolean)
-      );
-      const haveNames = new Set((existing ?? []).map((v: { name: string }) => v.name.trim().toLowerCase()));
+      // The town's areas, with their middles, to file each result under.
+      const middles = medianPins(held);
+      const inCity: AreaForMatch[] = areas
+        .filter((a) => (a.city || "Accra") === city)
+        .map((a) => ({ id: a.id, name: a.name, lat: middles.get(a.id)?.lat ?? null, lng: middles.get(a.id)?.lng ?? null }));
+
+      const areaNames = new Map(areas.map((a) => [a.id, a.name]));
+      const ids = new Set(held.map((v) => v.google_place_id).filter(Boolean));
+      const byName = new Map<string, typeof held>();
+      for (const v of held) byName.set(fold(v.name.trim()), [...(byName.get(fold(v.name.trim())) ?? []), v]);
 
       const results = found.map(({ addressParts, localities, ...p }) => {
         let where = neighbourhoodOf({ addressParts, localities }, city, inCity, { lat: p.lat, lng: p.lng });
@@ -126,69 +119,72 @@ export async function POST(req: Request) {
          * none of them the area searched is the better guess than a district
          * name ("La Dade-Kotopon") that nobody gives as their location.
          */
-        if (city.toLowerCase() === "accra" && !where?.existing && body.area.trim()) {
-          const typed = inCity.find((a) => a.name.toLowerCase() === body.area.trim().toLowerCase());
-          where = { name: typed?.name ?? body.area.trim(), existing: Boolean(typed) };
+        if (city === "Accra" && !where?.existing && body.area.trim()) {
+          const typedArea = inCity.find((a) => a.name.toLowerCase() === body.area.trim().toLowerCase());
+          where = { name: typedArea?.name ?? body.area.trim(), existing: Boolean(typedArea) };
         }
+        /*
+         * One we have is Google's own place, or the same name on much the
+         * same spot. The same name across town is a branch: every new KFC
+         * used to be called one we had.
+         */
+        const same = byName.get(fold(p.name.trim())) ?? [];
+        const elsewhere = (v: (typeof held)[number]) =>
+          v.lat != null && v.lng != null && p.lat != null && p.lng != null && metresBetweenPoints({ lat: Number(v.lat), lng: Number(v.lng) }, { lat: p.lat, lng: p.lng }) > 1500;
+        const already = ids.has(p.id) || same.some((v) => !elsewhere(v));
         return {
           ...p,
           area: where?.name ?? null,
           areaKnown: where?.existing ?? false,
-          already: haveIds.has(p.id) || haveNames.has(p.name.trim().toLowerCase()),
+          already,
+          branch: !already && same.length ? (areaNames.get(same[0].area_id) ?? null) : null,
         };
       });
 
       // The neighbourhoods the town turned up, busiest first: where to look next.
       const tally = new Map<string, number>();
       for (const r of results) if (r.area) tally.set(r.area, (tally.get(r.area) ?? 0) + 1);
-      const neighbourhoods = [...tally].sort((a, b) => b[1] - a[1]).map(([name, count]) => ({ name, count }));
-
-      return NextResponse.json({ results, neighbourhoods });
+      return NextResponse.json({ town: city, results, hoods: [...tally].sort((a, b) => b[1] - a[1]).map(([name, count]) => ({ name, count })) });
     }
 
     /* ── add ── */
+    const { data: known } = await supabase.from("areas").select("city").ilike("city", said).limit(1);
+    const city = (known?.[0] as { city: string } | undefined)?.city || said;
     /*
-     * Each under its own neighbourhood, in this city: the one its address
+     * Each under its own neighbourhood, in this town: the one its address
      * gave, else the area searched, else the town itself.
      */
-    const city = body.city.trim();
-    const resolved = new Map<string, { id: string; created: boolean } | null>();
+    const resolved = new Map<string, string | null>();
     const areaFor = async (name: string | null) => {
       for (const candidate of [name, body.area, city]) {
         const key = (candidate ?? "").trim();
         if (!key) continue;
-        if (!resolved.has(key.toLowerCase())) resolved.set(key.toLowerCase(), await ensureAreaId(supabase, key, city));
+        if (!resolved.has(key.toLowerCase())) resolved.set(key.toLowerCase(), (await ensureAreaId(supabase, key, city))?.id ?? null);
         const hit = resolved.get(key.toLowerCase());
         if (hit) return hit;
       }
       return null;
     };
 
-    let added = 0;
-    let skipped = 0;
-    let areasCreated = 0;
-    const failures: string[] = [];
+    const { data: clash, error: clashError } = await supabase.from("venues").select("google_place_id").in("google_place_id", body.places.map((p) => p.id));
+    if (clashError) return NextResponse.json({ error: "That didn't save. Try again." }, { status: 500 });
+    const had = new Set((clash ?? []).map((v: { google_place_id: string }) => v.google_place_id));
 
+    const failed: { place: string; error: string }[] = [];
+    const rows: ({ google_place_id: string } & Record<string, unknown>)[] = [];
     for (const p of body.places) {
-      const area = await areaFor(p.area);
-      if (!area) {
-        failures.push(`${p.name}: could not work out its area`);
+      if (had.has(p.id)) {
+        failed.push({ place: p.id, error: "We have it already." });
         continue;
       }
-      const { data: clash } = await supabase
-        .from("venues")
-        .select("id")
-        .eq("google_place_id", p.id)
-        .maybeSingle();
-
-      if (clash) {
-        skipped++;
+      const areaId = await areaFor(p.area);
+      if (!areaId) {
+        failed.push({ place: p.id, error: "Its area couldn't be worked out. Type one above and search again." });
         continue;
       }
-
-      const { error } = await supabase.from("venues").insert({
+      rows.push({
         name: p.name,
-        area_id: area.id,
+        area_id: areaId,
         // Left to the admin when Google's type does not map cleanly; a wrong
         // default here quietly puts a bar in the dinner slot.
         type: venueTypeFromPlace(p.primaryType, p.types) ?? "restaurant",
@@ -218,13 +214,22 @@ export async function POST(req: Request) {
         place_rating_count: p.ratingCount,
         places_synced_at: new Date().toISOString(),
       });
-
-      if (error) failures.push(`${p.name}: ${error.message}`);
-      else added++;
     }
 
-    areasCreated = [...resolved.values()].filter((a) => a?.created).length;
-    return NextResponse.json({ added, skipped, failures, areasCreated });
+    // All at once, and one by one only when something in there is refused, to say which.
+    const added: { place: string; venue: string }[] = [];
+    const insert = async (some: typeof rows) => {
+      const { data, error } = await supabase.from("venues").insert(some).select("id, google_place_id");
+      for (const v of (data ?? []) as { id: string; google_place_id: string }[]) added.push({ place: v.google_place_id, venue: v.id });
+      return error;
+    };
+    if (rows.length && (await insert(rows))) {
+      for (const row of rows) {
+        const error = await insert([row]);
+        if (error) failed.push({ place: row.google_place_id, error: error.message });
+      }
+    }
+    return NextResponse.json({ added, failed });
   } catch (e) {
     if (e instanceof PlacesNotConfigured) {
       return NextResponse.json({ error: e.message }, { status: 501 });

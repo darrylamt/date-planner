@@ -50,7 +50,8 @@ export interface RecordsProps<T, D> {
   problem?: (d: D, row: T | null) => string | null;
   /** Saves it, or says why not. */
   save: (d: D, row: T | null) => Promise<string | null>;
-  remove?: { ask: (row: T) => string; run: (row: T) => Promise<string | null> };
+  /** `can` leaves the button out for one that has to stay. */
+  remove?: { ask: (row: T) => string; run: (row: T) => Promise<string | null>; can?: (row: T) => boolean };
 }
 
 /** Open on a blank one. No row has it for an id. */
@@ -172,7 +173,7 @@ function RecordPanel<T, D extends object>({ p, row, onClose }: { p: RecordsProps
       >
         <div className="grid gap-x-4 gap-y-4 md:grid-cols-2">{p.form(d, (patch) => setD((cur) => ({ ...cur, ...patch })), row)}</div>
         <SaveBar error={error}>
-          {row && p.remove ? (
+          {row && p.remove && (p.remove.can?.(row) ?? true) ? (
             <button type="button" className="btn2 btnsm !text-staletext" disabled={busy} onClick={() => window.confirm(p.remove!.ask(row)) && void run(() => p.remove!.run(row))}>
               Delete
             </button>

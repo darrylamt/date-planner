@@ -1,151 +1,118 @@
 "use client";
 
 import { useState } from "react";
-import { createClient } from "@/lib/supabase/client";
-import type { ReservationRequest, ReservationStatus } from "@/lib/types";
-import { ADMIN_PAGE_SIZE, Pager, SearchBox, usePagedRows } from "./TableControls";
 import { fold } from "@/lib/fold";
+import { createClient } from "@/lib/supabase/client";
+import type { ReservationStatus } from "@/lib/types";
+import { AdminLink } from "./AdminLink";
+import { Pills, useParam } from "./Pills";
+import { useSettled } from "./settled";
+import { ADMIN_PAGE_SIZE, Pager, SearchBox, usePagedRows } from "./TableControls";
+import { Bar, Empty } from "./ui";
 
-const STATUSES: ReservationStatus[] = ["requested", "sent", "confirmed", "declined", "cancelled"];
-
-function statusBadge(status: ReservationStatus): string {
-  if (status === "confirmed") return "badge b-ok";
-  if (status === "declined" || status === "cancelled") return "badge b-stale";
-  return "badge bg-sand text-cocoa";
+export interface TableAsked {
+  id: string;
+  venueId: string | null;
+  venue: string;
+  /** The day and time it is for, in words. */
+  when: string;
+  over: boolean;
+  people: number;
+  guest: string | null;
+  /** The day it was asked for, and where. */
+  asked: string;
+  status: ReservationStatus;
 }
 
-/** Reservation requests inbox, the seed of the venue-facing portal. */
-export function ReservationsManager({ reservations }: { reservations: ReservationRequest[] }) {
-  const [rows, setRows] = useState(reservations);
-  const [savingId, setSavingId] = useState<string | null>(null);
+/** "sent" is what a plan used to call one that had gone to the venue. */
+const ANSWERS: [ReservationStatus, string][] = [
+  ["requested", "No answer yet"],
+  ["confirmed", "Confirmed"],
+  ["declined", "Declined"],
+  ["cancelled", "Cancelled"],
+];
 
-  /*
-   * Status is searchable text rather than a separate filter control, so
-   * "requested" finds the ones still needing a call. An inbox only grows, and
-   * this is the table most likely to be read on a phone.
-   */
-  const paged = usePagedRows(
-    rows,
-    (r, needle) =>
-      fold(r.venue_name).includes(needle) ||
-      fold(r.guest_name ?? "").includes(needle) ||
-      r.status.includes(needle) ||
-      r.reservation_date.includes(needle)
+export function ReservationsManager({ rows }: { rows: TableAsked[] }) {
+  const [picked, pick] = useParam("show", "next");
+  const now = useSettled<ReservationStatus>(rows);
+  const views = [
+    { id: "next", label: "Coming up", on: (r: TableAsked) => !r.over },
+    { id: "over", label: "Past", on: (r: TableAsked) => r.over },
+  ];
+  // Whichever has something in it, unless one was chosen.
+  const view = views.find((v) => v.id === picked && rows.some(v.on)) ?? views.find((v) => rows.some(v.on)) ?? views[0];
+  const list = usePagedRows(rows.filter(view.on), (r, needle) => fold(`${r.venue} ${r.guest ?? ""}`).includes(needle));
+
+  return (
+    <>
+      <Bar>
+        {rows.length > ADMIN_PAGE_SIZE ? <SearchBox value={list.query} onChange={list.setQuery} placeholder="Venue or guest" /> : null}
+        <Pills
+          options={views.map((v) => ({ id: v.id, label: v.label, n: rows.filter(v.on).length }))}
+          current={view.id}
+          onPick={(id) => {
+            pick(id);
+            list.goTo(0);
+          }}
+        />
+      </Bar>
+      {list.total ? (
+        <div className="adm-list">
+          {list.pageRows.map((r) => (
+            <TableLine key={r.id} row={r} status={now.of(r.id) ?? r.status} onStatus={(s) => now.settle(r.id, s)} />
+          ))}
+        </div>
+      ) : (
+        <Empty icon={list.query ? "search" : "bookmark"}>{list.query ? `Nothing here matches “${list.query}”.` : "Nobody has asked for a table yet."}</Empty>
+      )}
+      <Pager {...list.pager} unit={list.total === 1 ? "table" : "tables"} />
+    </>
   );
+}
 
-  async function setStatus(id: string, status: ReservationStatus) {
-    setSavingId(id);
-    const supabase = createClient();
-    const { error } = await supabase
-      .from("reservation_requests")
-      .update({ status })
-      .eq("id", id);
-    if (!error) {
-      setRows((cur) => cur.map((r) => (r.id === id ? { ...r, status } : r)));
-    }
-    setSavingId(null);
+function TableLine({ row: r, status, onStatus }: { row: TableAsked; status: ReservationStatus; onStatus: (s: ReservationStatus) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function answer(next: ReservationStatus) {
+    setBusy(true);
+    setError(null);
+    const { data, error: failed } = await createClient().from("reservation_requests").update({ status: next }).eq("id", r.id).select("id");
+    setBusy(false);
+    if (failed || !data?.length) return setError("That didn't save. Try again.");
+    onStatus(next);
   }
 
   return (
-    <div>
-      <h1 className="font-display text-[26px] font-bold">Reservations</h1>
-      <p className="mt-1 text-[14.5px] text-mutedbrown">
-        Requests made on users&apos; behalf. Delivery is WhatsApp for now, update the status here
-        as venues confirm.
-      </p>
-
-      {rows.length === 0 ? (
-        <div className="card mt-6 px-6 py-8 text-center text-[15px] text-mutedbrown">
-          No reservation requests yet, they&apos;ll appear here as users accept plans.
+    <div className="adm-line flex flex-wrap items-center gap-x-5 gap-y-2.5 px-3.5 py-3">
+      <div className="min-w-[210px] flex-1 max-sm:min-w-full">
+        {r.venueId ? (
+          <AdminLink href={`/admin/venues/${r.venueId}`} className="font-semibold hover:underline">
+            {r.venue}
+          </AdminLink>
+        ) : (
+          <b className="font-semibold">{r.venue}</b>
+        )}
+        <div className="mt-0.5 text-[13px] text-mutedbrown">
+          {r.people === 1 ? "1 person" : `${r.people} people`}
+          {r.guest ? ` · ${r.guest}` : ""} · asked {r.asked}
         </div>
-      ) : (
-        <div className="card mt-6">
-          {rows.length > ADMIN_PAGE_SIZE ? (
-            <div className="mb-4">
-              <SearchBox
-                value={paged.query}
-                onChange={paged.setQuery}
-                placeholder="Search venue, guest or status"
-              />
-            </div>
-          ) : null}
-
-          <div className="overflow-x-auto">
-          <table className="tbl w-full min-w-[720px] border-collapse">
-            <thead>
-              <tr>
-                <th>Requested</th>
-                <th>Venue</th>
-                <th>Date · time</th>
-                <th>Party</th>
-                <th>Guest</th>
-                <th>Plan</th>
-                <th>Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {paged.pageRows.map((r) => (
-                <tr key={r.id}>
-                  <td className="whitespace-nowrap">
-                    {new Date(r.created_at).toLocaleDateString("en-GB", {
-                      day: "numeric",
-                      month: "short",
-                    })}
-                  </td>
-                  <td className="font-semibold">{r.venue_name}</td>
-                  <td className="whitespace-nowrap">
-                    {new Date(`${r.reservation_date}T12:00:00`).toLocaleDateString("en-GB", {
-                      day: "numeric",
-                      month: "short",
-                    })}{" "}
-                    · {r.arrival_time}
-                  </td>
-                  <td>{r.party_size}</td>
-                  <td>{r.guest_name ?? "not given"}</td>
-                  <td className="text-mutedbrown">
-                    {r.plan_slug ? <code className="text-[12px]">{r.plan_slug}</code> : "direct"}
-                  </td>
-                  <td>
-                    <span className="flex items-center gap-2">
-                      <span className={statusBadge(r.status)}>{r.status}</span>
-                      <select
-                        className="rounded-md border border-line bg-shell px-1.5 py-1 text-[13px] text-ink focus:border-flame focus:outline-none"
-                        value={r.status}
-                        disabled={savingId === r.id}
-                        onChange={(e) => setStatus(r.id, e.target.value as ReservationStatus)}
-                      >
-                        {STATUSES.map((s) => (
-                          <option key={s} value={s}>
-                            {s}
-                          </option>
-                        ))}
-                      </select>
-                    </span>
-                  </td>
-                </tr>
-              ))}
-              {paged.total === 0 && (
-                <tr>
-                  <td colSpan={7} className="py-8 text-center text-mutedbrown">
-                    No request matches “{paged.query}”.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-          </div>
-
-          <Pager
-            page={paged.page}
-            pageCount={paged.pageCount}
-            start={paged.start}
-            count={paged.pageRows.length}
-            total={paged.total}
-            unit="requests"
-            onGoTo={paged.goTo}
-          />
-        </div>
-      )}
+      </div>
+      <div className="font-semibold tabular-nums max-sm:flex-1 sm:min-w-[150px]">{r.when}</div>
+      <div>
+        <select className="inp !h-9 !w-[150px]" aria-label={`${r.venue}, what they said`} value={status === "sent" ? "requested" : status} disabled={busy} onChange={(e) => void answer(e.target.value as ReservationStatus)}>
+          {ANSWERS.map(([id, label]) => (
+            <option key={id} value={id}>
+              {label}
+            </option>
+          ))}
+        </select>
+        {error ? (
+          <p role="alert" className="mt-1 text-[13px] font-semibold text-staletext">
+            {error}
+          </p>
+        ) : null}
+      </div>
     </div>
   );
 }

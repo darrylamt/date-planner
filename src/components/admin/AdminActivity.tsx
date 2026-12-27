@@ -50,7 +50,8 @@ export function AdminActivity() {
   useEffect(() => {
     function toast(kind: Toast["kind"], text: string) {
       const id = ++toastId.current;
-      setToasts((t) => [...t.slice(-3), { id, kind, text }]);
+      // One "Done" at a time: down a list of quick answers they piled up over the buttons.
+      setToasts((t) => [...t.filter((x) => kind === "error" || x.kind === "error").slice(-3), { id, kind, text }]);
       setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), kind === "error" ? 5000 : 2200);
     }
 
@@ -85,6 +86,8 @@ export function AdminActivity() {
         e.stopPropagation();
         return;
       }
+      // What loads next is this link's doing, not that of a button pressed a moment before it.
+      last = null;
       setNavigating(true);
       if (url.pathname !== location.pathname && url.pathname.startsWith("/admin")) setGoing(url.pathname);
       if (navTimer) clearTimeout(navTimer);
@@ -141,7 +144,8 @@ export function AdminActivity() {
       // The router reading a page nobody's button asked for: a link's click already runs the bar.
       if (!owner && headerOf(input, init, "RSC")) return realFetch(input, init);
 
-      setInflight((n) => n + 1);
+      // Not at once: the router can ask for a page in the middle of drawing one, when nothing else may change.
+      queueMicrotask(() => setInflight((n) => n + 1));
       if (owner) {
         const s = owned.get(owner) ?? { n: 0, wrote: false, failed: null };
         if (s.settle) clearTimeout(s.settle);

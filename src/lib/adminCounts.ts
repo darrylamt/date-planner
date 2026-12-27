@@ -4,6 +4,7 @@ import { fetchAllRows } from "./fetchAll";
 import { createFreshServiceClient } from "./supabase/server";
 import { gaderinStillOn } from "./gaderinOn";
 import { menuStats } from "./menuStats";
+import { PHONES_TO_CHECK } from "./phoneCheck";
 
 /**
  * What currently needs attention.
@@ -18,7 +19,7 @@ export interface AdminCounts {
   venues: number;
   /** Withheld from planning: no price and no menu, and not flagged free. */
   unpriced: number;
-  /** Phone numbers awaiting approval before they can be dialled. */
+  /** Phone numbers nobody has approved: proposed, or live all the same (phoneCheck.ts). */
   phonesPending: number;
   /** Live numbers a user has questioned. The most urgent queue. */
   phonesReported: number;
@@ -121,7 +122,7 @@ async function count(): Promise<AdminCounts> {
       venuesWhere(),
       // Across every venue, not just active ones: a number on a paused venue
       // is still a number that could be dialled if it is switched back on.
-      venuesWhere().eq("phone_status", "pending"),
+      venuesWhere().or(PHONES_TO_CHECK),
       venuesWhere().gt("phone_report_count", 0),
       venuesWhere().eq("is_active", true).or("opening_periods.is.null,opening_periods.eq.[]"),
       venuesWhere().eq("is_active", true).is("google_place_id", null),
