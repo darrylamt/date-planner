@@ -1,5 +1,5 @@
 import { cache } from "react";
-import { createServiceClient } from "./supabase/server";
+import { createFreshServiceClient } from "./supabase/server";
 import { fetchAllRows } from "./fetchAll";
 
 /**
@@ -24,7 +24,7 @@ export interface MenuStat {
 }
 
 export const menuStats = cache(async (): Promise<Map<string, MenuStat>> => {
-  const db = createServiceClient();
+  const db = createFreshServiceClient();
   const out = new Map<string, MenuStat>();
 
   const { data, error } = await db.rpc("admin_menu_stats");

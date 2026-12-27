@@ -1,146 +1,84 @@
-import Link from "next/link";
 import { adminDataClient } from "@/lib/adminAuth";
-import { VenueTable, type Queue } from "@/components/admin/VenueTable";
-import { adminCounts } from "@/lib/adminCounts";
+import { VenueTable, type VenueRow } from "@/components/admin/VenueTable";
+import { waitingOnPrice } from "@/lib/budget";
+import { fetchAllRows } from "@/lib/fetchAll";
+import { ghs } from "@/lib/format";
 import { menuStats } from "@/lib/menuStats";
 
 export const dynamic = "force-dynamic";
 
-/** Venues CRUD table with the "stale menu" indicator (> 90 days). */
+/** What the list needs of a venue. Every column was 1.9 MB; the hours only have to be there. */
+const COLUMNS =
+  "id, name, type, is_active, is_free, business_status, avg_cost_per_person_ghs, price_source, entry_fee_ghs, menu_shared_from, google_place_id, first_period:opening_periods->0, areas(name)";
+
+type VenueBit = {
+  id: string;
+  name: string;
+  type: string;
+  is_active: boolean;
+  is_free: boolean | null;
+  business_status: string | null;
+  avg_cost_per_person_ghs: number | null;
+  price_source: string | null;
+  entry_fee_ghs: number | null;
+  menu_shared_from: string | null;
+  google_place_id: string | null;
+  first_period: unknown;
+  areas: { name: string } | null;
+};
+
+/** Older than this and a menu is worth reading again. */
+const OLD_MENU_DAYS = 90;
+
+/** Every place, and what each one is missing. */
 export default async function AdminVenuesPage() {
   const supabase = await adminDataClient();
-
-  const [{ data: venues }, byVenue, counts] = await Promise.all([
-    supabase.from("venues").select("*, areas(name)").order("name"),
-    // Grouped per venue (0090), shared with the sidebar's count in this request.
+  const [venues, stats] = await Promise.all([
+    fetchAllRows<VenueBit>(
+      (a, b) => supabase.from("venues").select(COLUMNS).order("name").order("id").range(a, b) as unknown as PromiseLike<{ data: VenueBit[] | null; error: unknown }>,
+      1000,
+      2
+    ),
     menuStats(),
-    adminCounts(),
   ]);
 
-  const rows = (venues ?? []).map((v: any) => {
-    /*
-     * Read through the share, like the Menus screen and the sidebar badge
-     * already do. A branch priced from another venue's menu has no items of
-     * its own, so counting by its own id alone showed every Honeysuckle branch
-     * as holding nothing and never updated.
-     */
-    const owner = (v.menu_shared_from as string | null) || v.id;
-    const meta = byVenue.get(owner);
-    const latest = meta?.latest ? new Date(meta.latest) : null;
-    const staleDays = latest
-      ? Math.floor((Date.now() - latest.getTime()) / 86400000)
-      : null;
-    const hasMenu = (meta?.items ?? 0) > 0;
-    const priced = v.is_free === true || Number(v.avg_cost_per_person_ghs) > 0 || hasMenu;
+  const rows: VenueRow[] = venues.map((v) => {
+    // Read through the share: a branch on another venue's menu has no dishes under its own id.
+    const menu = stats.get(v.menu_shared_from || v.id);
+    const dishes = menu?.items ?? 0;
+    const menuAge = menu?.latest ? Math.floor((Date.now() - Date.parse(menu.latest)) / 86_400_000) : null;
+    const noPrice = waitingOnPrice(v, dishes > 0);
+    const each = Number(v.avg_cost_per_person_ghs) || 0;
     return {
       id: v.id,
       name: v.name,
-      area: v.areas?.name ?? "no area",
+      area: v.areas?.name ?? "No area",
       type: v.type,
-      is_active: v.is_active,
-      items: meta?.items ?? 0,
-      avgForTwo: Math.round(Number(v.avg_cost_per_person_ghs) * 2),
-      staleDays,
-      /*
-       * A menu can go stale. The absence of one cannot.
-       *
-       * This read `staleDays === null || staleDays > 90`, so any venue with no
-       * menu items was stale forever and no amount of work could clear it.
-       * Aburi Botanical Gardens charges one entrance fee and is never going to
-       * have dishes, so it sat permanently red next to venues whose prices had
-       * genuinely rotted, which is how a real warning stops being read. The
-       * rule adminCounts already applies to the Prices badge is the right one,
-       * and this now matches it.
-       */
-      isStale: staleDays !== null && staleDays > 90,
-      /*
-       * Three states, because "no menu" splits into two very different jobs
-       * and only one of them is anybody's to do. A venue with a per-person
-       * figure and no menu is finished; a venue with neither is unpriced and
-       * belongs in that queue.
-       */
-      pricedBy: hasMenu ? ("menu" as const) : priced ? ("figure" as const) : ("nothing" as const),
-      // Whether anything stops a plan sending someone when the place is shut.
-      hoursKnown: Array.isArray(v.opening_periods) && v.opening_periods.length > 0,
-      // Linked venues are the only ones the closure sweep can notice.
-      linked: Boolean(v.google_place_id),
+      active: v.is_active,
+      price: noPrice
+        ? null
+        : v.type === "stay"
+          ? "Its rooms"
+          : dishes
+            ? `${dishes} ${dishes === 1 ? "dish" : "dishes"}`
+            : v.is_free
+              ? "Free"
+              : each > 0
+                ? `${ghs(each)} each`
+                : v.entry_fee_ghs != null
+                  ? Number(v.entry_fee_ghs) > 0
+                    ? `${ghs(Number(v.entry_fee_ghs))} entry`
+                    : "Free entry"
+                  : null,
+      noPrice,
+      // Only what is in use: nobody is sent to a switched-off place on the wrong day.
+      noHours: v.is_active && !v.first_period,
+      notOnGoogle: v.is_active && !v.google_place_id,
+      oldMenu: v.is_active && menuAge !== null && menuAge > OLD_MENU_DAYS,
+      // A figure somebody typed, with no menu to check it against.
+      byHand: v.is_active && !noPrice && dishes === 0 && !v.is_free && each > 0 && v.type !== "stay",
     };
   });
 
-  const staleCount = rows.filter((r) => r.isStale).length;
-  // Counted separately from stale: these are not rotting, they were never
-  // priced, and the fix is the Unpriced queue rather than a menu re-read.
-  const unpricedCount = rows.filter((r) => r.is_active && r.pricedBy === "nothing").length;
-  // A venue with no hours can be put in a plan for a day it is closed, so it
-  // sits next to the stale count rather than being buried in the table.
-  const noHoursCount = rows.filter((r) => !r.hoursKnown).length;
-
-  return (
-    <div>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="font-display text-[24px] font-bold">Venues</h1>
-          {/*
-            The total, and nothing else. Stale, unpriced and no-hours were
-            spelled out here, again as tiles underneath, and again as chips
-            below that: the same three numbers three times on one screen. The
-            chips are the version that can be clicked.
-          */}
-          <div className="text-[14px] text-mutedbrown">{rows.length} venues</div>
-        </div>
-        <Link href="/admin/venues/new" className="btn btnsm">
-          Add venue
-        </Link>
-      </div>
-      <VenueTable rows={rows} queues={queues(counts)} />
-    </div>
-  );
-}
-
-/**
- * The queues that are not a filter on this table.
- *
- * Reports, unapproved numbers and thin menus live on their own pages and
- * cannot be expressed as a predicate over the rows here, so they travel as
- * links rather than filters. Everything else that used to be a tile --
- * unpriced, stale, no hours, not on Google -- is already a chip, and was
- * being counted twice on the same screen.
- *
- * A queue with nothing in it is not shown. An admin page covered in zeroes
- * trains you to stop reading it.
- */
-function queues(counts: Awaited<ReturnType<typeof adminCounts>>): Queue[] {
-  return [
-    // First, because it is the only queue where a real person is waiting.
-    {
-      href: "/admin/reports",
-      label: counts.openReports === 1 ? "Report" : "Reports",
-      n: counts.openReports,
-      urgent: true,
-    },
-    {
-      href: "/admin/phones",
-      label: "Reported numbers",
-      n: counts.phonesReported,
-      urgent: true,
-    },
-    {
-      href: "/admin/phones",
-      label: "Phone approval",
-      n: counts.phonesPending,
-      urgent: true,
-    },
-    /*
-     * Above the unpriced chip in importance, though it reads as milder: an
-     * unpriced venue is withheld from plans and a thin one is not. It looks
-     * complete, passes every check, and serves the same four dishes to
-     * everyone who is ever sent there.
-     */
-    {
-      href: "/admin/menus",
-      label: "Thin menus",
-      n: counts.thinMenus,
-      urgent: true,
-    },
-  ].filter((q) => q.n > 0);
+  return <VenueTable rows={rows} />;
 }

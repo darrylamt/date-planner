@@ -24,6 +24,14 @@ const nextConfig = {
       { source: "/plan/new", destination: "/get", permanent: true },
       { source: "/plan/example", destination: "/get", permanent: true },
       { source: "/plans", destination: "/get", permanent: true },
+      // The admin's three report pages became one Inbox (27 Dec 2026).
+      { source: "/admin/reports", destination: "/admin/inbox", permanent: false },
+      { source: "/admin/issues", destination: "/admin/inbox", permanent: false },
+      { source: "/admin/groups", destination: "/admin/inbox", permanent: false },
+      // Three lists of menus became one, and each menu its own page.
+      { source: "/admin/menus", destination: "/admin/menu?show=few", permanent: false },
+      { source: "/admin/prices", has: [{ type: "query", key: "venue", value: "(?<venue>.+)" }], destination: "/admin/menu/:venue", permanent: false },
+      { source: "/admin/prices", destination: "/admin/menu?show=old", permanent: false },
     ];
   },
 };

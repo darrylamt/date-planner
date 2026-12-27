@@ -1,5 +1,5 @@
 import { cache } from "react";
-import { createClient, createServiceClient } from "./supabase/server";
+import { createClient, createFreshServiceClient } from "./supabase/server";
 
 /**
  * Staff logins with one job each (staff_roles, 0095).
@@ -20,13 +20,30 @@ export interface AdminAccess {
   roles: StaffRole[];
 }
 
+/**
+ * Whose session this is, once per request. Null when signed out.
+ *
+ * getClaims rather than getUser (27 Dec 2026): the session is a token signed
+ * by Supabase, and its signature is checked here with Supabase's public key
+ * instead of by asking Supabase, which every admin page did three times over,
+ * one after another, before it could read anything. An old token is still
+ * renewed on the way, and one signed the older way is still asked about.
+ *
+ * It says who, never what they may do: that is read from the database on
+ * every request (adminAccess), so removing a login still shuts it out at once.
+ */
+export const signedIn = cache(async (): Promise<{ id: string; email: string } | null> => {
+  const { data, error } = await createClient().auth.getClaims();
+  const claims = data?.claims;
+  if (error || !claims?.sub) return null;
+  return { id: claims.sub, email: typeof claims.email === "string" ? claims.email : "" };
+});
+
 /** Who is asking and what they may do, once per request. Null when signed out or neither. */
 export const adminAccess = cache(async (): Promise<AdminAccess | null> => {
-  const {
-    data: { user },
-  } = await createClient().auth.getUser();
+  const user = await signedIn();
   if (!user) return null;
-  const db = createServiceClient();
+  const db = createFreshServiceClient();
   const [{ data: profile }, { data: roles }] = await Promise.all([
     db.from("profiles").select("is_admin").eq("id", user.id).maybeSingle(),
     // Null before 0095: nobody is staff, and admins are unaffected.
@@ -37,7 +54,7 @@ export const adminAccess = cache(async (): Promise<AdminAccess | null> => {
     .map((r) => r.role)
     .filter((r): r is StaffRole => (STAFF_ROLES as readonly string[]).includes(r));
   if (!isAdmin && !list.length) return null;
-  return { userId: user.id, email: user.email ?? "", isAdmin, roles: list };
+  return { userId: user.id, email: user.email, isAdmin, roles: list };
 });
 
 /** Whether this access may use something open to `roles` (admins may use everything). */

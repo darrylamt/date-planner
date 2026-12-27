@@ -1,24 +1,31 @@
 "use client";
 
-import { Fragment, useState } from "react";
-import { CsvImporter } from "./CsvImporter";
-import { ADMIN_PAGE_SIZE, Pager, SearchBox, usePagedRows } from "./TableControls";
+import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { createClient } from "@/lib/supabase/client";
-import { fold } from "@/lib/fold";
 import { MENU_ONLY_TYPES } from "@/lib/budget";
+import { fold } from "@/lib/fold";
+import { createClient } from "@/lib/supabase/client";
+import { AdminIcon } from "./AdminIcon";
+import { AdminLink } from "./AdminLink";
+import { CsvImporter } from "./CsvImporter";
+import { Pills, useParam } from "./Pills";
+import { Pager, SearchBox, usePagedRows } from "./TableControls";
+import { priceKnown } from "./priceKnown";
+import { Bar, Empty } from "./ui";
 
-interface Row {
+export interface UnpricedRow {
   id: string;
   name: string;
   type: string;
   area: string;
-  /** Switched off while it had no price; saving a price switches it back on. */
-  inactive?: boolean;
-  /** Why it is here when that is not simply "no price": what to fix instead. */
-  note?: string;
+  /** Switched off while it had no price; saving one switches it back on. */
+  off: boolean;
   /** Plans in the last 30 days that used it at an estimate, with no menu (PlanInputs.estimates). */
-  wanted?: number;
+  wanted: number;
+  /** Dishes it has already, while marked "price unknown": the mark is all that keeps it out. */
+  dishes: number;
+  /** Marked "price unknown", which has to come off with whatever price is typed. */
+  marked: boolean;
 }
 
 /**
@@ -38,273 +45,169 @@ const DEFAULT_LABEL: Record<string, string> = {
   restaurant: "A meal, per person",
 };
 
-interface Draft {
-  from: string;
-  to: string;
-  label: string;
-}
+/** A place to eat is priced from its menu or not at all (budget.ts), so a figure per head would never reach a plan. */
+const eats = (r: UnpricedRow) => MENU_ONLY_TYPES.has(r.type);
+
+const FILTERS: { id: string; label: string; test: (r: UnpricedRow) => boolean }[] = [
+  { id: "all", label: "All", test: () => true },
+  { id: "ready", label: "Has a menu", test: (r) => r.dishes > 0 },
+  { id: "wanted", label: "Used in plans", test: (r) => r.wanted > 0 },
+  { id: "menu", label: "Needs a menu", test: (r) => eats(r) && !r.dishes },
+  { id: "price", label: "Needs a price", test: (r) => !eats(r) && !r.dishes },
+  { id: "off", label: "Switched off", test: (r) => r.off },
+];
 
 /**
- * Pricing for venues with no menu, bowling, padel, sip and paint.
- *
- * These have no dishes to itemise, but the planner still needs a number: a
- * venue with no price is treated as unpriced and withheld from planning
- * entirely, which is why most of the activity catalog never appears.
- *
- * A range is accepted, and the UPPER bound becomes the price used. The app's
- * promise is that a plan stays inside the stated budget, so budgeting from the
- * bottom of a range would break that on exactly the days someone pays the top
- * of it. The full range is kept in the note so the user sees it.
+ * Places with no price, each fixed on its own line: a menu for somewhere to
+ * eat, what one person pays anywhere else.
  */
-export function UnpricedVenues({ rows }: { rows: Row[] }) {
-  const router = useRouter();
-  const supabase = createClient();
-
-  const [drafts, setDrafts] = useState<Record<string, Draft>>({});
-  const [busyId, setBusyId] = useState<string | null>(null);
-  const [saved, setSaved] = useState<Record<string, string>>({});
-  const [error, setError] = useState<string | null>(null);
-  /** The row whose menu is being added right here (owner, 8 Dec 2026: no leaving the queue). */
-  const [menuFor, setMenuFor] = useState<string | null>(null);
-
-  /*
-   * Drafts are keyed by venue id, so a half-typed price survives paging away
-   * and back. Only saving clears it, which is the same rule the bulk price
-   * editor follows.
-   */
-  const paged = usePagedRows(
-    rows,
-    (r, needle) =>
-      fold(r.name).includes(needle) ||
-      fold(r.area).includes(needle) ||
-      fold(r.type).includes(needle)
-  );
-
-  function draftFor(row: Row): Draft {
-    return (
-      drafts[row.id] ?? {
-        from: "",
-        to: "",
-        label: DEFAULT_LABEL[row.type] ?? "Typical spend, per person",
-      }
-    );
-  }
-
-  function setDraft(id: string, patch: Partial<Draft>, row: Row) {
-    setDrafts((d) => ({ ...d, [id]: { ...draftFor(row), ...patch } }));
-  }
-
-  async function save(row: Row) {
-    const d = draftFor(row);
-    const from = Number(d.from);
-    const to = d.to ? Number(d.to) : null;
-
-    if (!Number.isFinite(from) || from <= 0) {
-      setError(`Enter a price for ${row.name}.`);
-      return;
-    }
-    if (to !== null && (!Number.isFinite(to) || to < from)) {
-      setError(`For ${row.name}, the top of the range must be at least the bottom.`);
-      return;
-    }
-
-    // Budget from the top of the range, so a plan cannot quietly bust.
-    const price = to ?? from;
-    const notes = to !== null ? `Ranges GHS ${from}–${to} per person` : null;
-
-    setBusyId(row.id);
-    setError(null);
-    try {
-      const { error: itemError } = await supabase.from("menu_items").insert({
-        venue_id: row.id,
-        name: d.label.trim() || "Entry, per person",
-        category: "other",
-        price_ghs: price,
-        notes,
-      });
-      if (itemError) throw itemError;
-
-      // Also set the average, which is what the budget pre-filter reads before
-      // any menu is consulted.
-      const { error: venueError } = await supabase
-        .from("venues")
-        .update({ avg_cost_per_person_ghs: price, ...(row.inactive ? { is_active: true } : {}) })
-        .eq("id", row.id);
-      if (venueError) throw venueError;
-
-      setSaved((s) => ({ ...s, [row.id]: `GHS ${price}` }));
-      router.refresh();
-    } catch (e) {
-      setError((e as { message?: string })?.message ?? "Could not save.");
-    } finally {
-      setBusyId(null);
-    }
-  }
+export function UnpricedVenues({ rows }: { rows: UnpricedRow[] }) {
+  const [picked, pick] = useParam("show", "all");
+  const [area, setArea] = useParam("area", "");
+  const filter = FILTERS.find((f) => f.id === picked) ?? FILTERS[0];
+  const here = useMemo(() => (area ? rows.filter((r) => r.area === area) : rows), [rows, area]);
+  const list = usePagedRows(useMemo(() => here.filter(filter.test), [here, filter]), (r, needle) => fold(`${r.name} ${r.area} ${r.type}`).includes(needle));
 
   return (
-    <div className="mt-6">
-      {error && <div className="why mb-4 not-italic text-staletext">{error}</div>}
-
-      <div className="card px-5 py-5">
-        <div className="text-[15px] font-bold">{rows.length} venues with no price</div>
-        <p className="mt-1 max-w-[680px] text-[14px] text-mutedbrown">
-          These are left out of plans, except for people who switch on places
-          without menus, who get them at an estimate and only where they suit
-          better. A venue with no menu and no average cost is unpriced, not
-          free. Give each one what a single person pays, or its menu, and it
-          re-enters planning immediately. Those used most in plans without a
-          menu are listed first.
-        </p>
-
-        {rows.length > ADMIN_PAGE_SIZE ? (
-          <div className="mt-4">
-            <SearchBox
-              value={paged.query}
-              onChange={paged.setQuery}
-              placeholder="Search name, area or type"
-            />
-          </div>
-        ) : null}
-
-        <div className="mt-4 overflow-x-auto">
-          <table className="tbl w-full border-collapse">
-            <thead>
-              <tr>
-                <th>Venue</th>
-                <th>Area</th>
-                <th>Cost per person (GHS)</th>
-                <th>Shown on the plan as</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {paged.pageRows.map((row) => {
-                const d = draftFor(row);
-                const done = saved[row.id];
-                return (
-                  <Fragment key={row.id}>
-                  <tr>
-                    <td className="font-bold">
-                      {row.name}
-                      <div className="text-[13px] font-normal capitalize text-mutedbrown">
-                        {row.type}
-                      </div>
-                      {row.inactive ? (
-                        <span className="badge b-stale mt-1 normal-case">Switched off, saving turns it on</span>
-                      ) : null}
-                      {row.wanted ? (
-                        <span className="badge b-ok mt-1 normal-case">
-                          In {row.wanted} {row.wanted === 1 ? "plan" : "plans"} without a menu, last 30 days
-                        </span>
-                      ) : null}
-                      {row.note ? (
-                        <a href={`/admin/menu/${row.id}`} className="mt-1 block text-[12px] font-semibold normal-case text-flame underline">
-                          {row.note}
-                        </a>
-                      ) : null}
-                    </td>
-                    <td>{row.area}</td>
-                    {MENU_ONLY_TYPES.has(row.type) ? (
-                      /*
-                       * A place to eat is priced from its menu or not at all
-                       * (budget.ts), so a per-head figure typed here would never
-                       * reach a plan. Say what will.
-                       */
-                      <td colSpan={3}>
-                        <div className="text-[13.5px]">
-                          <span className="font-semibold">Needs its menu.</span>{" "}
-                          <span className="text-mutedbrown">Places to eat are priced from their menu, never a per-head guess.</span>
-                        </div>
-                        <div className="mt-1 flex gap-3 text-[13px] font-semibold">
-                          <button type="button" className="text-flame underline" onClick={() => setMenuFor(menuFor === row.id ? null : row.id)}>
-                            {menuFor === row.id ? "Close" : "Add its menu here"}
-                          </button>
-                          <a href={`/admin/menu/${row.id}`} className="text-flame underline">
-                            Open the venue
-                          </a>
-                        </div>
-                      </td>
-                    ) : (
-                      <>
-                    <td>
-                      <div className="flex items-center gap-2">
-                        <input
-                          className="inp h-[38px] w-[92px] font-mono"
-                          type="number"
-                          placeholder="from"
-                          value={d.from}
-                          onChange={(e) => setDraft(row.id, { from: e.target.value }, row)}
-                        />
-                        <span className="text-mutedbrown">–</span>
-                        <input
-                          className="inp h-[38px] w-[92px] font-mono"
-                          type="number"
-                          placeholder="to"
-                          value={d.to}
-                          onChange={(e) => setDraft(row.id, { to: e.target.value }, row)}
-                        />
-                      </div>
-                      <div className="mt-1 text-[12px] text-mutedbrown">
-                        Leave “to” blank for a single price. We budget from the top.
-                      </div>
-                    </td>
-                    <td>
-                      <input
-                        className="inp h-[38px] min-w-[190px]"
-                        value={d.label}
-                        onChange={(e) => setDraft(row.id, { label: e.target.value }, row)}
-                      />
-                    </td>
-                    <td className="whitespace-nowrap">
-                      {done ? (
-                        <span className="badge b-ok">Priced · {done}</span>
-                      ) : (
-                        <button
-                          className="font-semibold text-flame disabled:opacity-40"
-                          disabled={busyId !== null}
-                          onClick={() => save(row)}
-                        >
-                          {busyId === row.id ? "Saving…" : "Save"}
-                        </button>
-                      )}
-                    </td>
-                      </>
-                    )}
-                  </tr>
-                  {menuFor === row.id ? (
-                    <tr>
-                      <td colSpan={5} className="bg-cream/60">
-                        {/* The importer from the venue's menu page, locked to this venue: photos, a PDF, a CSV or pasted rows. */}
-                        <CsvImporter areas={[]} venues={[]} onlyVenue={{ id: row.id, name: row.name }} />
-                      </td>
-                    </tr>
-                  ) : null}
-                  </Fragment>
-                );
-              })}
-              {paged.total === 0 && (
-                <tr>
-                  <td colSpan={5} className="py-8 text-center text-mutedbrown">
-                    {paged.query
-                      ? `No unpriced venue matches “${paged.query}”.`
-                      : "Every active venue has a price. Nothing is being withheld."}
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        <Pager
-          page={paged.page}
-          pageCount={paged.pageCount}
-          start={paged.start}
-          count={paged.pageRows.length}
-          total={paged.total}
-          unit="unpriced venues"
-          onGoTo={paged.goTo}
+    <>
+      <Bar>
+        <SearchBox value={list.query} onChange={list.setQuery} placeholder="Name, area or type" />
+        <Pills
+          options={FILTERS.map((f) => ({ id: f.id, label: f.label, n: here.filter(f.test).length }))}
+          current={filter.id}
+          onPick={(id) => {
+            pick(id);
+            list.goTo(0);
+          }}
         />
+        {area ? (
+          <button type="button" className="adm-pill" aria-pressed="true" onClick={() => setArea("")} aria-label={`Only ${area}. Show every area`}>
+            {area} <AdminIcon name="x" size={14} />
+          </button>
+        ) : null}
+      </Bar>
+      {list.total ? (
+        <div className="adm-list">
+          {list.pageRows.map((r) => (
+            <PriceLine key={r.id} row={r} />
+          ))}
+        </div>
+      ) : (
+        <Empty icon={list.query ? "search" : "check"}>{list.query ? `Nothing here matches “${list.query}”.` : "Everywhere has a price."}</Empty>
+      )}
+      <Pager {...list.pager} unit="places" />
+    </>
+  );
+}
+
+function PriceLine({ row: r }: { row: UnpricedRow }) {
+  const router = useRouter();
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [label, setLabel] = useState(DEFAULT_LABEL[r.type] ?? "Entry, per person");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  /** Its menu goes in right here (owner, 8 Dec 2026: no leaving the queue). */
+  const [adding, setAdding] = useState(false);
+
+  async function save(work: () => Promise<string | null | undefined>) {
+    setBusy(true);
+    setError(null);
+    const problem = await work().catch((e: { message?: string }) => e?.message ?? "That didn't save.");
+    setBusy(false);
+    if (problem) setError(problem);
+    else router.refresh();
+  }
+
+  /*
+   * A range is taken, and the top of it is the price used: a plan promises to
+   * stay inside the budget, and budgeting from the bottom would break that on
+   * exactly the days somebody pays the top. The range itself goes in the note.
+   */
+  const savePrice = () =>
+    save(async () => {
+      const low = Number(from);
+      const high = to.trim() ? Number(to) : null;
+      if (!(low > 0)) return "Type what one person pays.";
+      if (high !== null && !(high >= low)) return "The second price should be the higher one.";
+      const price = high ?? low;
+      const db = createClient();
+      const item = await db.from("menu_items").insert({
+        venue_id: r.id,
+        name: label.trim() || "Entry, per person",
+        category: "other",
+        price_ghs: price,
+        notes: high !== null && high !== low ? `Ranges GHS ${low}–${high} per person` : null,
+      });
+      if (item.error) return item.error.message;
+      // The figure for one person as well, which the first look at a budget reads before any menu.
+      const venue = await db
+        .from("venues")
+        .update({ avg_cost_per_person_ghs: price, ...(r.marked ? { price_source: "menu" } : {}), ...(r.off ? { is_active: true } : {}) })
+        .eq("id", r.id);
+      return venue.error?.message;
+    });
+
+  return (
+    <div className="adm-line">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5 px-3.5 py-3">
+        <div className="min-w-[210px] flex-1">
+          <AdminLink href={`/admin/menu/${r.id}`} className="font-semibold hover:underline">
+            {r.name}
+          </AdminLink>
+          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-mutedbrown">
+            {r.area} · {r.type[0].toUpperCase() + r.type.slice(1)}
+            {r.wanted ? <span className="badge b-ok">Used in {r.wanted === 1 ? "1 plan" : `${r.wanted} plans`}</span> : null}
+            {r.off ? <span className="badge b-off">Switched off</span> : null}
+          </div>
+        </div>
+        {r.dishes ? (
+          <>
+            <span className="text-[13.5px] text-mutedbrown">
+              {r.dishes} {r.dishes === 1 ? "dish" : "dishes"}, marked “price unknown”
+            </span>
+            <button type="button" className="btn btnsm" disabled={busy} onClick={() => void save(() => priceKnown(createClient(), [r.id]))}>
+              Use its menu
+            </button>
+          </>
+        ) : eats(r) ? (
+          <button type="button" className="btn2 btnsm" aria-expanded={adding} onClick={() => setAdding((a) => !a)}>
+            <AdminIcon name={adding ? "x" : "camera"} size={15} /> {adding ? "Close" : "Add its menu"}
+          </button>
+        ) : (
+          <form
+            className="flex flex-wrap items-center gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void savePrice();
+            }}
+          >
+            <label className="adm-price">
+              <span>GHS</span>
+              <input inputMode="decimal" aria-label={`What one person pays at ${r.name}, GHS`} value={from} onChange={(e) => setFrom(e.target.value.replace(/[^\d.]/g, ""))} />
+            </label>
+            <span className="text-[13px] text-mutedbrown">to</span>
+            <label className="adm-price !w-[92px]">
+              <input inputMode="decimal" placeholder="same" aria-label={`The most one person pays at ${r.name}, GHS, if it varies`} value={to} onChange={(e) => setTo(e.target.value.replace(/[^\d.]/g, ""))} />
+            </label>
+            <input className="inp !h-9 w-[210px]" aria-label="Shown on the plan as" value={label} onChange={(e) => setLabel(e.target.value)} />
+            <button className="btn btnsm" disabled={busy || !from.trim()}>
+              Save
+            </button>
+          </form>
+        )}
       </div>
+      {error ? (
+        <p role="alert" className="px-3.5 pb-3 text-[13px] font-semibold text-staletext">
+          {error}
+        </p>
+      ) : null}
+      {adding ? (
+        <div className="border-t border-[var(--a-line-soft)] p-4">
+          {/* The same importer as the menu's own page, for this place only: photos, a PDF, a file or pasted rows. */}
+          <CsvImporter areas={[]} venues={[]} onlyVenue={{ id: r.id, name: r.name }} />
+        </div>
+      ) : null}
     </div>
   );
 }

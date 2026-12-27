@@ -2,20 +2,22 @@
 
 import { useRouter } from "next/navigation";
 import { OCCASIONS } from "@/lib/planConstants";
-import { Fragment, useState } from "react";
+import { useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { DAY_NAMES as SCHEDULE_DAYS } from "@/lib/schedules";
 import { Toast } from "@/components/Toast";
 import { PlacesLookup } from "@/components/admin/PlacesLookup";
 import { bandFromPriceLevel, cityOf, matchArea, neighbourhoodOf, venueTypeFromPlace } from "@/lib/places";
 import type { AreaForMatch, AreaMatch, PlaceDetails } from "@/lib/places";
+import { AdminIcon } from "./AdminIcon";
+import { Field, FieldGroup } from "./Field";
 import { HoursEditor } from "./HoursEditor";
-import { ImageField, ImageListField } from "./ImageField";
-import { clockText, daysText, parseClock, parseDays } from "@/lib/menuTiming";
+import { SaveBar } from "./SaveBar";
+import { cameFrom, useUnsaved } from "./adminLive";
 import { ensureAreaId } from "@/lib/areas";
 import { VENUE_VIBE_TAGS } from "@/lib/catalog";
 import type { VenueDraft } from "@/lib/catalog";
-import type { Area, Audience, MenuCategory, MenuItem, Venue, VenueSchedule } from "@/lib/types";
+import type { Area, Audience, Venue, VenueSchedule } from "@/lib/types";
 
 const TYPES = ["restaurant", "activity", "lounge", "outdoor", "cafe", "dessert"] as const;
 const BANDS = ["budget", "mid", "premium"] as const;
@@ -38,37 +40,6 @@ const BEST_FOR: { id: string; label: string }[] = [
   ...OCCASIONS.map((o) => ({ id: o.id, label: o.title })),
   { id: "casual_hangout", label: "Casual hangout" },
 ];
-const CATEGORIES: MenuCategory[] = ["starter", "main", "dessert", "drink", "activity", "other"];
-
-/** Plural, for a heading over a group. */
-const CATEGORY_LABEL: Record<MenuCategory, string> = {
-  starter: "Starters",
-  main: "Mains",
-  dessert: "Desserts",
-  drink: "Drinks",
-  activity: "Things to do",
-  other: "Extras",
-};
-
-/** Singular, so the button reads "Add a drink" rather than "Add drinks". */
-const CATEGORY_ONE: Record<MenuCategory, string> = {
-  starter: "a starter",
-  main: "a main",
-  dessert: "a dessert",
-  drink: "a drink",
-  activity: "an activity",
-  other: "an extra",
-};
-
-type EditableItem = Partial<MenuItem> & {
-  _tmpId: string;
-  _deleted?: boolean;
-  _photo?: boolean;
-  /** Showing the "when does this price apply" row. */
-  _when?: boolean;
-};
-
-/** Venue add/edit with inline menu items, built for “add a venue in under 2 minutes”. */
 interface EditableSchedule {
   _tmpId: string;
   _deleted?: boolean;
@@ -99,7 +70,6 @@ export function VenueForm({
   areas,
   areaCentres,
   venue,
-  menuItems,
   schedules,
   menuOwners = [],
 }: {
@@ -107,7 +77,6 @@ export function VenueForm({
   /** Areas with a centre derived from the venues already in them. */
   areaCentres: AreaForMatch[];
   venue: Venue | null;
-  menuItems: MenuItem[];
   /** Weekly fixtures: karaoke on Thursdays, a band on Fridays. */
   schedules: VenueSchedule[];
   /**
@@ -135,8 +104,6 @@ export function VenueForm({
     whatsapp_phone: venue?.whatsapp_phone ?? "",
     booking_url: venue?.booking_url ?? "",
     google_maps_url: venue?.google_maps_url ?? "",
-    image_url: venue?.image_url ?? "",
-    gallery_urls: venue?.gallery_urls ?? [],
     is_active: venue?.is_active ?? true,
     /*
      * Which venue this one borrows its menu from, or "" for none.
@@ -159,7 +126,6 @@ export function VenueForm({
           ? "no"
           : "",
     dietary_source: venue?.dietary_source ?? "",
-    aesthetics: venue?.aesthetics ?? null,
     price_source: venue?.price_source ?? "menu",
     price_spread: venue?.price_spread != null ? String(venue.price_spread) : "0.3",
     pricing_mode: venue?.pricing_mode ?? "per_person",
@@ -199,9 +165,6 @@ export function VenueForm({
   const [areaOptions, setAreaOptions] = useState<{ id: string; name: string; metres: number }[]>([]);
   const [newAreaName, setNewAreaName] = useState<string | null>(null);
 
-  const [items, setItems] = useState<EditableItem[]>(
-    menuItems.map((m) => ({ ...m, _tmpId: m.id }))
-  );
   /*
    * Weekly fixtures, edited like the menu: rows carry a temporary id until
    * they are saved, and a deleted flag rather than vanishing, so one save can
@@ -222,6 +185,8 @@ export function VenueForm({
   );
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  /** A better main picture, when Gemini found one among its photos and it was chosen. */
+  const [cover, setCover] = useState<string | null>(null);
   /** Gemini's read of this venue's photos and menu (venueSuggest.ts), shown under its button. */
   const [suggesting, setSuggesting] = useState(false);
   const [suggestion, setSuggestion] = useState<{
@@ -267,31 +232,14 @@ export function VenueForm({
   }
   const [error, setError] = useState<string | null>(null);
 
+  // Leaving with something typed and not saved asks first.
+  const typed = JSON.stringify([v, hours.periods, fixtures, cover]);
+  const [before, setBefore] = useState(typed);
+  useUnsaved(typed !== before);
+  const saved = () => setBefore(typed);
+
   const toggle = (list: string[], val: string) =>
     list.includes(val) ? list.filter((x) => x !== val) : [...list, val];
-
-  /**
-   * A blank line, in the course it was added under.
-   *
-   * The category comes from the button that was pressed now that the menu is
-   * grouped, which is the whole point of grouping it: pressing "add" beside
-   * Drinks and then having to set a dropdown to Drinks is the form asking you
-   * to repeat yourself. Falls back to the venue's own shape when nothing is
-   * named, because an activity venue is almost never adding a starter.
-   */
-  function addItem(category?: MenuCategory) {
-    setItems((cur) => [
-      ...cur,
-      {
-        _tmpId: `new-${Date.now()}-${cur.length}`,
-        name: "",
-        category:
-          category ?? (v.type === "activity" || v.type === "outdoor" ? "activity" : "main"),
-        price_ghs: 0,
-        covers_people: 1,
-      },
-    ]);
-  }
 
   async function save() {
     setBusy(true);
@@ -346,7 +294,7 @@ export function VenueForm({
           .split(",")
           .map((x: string) => x.trim().toLowerCase())
           .filter(Boolean),
-        aesthetics: v.aesthetics,
+        ...(cover ? { image_url: cover } : {}),
         /*
          * Null rather than "". Both columns are read as "is there one", and
          * an empty string is a value: it would make Reserve believe there is
@@ -382,10 +330,6 @@ export function VenueForm({
         dress_code: v.dress_code || null,
         instagram_handle: v.instagram_handle || null,
         google_maps_url: v.google_maps_url || null,
-        image_url: v.image_url || null,
-        // Blanks dropped: an empty row in the editor is somebody who started
-        // pasting a URL and changed their mind, not a picture of nothing.
-        gallery_urls: v.gallery_urls.map((u) => u.trim()).filter(Boolean),
         lat: v.lat === "" ? null : Number(v.lat),
         lng: v.lng === "" ? null : Number(v.lng),
         // Null, not zero: "no floor" and "the floor is nothing" differ.
@@ -446,77 +390,8 @@ export function VenueForm({
       }
 
       /*
-       * Three statements, not one per dish.
-       *
-       * This was a loop with an insert, an update or a delete inside it, so
-       * saving a venue cost one round trip per menu item. The Honeysuckle has
-       * 182, which is 182 sequential requests before the button stops
-       * spinning, and on a connection in Accra that is most of a minute for
-       * work the database does in a moment. The rows are sorted into three
-       * groups and each group goes in one call.
-       */
-      const rowFor = (item: EditableItem) => ({
-        venue_id: venueId,
-        name: item.name,
-        category: item.category ?? "other",
-        price_ghs: Number(item.price_ghs) || 0,
-        notes: item.notes || null,
-        covers_people: Math.max(1, Number(item.covers_people) || 1),
-        // Null rather than 0 throughout: the planner reads null as "no
-        // limit", and a 0 would read as a limit of nobody.
-        min_players: item.min_players ?? null,
-        max_players: item.max_players ?? null,
-        duration_minutes: item.duration_minutes ?? null,
-        min_age: item.min_age ?? null,
-        requires_gear: item.requires_gear || null,
-        /*
-         * Only when the row has the field, which it has once migration 0062
-         * has run and the menu was read back with it. Naming a column the
-         * database does not have fails the whole save.
-         */
-        ...(item.image_url !== undefined ? { image_url: item.image_url || null } : {}),
-        // When the price applies (0021, 0061). Sent only when the row carries them.
-        ...(item.available_days !== undefined ? { available_days: item.available_days?.length ? item.available_days : null } : {}),
-        ...(item.available_from_minute !== undefined ? { available_from_minute: item.available_from_minute } : {}),
-        ...(item.available_to_minute !== undefined ? { available_to_minute: item.available_to_minute } : {}),
-      });
-
-      const live = items.filter((i) => !i._deleted && i.name?.trim());
-      const isNew = (i: EditableItem) => i._tmpId.startsWith("new-");
-
-      const toDelete = items
-        .filter((i) => i._deleted && !isNew(i) && i.id)
-        .map((i) => i.id!);
-      if (toDelete.length) {
-        const { error } = await supabase.from("menu_items").delete().in("id", toDelete);
-        if (error) throw error;
-      }
-
-      const toInsert = live.filter(isNew).map(rowFor);
-      if (toInsert.length) {
-        const { error } = await supabase.from("menu_items").insert(toInsert);
-        if (error) throw error;
-      }
-
-      /*
-       * Existing rows go back through upsert on the primary key, which is the
-       * only way to update many rows with different values in one statement.
-       * The id is carried explicitly so nothing is ever inserted as a
-       * duplicate of a row that already exists.
-       */
-      const toUpdate = live
-        .filter((i) => !isNew(i) && i.id)
-        .map((i) => ({ id: i.id!, ...rowFor(i) }));
-      if (toUpdate.length) {
-        const { error } = await supabase
-          .from("menu_items")
-          .upsert(toUpdate, { onConflict: "id" });
-        if (error) throw error;
-      }
-
-      /*
-       * Fixtures, same three-way save. Only reachable on an existing venue:
-       * a new one has no id to hang them off until after its own insert.
+       * Fixtures, in three statements: the rows removed, the new ones, and
+       * the changed ones. After the venue itself, which a new one hangs off.
        */
       if (venueId) {
         const liveF = fixtures.filter((f) => !f._deleted && f.title.trim());
@@ -559,7 +434,11 @@ export function VenueForm({
       }
 
       // The button says "Done" (AdminActivity), once; a second "Saved" here made it three.
-      setTimeout(() => router.push("/admin/venues"), 700);
+      saved();
+      // A new place goes on to its menu, which is what puts it in plans. Any
+      // other goes back to the list, as it was left: same filter, same page.
+      const next = !venue && venueId && !v.menu_shared_from ? `/admin/menu/${venueId}` : cameFrom("/admin/venues");
+      setTimeout(() => router.push(next), 700);
       router.refresh();
     } catch (e: any) {
       setError(await explainSaveError(e));
@@ -607,7 +486,8 @@ export function VenueForm({
       setBusy(false);
       return;
     }
-    router.push("/admin/venues");
+    saved();
+    router.push(cameFrom("/admin/venues"));
     router.refresh();
   }
 
@@ -749,76 +629,52 @@ export function VenueForm({
     );
   }
 
-  const field = "flex flex-col";
+  const setFixture = (id: string, fields: Partial<EditableSchedule>) => setFixtures((cur) => cur.map((x) => (x._tmpId === id ? { ...x, ...fields } : x)));
+  const weekly = fixtures.filter((f) => !f._deleted);
 
-  /*
-   * Everything not marked for deletion, which is what the menu shows.
-   *
-   * Not called `live`: save() has its own `live` that also drops rows with a
-   * blank name, and two things with one name meaning nearly but not quite the
-   * same set is how somebody later reads the wrong one.
-   */
-  const shown = items.filter((i) => !i._deleted);
+  /** By town: with every town's neighbourhoods on file, one alphabetical list ran to hundreds. */
+  const towns = useMemo(() => {
+    const first = ["Accra", "Kumasi"];
+    const rank = (t: string) => (first.includes(t) ? first.indexOf(t) : first.length);
+    return [...new Set(areas.map((a) => a.city || "Accra"))]
+      .sort((x, y) => rank(x) - rank(y) || x.localeCompare(y))
+      .map((town) => ({ town, areas: areas.filter((a) => (a.city || "Accra") === town) }));
+  }, [areas]);
 
   return (
-    <div className="max-w-[760px]">
-      {/*
-        Save at the top, and stuck there.
-        *
-        * It used to sit under the menu table. The Honeysuckle has 182 items
-        * and Casa1715 has 311, so changing a phone number meant scrolling past
-        * three hundred rows to reach the button that saves it, and scrolling
-        * back if you wanted to check anything.
-        *
-        * Sticky rather than merely moved, because a form this tall has no
-        * single right place for it: wherever you are in it is where you want
-        * the button. The header rides along so you can still see which venue
-        * you are editing from the bottom of its own menu.
-      */}
-      <div className="sticky top-0 z-20 -mx-1 flex flex-wrap items-center justify-between gap-3 border-b border-line bg-cream px-1 py-3">
-        <h1 className="font-display text-[20px] font-bold">
-          {venue ? `Edit, ${venue.name}` : "Add venue"}
-        </h1>
-        <div className="flex gap-2">
-          <button className="btn btnsm px-7" onClick={save} disabled={busy || !v.name.trim()}>
-            {busy ? "Saving…" : "Save venue"}
-          </button>
-          {venue && (
-            <button className="btn2 btnsm !text-staletext" onClick={remove} disabled={busy}>
-              Delete
+    <div className="max-w-[820px]">
+      <PlacesLookup initialName={v.name} linkedPlaceId={v.google_place_id || null} onApply={applyPlace} />
+
+      <FieldGroup
+        title="The place"
+        end={
+          venue?.id ? (
+            <button type="button" className="btn2 btnsm" disabled={suggesting} onClick={() => void suggestWithGemini()}>
+              <AdminIcon name="sparkles" size={15} /> {suggesting ? "Looking at its photos and menu…" : "Fill in with Gemini"}
             </button>
-          )}
-        </div>
-      </div>
-
-      {/* Errors belong with the button that produced them. */}
-      {error && <div className="why mt-3 not-italic text-staletext">{error}</div>}
-
-      {venue ? (
-        <p className="mt-3 text-[13px] text-mutedbrown">
-          Adding a whole menu? <a className="underline" href="/admin/import">Import CSV</a>{" "}
-          takes columns <code>venue,name,category,price_ghs,notes</code> and matches
-          this venue by name.
-        </p>
-      ) : null}
-
-      <div className="mt-5 grid gap-3">
-        <PlacesLookup
-          initialName={v.name}
-          linkedPlaceId={v.google_place_id || null}
-          onApply={applyPlace}
-        />
-      </div>
-
-      <div className="mt-5 grid gap-4 md:grid-cols-2">
-        <div className={field}>
-          <span className="flbl">Name</span>
+          ) : null
+        }
+      >
+        {suggestion ? <GeminiNote suggestion={suggestion} cover={cover ?? venue?.image_url ?? null} onCover={setCover} /> : null}
+        <Field label="Name">
           <input className="inp" value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} />
-        </div>
-        <div className={field}>
-          <span className="flbl">Area</span>
+        </Field>
+        <Field label="Type">
+          <select className="capitalize" value={v.type} onChange={(e) => setV({ ...v, type: e.target.value as (typeof TYPES)[number] })}>
+            {/* A type kept here though the list has moved on is still shown, not quietly changed. */}
+            {[...new Set([...TYPES, v.type])].map((t) => (
+              <option key={t} value={t}>
+                {t[0].toUpperCase() + t.slice(1)}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <div className="flex min-w-0 flex-col">
+          <label className="flbl" htmlFor="venue-area">
+            Area
+          </label>
           <select
-            className="inp"
+            id="venue-area"
             value={v.area_id}
             onChange={(e) => {
               setV({ ...v, area_id: e.target.value });
@@ -826,514 +682,221 @@ export function VenueForm({
               if (e.target.value) setNewAreaName(null);
             }}
           >
-            {/* Only present while an area is about to be created, so the
-                normal case is not cluttered by a blank row. */}
-            {newAreaName && !v.area_id ? (
-              <option value="">Create &ldquo;{newAreaName}&rdquo;</option>
-            ) : null}
-            {/* By town: with every town's neighbourhoods on file, one alphabetical list ran to hundreds. */}
-            {[...new Set(areas.map((a) => a.city || "Accra"))]
-              .sort((x, y) => (x === "Accra" ? -1 : y === "Accra" ? 1 : x === "Kumasi" ? -1 : y === "Kumasi" ? 1 : x.localeCompare(y)))
-              .map((town) => (
-                <optgroup key={town} label={town}>
-                  {areas
-                    .filter((a) => (a.city || "Accra") === town)
-                    .map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.name}
-                      </option>
-                    ))}
-                </optgroup>
-              ))}
+            {/* Only there while an area is about to be made. */}
+            {newAreaName && !v.area_id ? <option value="">New area: {newAreaName}</option> : null}
+            {towns.map((t) => (
+              <optgroup key={t.town} label={t.town}>
+                {t.areas.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.name}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
           </select>
-
           {newAreaName && !v.area_id ? (
-            <input
-              className="inp mt-2"
-              value={newAreaName}
-              onChange={(e) => setNewAreaName(e.target.value)}
-              placeholder="Name for the new area"
-            />
+            <input className="inp mt-2" value={newAreaName} onChange={(e) => setNewAreaName(e.target.value)} placeholder="Name for the new area" aria-label="Name for the new area" />
           ) : null}
-
-          {/* Two areas can be equally near, and saying so beats picking one
-              and looking certain. */}
+          {/* Two areas can be as near as each other, and saying so beats picking one and looking certain. */}
           {areaOptions.length > 1 ? (
-            <div className="mt-2 flex flex-wrap gap-2">
+            <div className="adm-pills mt-2">
               {areaOptions.map((o) => (
                 <button
                   key={o.id}
                   type="button"
-                  className={`chip !px-3 !py-1.5 !text-[13px] ${v.area_id === o.id ? "chip-on" : ""}`}
+                  className="adm-pill"
+                  aria-pressed={v.area_id === o.id}
                   onClick={() => {
                     setV({ ...v, area_id: o.id });
                     setNewAreaName(null);
                   }}
                 >
-                  {o.name} · {o.metres}m
+                  {o.name} <b>{o.metres} m</b>
                 </button>
               ))}
             </div>
           ) : null}
+          {areaNote ? <span className="mt-1.5 text-[12.5px] text-mutedbrown">{areaNote}</span> : null}
+        </div>
+        <Field label="In the app" help="Off hides it from the app and from plans. Switch a place off when it has closed.">
+          <Tick checked={v.is_active} onChange={(is_active) => setV({ ...v, is_active })}>
+            Switched on
+          </Tick>
+        </Field>
+        <Field label="Description" wide>
+          <textarea className="ta min-h-[88px]" value={v.description} onChange={(e) => setV({ ...v, description: e.target.value })} />
+        </Field>
+      </FieldGroup>
 
-          {areaNote ? (
-            <span className="mt-1 text-[12.5px] text-mutedbrown">{areaNote}</span>
-          ) : null}
-        </div>
-        <div className={field}>
-          <span className="flbl">Cuisine</span>
-          <select
-            className="inp"
-            value={v.cuisine}
-            onChange={(e) => setV({ ...v, cuisine: e.target.value })}
-          >
-            <option value="">Not recorded</option>
-            <option value="local">Local, Ghanaian and West African</option>
-            <option value="continental">Continental, everything else</option>
-            <option value="both">Both, genuinely</option>
-          </select>
-          <span className="mt-1 text-[12px] text-mutedbrown">
-            Someone who asks for local food should not be sent for pasta. Leave
-            it unrecorded rather than guessing: unrecorded venues are still
-            offered, just not preferred, while a wrong answer sends people to
-            the wrong kitchen.
-          </span>
-        </div>
-        <div className={field}>
-          <span className="flbl">Type</span>
-          <select
-            className="inp"
-            value={v.type}
-            onChange={(e) => setV({ ...v, type: e.target.value as (typeof TYPES)[number] })}
-          >
-            {TYPES.map((t) => (
-              <option key={t} value={t}>
-                {t}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className={field}>
-          <span className="flbl">Price band</span>
-          <select
-            className="inp"
-            value={v.price_band}
-            onChange={(e) => setV({ ...v, price_band: e.target.value as (typeof BANDS)[number] })}
-          >
+      <FieldGroup title="Price">
+        <Field
+          label="One person pays, GHS"
+          help="What one person spends on a normal visit. 0 means nobody knows, and the place stays out of plans until it has a price or a menu. Free is for a beach, a park or a free museum: for a club that is free to get into, use Entry."
+        >
+          <>
+            <input
+              className="inp tabular-nums"
+              type="number"
+              aria-label="One person pays, GHS"
+              disabled={v.is_free}
+              value={v.is_free ? 0 : v.avg_cost_per_person_ghs}
+              onChange={(e) => setV({ ...v, avg_cost_per_person_ghs: Number(e.target.value) })}
+            />
+            <Tick checked={v.is_free} onChange={(is_free) => setV({ ...v, is_free })}>
+              The whole visit is free
+            </Tick>
+          </>
+        </Field>
+        <Field
+          label="Entry, GHS"
+          help="What the door usually charges. 0 is free entry; empty means nobody knows. A weekly night with its own cover uses that instead. On a night of several bars, each one after the first is priced by this alone."
+        >
+          <input className="inp tabular-nums" type="number" min={0} value={v.entry_fee_ghs} onChange={(e) => setV({ ...v, entry_fee_ghs: e.target.value })} placeholder="Not known" />
+        </Field>
+        <Field label="How sure are we?" help="An estimate is shown to people as a range, never as an exact price. “We don't know” leaves the place out of plans.">
+          <div className="flex gap-2">
+            <select className="min-w-0 flex-1" aria-label="How sure are we?" value={v.price_source} onChange={(e) => setV({ ...v, price_source: e.target.value as typeof v.price_source })}>
+              <option value="menu">From a menu or a stated price</option>
+              <option value="estimated">An estimate</option>
+              <option value="unknown">We don&apos;t know</option>
+            </select>
+            {v.price_source === "estimated" ? (
+              <select className="w-[104px]" aria-label="Give or take" value={v.price_spread} onChange={(e) => setV({ ...v, price_spread: e.target.value })}>
+                {[...new Set(["0.15", "0.3", "0.5", v.price_spread])].map((x) => (
+                  <option key={x} value={x}>
+                    ± {Math.round(Number(x) * 100)}%
+                  </option>
+                ))}
+              </select>
+            ) : null}
+          </div>
+        </Field>
+        <Field label="Price band">
+          <select value={v.price_band} onChange={(e) => setV({ ...v, price_band: e.target.value as (typeof BANDS)[number] })}>
             {BANDS.map((b) => (
               <option key={b} value={b}>
-                {b}
+                {b[0].toUpperCase() + b.slice(1)}
               </option>
             ))}
           </select>
-        </div>
-        <div className={field}>
-          {/*
-            The same words the Unpriced queue uses. It said "what one person
-            pays" there and "avg cost / person" here, for one column, and the
-            two readings sounded like two different numbers.
-          */}
-          <span className="flbl">Cost per person (GHS)</span>
-          <input
-            className="inp font-mono"
-            type="number"
-            disabled={v.is_free}
-            value={v.is_free ? 0 : v.avg_cost_per_person_ghs}
-            onChange={(e) => setV({ ...v, avg_cost_per_person_ghs: Number(e.target.value) })}
-          />
-          <label className="mt-2 flex items-center gap-2 text-[13px] text-mutedbrown">
-            <input
-              type="checkbox"
-              checked={v.is_free}
-              onChange={(e) => setV({ ...v, is_free: e.target.checked })}
-            />
-            Costs nothing at all
-          </label>
-          <span className="mt-1 text-[12px] text-mutedbrown">
-            {v.is_free
-              ? "Only for places where the whole visit is free: a beach, a park, a free museum. A club that is free to get into is not this; use Entry below."
-              : "Leave at 0 if unknown, unpriced venues are withheld, not shown as free."}
-          </span>
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <span className="text-[13px] text-mutedbrown">Entry per person, GHS</span>
-            <input
-              className="inp h-[38px] max-w-[110px] font-mono"
-              type="number"
-              min={0}
-              value={v.entry_fee_ghs}
-              onChange={(e) => setV({ ...v, entry_fee_ghs: e.target.value })}
-              placeholder="?"
-            />
-          </div>
-          <span className="mt-1 text-[12px] text-mutedbrown">
-            What the door usually charges. 0 is free entry; blank is not known, which is not free.
-            A weekly night with its own cover overrides it. On club-hopping plans, the bars after
-            the first are priced by this alone, since people pregame and only pay to get in.
-          </span>
-        </div>
-        <div className={field}>
-          <span className="flbl">How sure is the price?</span>
-          <select
-            className="inp"
-            value={v.price_source}
-            onChange={(e) => setV({ ...v, price_source: e.target.value as typeof v.price_source })}
-          >
-            <option value="menu">Read from a menu or a stated rate</option>
-            <option value="estimated">An estimate</option>
-            <option value="unknown">No idea yet</option>
-          </select>
-          {v.price_source === "estimated" ? (
-            <div className="mt-2 flex items-center gap-2">
-              <span className="text-[13px] text-mutedbrown">give or take</span>
-              <select
-                className="inp max-w-[110px]"
-                value={v.price_spread}
-                onChange={(e) => setV({ ...v, price_spread: e.target.value })}
-              >
-                <option value="0.15">15%</option>
-                <option value="0.3">30%</option>
-                <option value="0.5">50%</option>
-              </select>
-            </div>
-          ) : null}
-          <span className="mt-1 block text-[12px] text-mutedbrown">
-            {v.price_source === "menu"
-              ? "Plans using only these can promise an exact total."
-              : v.price_source === "estimated"
-                ? "Shown to users as a range, never as an exact figure."
-                : "Withheld from planning until somebody puts a number to it."}
-          </span>
-        </div>
-
-        <div className="md:col-span-2">
-          <span className="flbl">How does it charge?</span>
-          <div className="flex flex-wrap items-center gap-2">
-            <select
-              className="inp max-w-[280px]"
-              value={v.pricing_mode}
-              onChange={(e) => setV({ ...v, pricing_mode: e.target.value as typeof v.pricing_mode })}
-            >
-              <option value="per_person">Per person (menu or cover)</option>
-              <option value="per_hour">Per hour, shared by the group</option>
-              <option value="per_group">Flat, shared by the group</option>
+        </Field>
+        <Field label="How it charges" help="Per person is a menu or a cover charge. The rest are one price for the hour or for the whole group, split by however many go.">
+          <div className="flex gap-2">
+            <select className="min-w-0 flex-1" aria-label="How it charges" value={v.pricing_mode} onChange={(e) => setV({ ...v, pricing_mode: e.target.value as typeof v.pricing_mode })}>
+              <option value="per_person">Per person</option>
+              <option value="per_hour">Per hour, for the group</option>
+              <option value="per_group">One price for the group</option>
               <option value="per_hour_per_person">Per hour, each person</option>
             </select>
             {v.pricing_mode !== "per_person" ? (
-              <>
-                <span className="text-[13px] text-mutedbrown">GHS</span>
-                <input
-                  className="inp max-w-[140px] font-mono"
-                  type="number"
-                  min={0}
-                  value={v.unit_price_ghs}
-                  onChange={(e) => setV({ ...v, unit_price_ghs: e.target.value })}
-                />
-                <span className="text-[13px] text-mutedbrown">
-                  {v.pricing_mode === "per_group" ? "in total" : "per hour"}
-                </span>
-              </>
+              <input
+                className="inp w-[104px] tabular-nums"
+                type="number"
+                min={0}
+                placeholder="GHS"
+                aria-label={v.pricing_mode === "per_group" ? "Price for the group, GHS" : "Price for an hour, GHS"}
+                value={v.unit_price_ghs}
+                onChange={(e) => setV({ ...v, unit_price_ghs: e.target.value })}
+              />
             ) : null}
           </div>
-          <span className="mt-1 block text-[12px] text-mutedbrown">
-            {v.pricing_mode === "per_person"
-              ? "From the menu, or the average above."
-              : "One bill, split by however many go."}
-          </span>
+        </Field>
+        <Field label="Minimum spend, GHS" help="Only if the place really has one. An arcade that sells play as a GHS 100 bag of tokens has a minimum of 100.">
+          <input className="inp tabular-nums" type="number" min={0} value={v.minimum_spend_ghs} onChange={(e) => setV({ ...v, minimum_spend_ghs: e.target.value })} placeholder="None" />
+        </Field>
+        <Field label="Service charge, %" help="As the menu prints it, never a guess: it is added to plans. Empty means nobody has checked; 0 means there is none.">
+          <input className="inp tabular-nums" type="number" min={0} max={30} step="0.5" value={v.service_charge_pct} onChange={(e) => setV({ ...v, service_charge_pct: e.target.value })} placeholder="Not checked" />
+        </Field>
+        <Field label="Tax added, %" help="Only when the menu says its prices leave out VAT and levies. It is added to plans.">
+          <input className="inp tabular-nums" type="number" min={0} max={40} step="0.1" value={v.tax_added_pct} onChange={(e) => setV({ ...v, tax_added_pct: e.target.value })} placeholder="Not checked" />
+        </Field>
+        <Field label="What the menu says about charges" wide>
+          <input className="inp" maxLength={200} value={v.charges_note} onChange={(e) => setV({ ...v, charges_note: e.target.value })} placeholder="Prices subject to 10% service charge and applicable taxes" />
+        </Field>
+      </FieldGroup>
 
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <span className="text-[13px] text-mutedbrown">Minimum spend, GHS (rare)</span>
-            <input
-              className="inp h-[38px] max-w-[120px] font-mono"
-              type="number"
-              min={0}
-              value={v.minimum_spend_ghs}
-              onChange={(e) => setV({ ...v, minimum_spend_ghs: e.target.value })}
-              placeholder="none"
-            />
-          </div>
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <span className="text-[13px] text-mutedbrown">Service charge %</span>
-            <input
-              className="inp h-[38px] max-w-[90px] font-mono"
-              type="number"
-              min={0}
-              max={30}
-              step="0.5"
-              value={v.service_charge_pct}
-              onChange={(e) => setV({ ...v, service_charge_pct: e.target.value })}
-              placeholder="?"
-            />
-            <span className="text-[13px] text-mutedbrown">Tax added %</span>
-            <input
-              className="inp h-[38px] max-w-[90px] font-mono"
-              type="number"
-              min={0}
-              max={40}
-              step="0.1"
-              value={v.tax_added_pct}
-              onChange={(e) => setV({ ...v, tax_added_pct: e.target.value })}
-              placeholder="?"
-            />
-          </div>
-          <input
-            className="inp mt-2 h-[38px] w-full text-[13px]"
-            maxLength={200}
-            value={v.charges_note}
-            onChange={(e) => setV({ ...v, charges_note: e.target.value })}
-            placeholder={'What the menu says, e.g. "Prices subject to 10% service charge and applicable taxes"'}
-          />
-          <span className="mt-1 block text-[12px] text-mutedbrown">
-            From the menu, not a guess. Blank is not recorded and adds nothing; 0 is recorded as
-            none. Tax added only when the menu says its prices exclude VAT and levies. Both go
-            into plans, so a budget holds at the till.
-          </span>
-          <span className="mt-1 block text-[12px] text-mutedbrown">
-            Leave blank unless the venue really has a floor. Bliss sells arcade
-            play only as a GHS 100 bag of ten tokens, so quoting its GHS 10
-            single token would be a price the counter will not honour.
-          </span>
-        </div>
-        <div className={field}>
-          <span className="flbl">How does it look?</span>
-          <div className="flex items-center gap-1.5">
-            {[1, 2, 3, 4, 5].map((n) => (
-              <button
-                key={n}
-                type="button"
-                aria-label={`${n} star${n === 1 ? "" : "s"}`}
-                onClick={() => setV({ ...v, aesthetics: v.aesthetics === n ? null : n })}
-                className={`text-[22px] leading-none transition ${
-                  (v.aesthetics ?? 0) >= n ? "text-flame" : "text-line hover:text-mutedbrown"
-                }`}
-              >
-                ★
-              </button>
-            ))}
-            {v.aesthetics ? (
-              <button
-                type="button"
-                className="ml-2 text-[12px] text-mutedbrown underline"
-                onClick={() => setV({ ...v, aesthetics: null })}
-              >
-                clear
-              </button>
-            ) : null}
-          </div>
-          <span className="mt-1 text-[12px] text-mutedbrown">
-            {v.aesthetics === 5
-              ? "Somewhere worth photographing."
-              : v.aesthetics === 1
-                ? "The food has to carry this one alone."
-                : "5 is beautiful, 1 is grim. Leave blank if you have not seen it, blank is not the same as average."}
-          </span>
-        </div>
-        <div className={field}>
-          <span className="flbl">Works for how many?</span>
+      <FieldGroup title="Who it suits">
+        <Field label="Vibe" wide>
+          <Choices options={VIBES.map((t) => ({ id: t, label: t }))} on={v.vibe_tags} onToggle={(t) => setV({ ...v, vibe_tags: toggle(v.vibe_tags, t) })} />
+        </Field>
+        <Field label="Best for" wide>
+          <Choices options={BEST_FOR} on={v.best_for} onToggle={(t) => setV({ ...v, best_for: toggle(v.best_for, t) })} />
+        </Field>
+        <Field label="Group size" help="Leave the second box empty for no limit. A padel court is 2 to 4.">
           <div className="flex items-center gap-2">
-            <input
-              className="inp font-mono"
-              type="number"
-              min={1}
-              value={v.min_party_size}
-              onChange={(e) => setV({ ...v, min_party_size: Number(e.target.value) })}
-            />
+            <input className="inp min-w-0 flex-1 tabular-nums" type="number" min={1} aria-label="Fewest people" value={v.min_party_size} onChange={(e) => setV({ ...v, min_party_size: Number(e.target.value) })} />
             <span className="text-[13px] text-mutedbrown">to</span>
-            <input
-              className="inp font-mono"
-              type="number"
-              min={1}
-              placeholder="any"
-              value={v.max_party_size}
-              onChange={(e) => setV({ ...v, max_party_size: e.target.value })}
-            />
+            <input className="inp min-w-0 flex-1 tabular-nums" type="number" min={1} aria-label="Most people" placeholder="Any" value={v.max_party_size} onChange={(e) => setV({ ...v, max_party_size: e.target.value })} />
           </div>
-          <span className="mt-1 text-[12px] text-mutedbrown">
-            Blank for no limit. A padel court is 2 to 4.
-          </span>
-        </div>
-        <div className={field}>
-          <span className="flbl">Dress code (optional)</span>
-          <input
-            className="inp"
-            value={v.dress_code}
-            onChange={(e) => setV({ ...v, dress_code: e.target.value })}
-          />
-        </div>
-        {venue?.id ? (
-          <div className="md:col-span-2 rounded-xl border border-dashed border-line p-3.5">
-            <div className="flex flex-wrap items-center gap-3">
-              <button type="button" className="btn2 btnsm px-5" disabled={suggesting} onClick={() => void suggestWithGemini()}>
-                {suggesting ? "Looking at its photos and menu…" : "✨ Suggest with Gemini"}
-              </button>
-              <span className="text-[13px] text-mutedbrown">
-                Description, vibe tags, best for, cuisines and dress code from its photos and menu. Checks the photos too.
-              </span>
-            </div>
-            {suggestion ? (
-              <div className="mt-3 text-[13.5px] text-cocoa">
-                <div className="text-mutedbrown">
-                  {suggestion.reasons} <span className="text-[12px]">({suggestion.model})</span>
-                </div>
-                {suggestion.photos.some((p) => p.verdict !== "good") || suggestion.bestPhoto ? (
-                  <div className="mt-2 flex flex-wrap gap-3">
-                    {suggestion.photos
-                      .filter((p) => p.verdict !== "good" || p.url === suggestion.bestPhoto)
-                      .map((p) => (
-                        <div key={p.url} className="w-[150px]">
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img src={p.url} alt="" className="h-[96px] w-full rounded-lg object-cover" />
-                          <div className={`mt-1 text-[12px] font-semibold ${p.verdict === "good" ? "text-[#15803D]" : "text-flame"}`}>
-                            {p.url === suggestion.bestPhoto ? "Best photo: lead with this" : p.verdict.replace(/_/g, " ")}
-                          </div>
-                          {p.note ? <div className="text-[11.5px] text-mutedbrown">{p.note}</div> : null}
-                          {p.url === suggestion.bestPhoto && v.image_url !== p.url ? (
-                            <button type="button" className="text-[12px] font-semibold text-flame" onClick={() => setV({ ...v, image_url: p.url })}>
-                              Make it the main photo
-                            </button>
-                          ) : null}
-                        </div>
-                      ))}
-                  </div>
-                ) : suggestion.photos.length ? (
-                  <div className="mt-1 text-[12.5px] text-[#15803D]">The photos look right.</div>
-                ) : null}
-              </div>
-            ) : null}
-          </div>
-        ) : null}
-        <div className="md:col-span-2">
-          <span className="flbl">Description</span>
-          <textarea
-            className="ta"
-            value={v.description}
-            onChange={(e) => setV({ ...v, description: e.target.value })}
-          />
-        </div>
-        <div className="md:col-span-2">
-          <span className="flbl">Vibe tags</span>
-          <div className="flex flex-wrap gap-2">
-            {VIBES.map((t) => (
-              <button
-                key={t}
-                type="button"
-                className={`chip px-3.5 py-2 text-[14px] ${v.vibe_tags.includes(t) ? "chip-on" : ""}`}
-                onClick={() => setV({ ...v, vibe_tags: toggle(v.vibe_tags, t) })}
-              >
-                {t}
-              </button>
+        </Field>
+        <Field label="Dress code">
+          <input className="inp" value={v.dress_code} onChange={(e) => setV({ ...v, dress_code: e.target.value })} placeholder="None" />
+        </Field>
+      </FieldGroup>
+
+      <FieldGroup title="Food">
+        <Field label="Local or continental" help="Somebody who asks for local food should not be sent for pasta. Leave it empty rather than guess: the place is still offered.">
+          <select value={v.cuisine} onChange={(e) => setV({ ...v, cuisine: e.target.value })}>
+            <option value="">Not known</option>
+            <option value="local">Local: Ghanaian and West African</option>
+            <option value="continental">Continental: everything else</option>
+            <option value="both">Both</option>
+          </select>
+        </Field>
+        <Field label="Kitchens" help="What it really cooks, with commas between. This is how somebody asking for Korean food finds it. Leave it empty if you don't know.">
+          <input className="inp" placeholder="italian, seafood" value={v.cuisines} onChange={(e) => setV({ ...v, cuisines: e.target.value })} />
+        </Field>
+        <Field label="Vegetarian food" help="Ask the place: a menu can't tell you for sure.">
+          <select value={v.has_vegetarian_options} onChange={(e) => setV({ ...v, has_vegetarian_options: e.target.value })}>
+            <option value="">Nobody has asked</option>
+            <option value="yes">Yes</option>
+            <option value="no">No</option>
+          </select>
+        </Field>
+        <Field label="Who said so, and when">
+          <input className="inp" placeholder="The manager, by phone, 12 Sep" value={v.dietary_source} onChange={(e) => setV({ ...v, dietary_source: e.target.value })} />
+        </Field>
+        <Field label="Its menu" wide help="Branches can share one menu. Pick the branch that holds it, and a change there shows at every branch.">
+          <select value={v.menu_shared_from} onChange={(e) => setV({ ...v, menu_shared_from: e.target.value })}>
+            <option value="">Its own</option>
+            {menuOwners.map((o) => (
+              <option key={o.id} value={o.id}>
+                Same as {o.name}
+                {o.area ? `, ${o.area}` : ""}
+              </option>
             ))}
-          </div>
-        </div>
-        <div className="md:col-span-2">
-          <span className="flbl">Best for</span>
-          <div className="flex flex-wrap gap-2">
-            {BEST_FOR.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                className={`chip px-3.5 py-2 text-[14px] ${v.best_for.includes(t.id) ? "chip-on" : ""}`}
-                onClick={() => setV({ ...v, best_for: toggle(v.best_for, t.id) })}
-              >
-                {t.label}
-              </button>
-            ))}
-          </div>
-        </div>
-        <div className={field}>
-          <span className="flbl">Instagram</span>
-          <input
-            className="inp"
-            placeholder="@handle"
-            value={v.instagram_handle}
-            onChange={(e) => setV({ ...v, instagram_handle: e.target.value })}
-          />
-        </div>
-        <div className={field}>
-          <span className="flbl">Phone</span>
+          </select>
+        </Field>
+      </FieldGroup>
+
+      <FieldGroup title="Contact and booking">
+        <Field label="Instagram">
+          <input className="inp" placeholder="@handle" value={v.instagram_handle} onChange={(e) => setV({ ...v, instagram_handle: e.target.value })} />
+        </Field>
+        <Field label="Phone" help="The number people can call. A new one waits under Phone numbers until you approve it. Emptying this box does not take a live number away: that is Withdraw, on the same page.">
           <input className="inp" value={v.phone} onChange={(e) => setV({ ...v, phone: e.target.value })} />
-          <div className="mt-1 text-[12.5px] text-mutedbrown">
-            Shows the approved number. Type a different one and it is saved as a
-            proposal, unusable until approved at{" "}
-            <b className="text-ink">Phone review</b>, because this number gets
-            dialled under our name. Leaving it untouched changes nothing, and
-            emptying it does not withdraw a live number, that is the{" "}
-            <b className="text-ink">Withdraw</b> button on Phone review.
+        </Field>
+        <Field label="WhatsApp for bookings" help="Used straight away, with no approval. Add it only if you know they answer there: a booking sent to a dead number fails without a word.">
+          <input className="inp" placeholder="None" value={v.whatsapp_phone} onChange={(e) => setV({ ...v, whatsapp_phone: e.target.value })} />
+        </Field>
+        <Field label="Booking page" help="If there is one, the Reserve button opens it instead of calling or WhatsApp.">
+          <input className="inp" placeholder="https://" value={v.booking_url} onChange={(e) => setV({ ...v, booking_url: e.target.value })} />
+        </Field>
+        <Field label="Google Maps link">
+          <input className="inp" value={v.google_maps_url} onChange={(e) => setV({ ...v, google_maps_url: e.target.value })} />
+        </Field>
+        <Field label="Map pin">
+          <div className="flex gap-2">
+            <input className="inp min-w-0 flex-1 tabular-nums" aria-label="Latitude" placeholder="Latitude" value={v.lat} onChange={(e) => setV({ ...v, lat: e.target.value })} />
+            <input className="inp min-w-0 flex-1 tabular-nums" aria-label="Longitude" placeholder="Longitude" value={v.lng} onChange={(e) => setV({ ...v, lng: e.target.value })} />
           </div>
-        </div>
-        {/*
-          The other two ways to book, which until now only a venue could set.
-          Both were added for the Reserve button and then left editable
-          nowhere an admin could reach, so both sat at nought across the whole
-          catalogue while the button they feed fell through to a phone call.
-        */}
-        <div className={field}>
-          <span className="flbl">WhatsApp, for bookings</span>
-          <input
-            className="inp"
-            placeholder="Empty if they do not take WhatsApp bookings"
-            value={v.whatsapp_phone}
-            onChange={(e) => setV({ ...v, whatsapp_phone: e.target.value })}
-          />
-          <div className="mt-1 text-[12.5px] text-mutedbrown">
-            {/*
-              No approval queue on this one, and the reason is worth knowing:
-              the queue exists because `phone` is dialled under our name from
-              a reservation signed "sent via Duro". A WhatsApp number is the
-              same promise, so only put one here you would stand behind.
-            */}
-            Used live, with no approval step. A booking sent to an account
-            that does not exist fails without telling anybody, so leave it
-            empty unless you know they answer WhatsApp.
-          </div>
-        </div>
-        <div className={field}>
-          <span className="flbl">Booking page</span>
-          <input
-            className="inp"
-            placeholder="https://..."
-            value={v.booking_url}
-            onChange={(e) => setV({ ...v, booking_url: e.target.value })}
-          />
-          <div className="mt-1 text-[12.5px] text-mutedbrown">
-            Outranks both numbers on the Reserve button. A venue running a
-            booking system needs the booking in that system, not in somebody's
-            WhatsApp.
-          </div>
-        </div>
-        <div className={field}>
-          <span className="flbl">Google Maps URL</span>
-          <input
-            className="inp"
-            value={v.google_maps_url}
-            onChange={(e) => setV({ ...v, google_maps_url: e.target.value })}
-          />
-        </div>
-        <div className={field}>
-          <ImageField
-            label="Main picture"
-            value={v.image_url}
-            onChange={(image_url) => setV({ ...v, image_url })}
-            folder="venues"
-            hint="The one that leads the card"
-          />
-        </div>
-        <div className={field}>
-          <ImageListField
-            label="More pictures"
-            values={v.gallery_urls}
-            onChange={(gallery_urls) => setV({ ...v, gallery_urls })}
-            folder="venues"
-            hint="Swipeable on the stop card, in this order"
-          />
-        </div>
-        <div className={field}>
-          <span className="flbl">Latitude</span>
-          <input className="inp font-mono" value={v.lat} onChange={(e) => setV({ ...v, lat: e.target.value })} />
-        </div>
-        <div className={field}>
-          <span className="flbl">Longitude</span>
-          <input className="inp font-mono" value={v.lng} onChange={(e) => setV({ ...v, lng: e.target.value })} />
-        </div>
+        </Field>
+        <Tick checked={v.reservation_required} onChange={(reservation_required) => setV({ ...v, reservation_required })}>
+          Has to be booked ahead
+        </Tick>
+      </FieldGroup>
+
+      <FieldGroup title="Opening hours" help="A closing time earlier than the opening one runs into the next day: a bar open until 2am is 21:00 to 02:00.">
         <HoursEditor
           raw={hours.periods}
           onChange={(periods) =>
@@ -1346,648 +909,139 @@ export function VenueForm({
             setHours({ periods, text: null })
           }
         />
+      </FieldGroup>
 
-        {/*
-          Asked of the venue, not read off the menu.
-          *
-          * There is deliberately no allergen field anywhere in this schema: a
-          * blank one reads as "no allergens" to whoever is scanning it, and it
-          * would have to be filled by guessing from dish names. This is the
-          * one dietary claim allowed to be a yes or a no, and only because a
-          * person rang and asked. Leave it blank until somebody has.
-        */}
-        <div className="md:col-span-2">
-          <label className="mb-1 block text-[13px] font-bold uppercase tracking-wide text-mutedbrown">
-            Kitchen
-          </label>
-          <input
-            className="inp"
-            placeholder="italian, seafood"
-            value={v.cuisines}
-            onChange={(e) => setV({ ...v, cuisines: e.target.value })}
-          />
-          <span className="mt-1 block text-[12px] text-mutedbrown">
-            Comma separated, and only what the place actually is. This is how somebody asking for
-            Korean food finds it; the Local/Continental field above stays as it is, because that is
-            the one the planner uses. Leaving it blank means nobody has recorded a kitchen, which
-            is not the same as the food being from nowhere.
-          </span>
-        </div>
-
-        <div className="md:col-span-2">
-          <label className="mb-1 block text-[13px] font-bold uppercase tracking-wide text-mutedbrown">
-            Vegetarian options
-          </label>
-          <div className="flex flex-wrap items-center gap-3">
-            <select
-              className="rounded-md border border-line px-2 py-1.5 text-[15px]"
-              value={v.has_vegetarian_options}
-              onChange={(e) => setV({ ...v, has_vegetarian_options: e.target.value })}
-            >
-              <option value="">Nobody has asked</option>
-              <option value="yes">Yes, they have some</option>
-              <option value="no">No, they do not</option>
-            </select>
-            <input
-              className="min-w-[240px] flex-1 rounded-md border border-line px-2 py-1.5 text-[15px]"
-              placeholder="Who said so, and when. e.g. phoned the manager, 12 Sep"
-              value={v.dietary_source}
-              onChange={(e) => setV({ ...v, dietary_source: e.target.value })}
-            />
-          </div>
-        </div>
-
-        <div className="flex items-center gap-6 md:col-span-2">
-          <label className="flex cursor-pointer items-center gap-2 text-[15px] font-semibold">
-            <input
-              type="checkbox"
-              checked={v.reservation_required}
-              onChange={(e) => setV({ ...v, reservation_required: e.target.checked })}
-            />
-            Reservation required
-          </label>
-          <label className="flex cursor-pointer items-center gap-2 text-[15px] font-semibold">
-            <input
-              type="checkbox"
-              checked={v.is_active}
-              onChange={(e) => setV({ ...v, is_active: e.target.checked })}
-            />
-            Active
-          </label>
-        </div>
-      </div>
-
-      {/* Weekly fixtures */}
-      <div className="mt-8 flex items-center justify-between">
-        <h2 className="font-display text-[18px] font-bold">What is on, weekly</h2>
-        <button
-          className="btn2 btnsm"
-          onClick={() =>
-            setFixtures((cur) => [
-              ...cur,
-              {
-                _tmpId: `new-${Date.now()}-${cur.length}`,
-                // Thursday, because that is when this sort of thing usually is,
-                // and a sensible default is one field nobody has to touch.
-                weekday: 4,
-                starts: "19:00",
-                ends: "22:00",
-                title: "",
-                cover_ghs: "",
-                notes: "",
-                audience: "everyone",
-              },
-            ])
-          }
-        >
-          + Add fixture
-        </button>
-      </div>
-      <p className="mt-1 text-[13px] text-mutedbrown">
-        Things that happen every week: karaoke on Thursdays, a live band on Fridays. A one-off on
-        a particular date is an event, not a fixture. An end time at or before the start means it
-        runs past midnight.
-      </p>
-      <div className="mt-3 overflow-x-auto">
-        <table className="tbl w-full">
-          <thead>
-            <tr>
-              <th>What</th>
-              <th>Day</th>
-              <th>From</th>
-              <th>To</th>
-              <th className="whitespace-nowrap">Cover (GHS)</th>
-              <th className="whitespace-nowrap">Who can come</th>
-              <th>Notes</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {fixtures.filter((f) => !f._deleted).length === 0 && (
-              <tr>
-                <td colSpan={8} className="text-[14px] text-mutedbrown">
-                  Nothing recorded. Most venues have none, and an empty list means exactly that.
-                </td>
-              </tr>
-            )}
-            {fixtures.map((f, i) =>
-              f._deleted ? null : (
-                <tr key={f._tmpId}>
-                  <td>
-                    <input
-                      className="w-full"
-                      placeholder="Karaoke"
-                      value={f.title}
-                      onChange={(e) =>
-                        setFixtures((cur) =>
-                          cur.map((x, j) => (j === i ? { ...x, title: e.target.value } : x))
-                        )
-                      }
-                    />
-                  </td>
-                  <td>
-                    <select
-                      value={f.weekday}
-                      onChange={(e) =>
-                        setFixtures((cur) =>
-                          cur.map((x, j) =>
-                            j === i ? { ...x, weekday: Number(e.target.value) } : x
-                          )
-                        )
-                      }
-                    >
-                      {SCHEDULE_DAYS.map((d, idx) => (
-                        <option key={d} value={idx}>
-                          {d}
-                        </option>
-                      ))}
-                    </select>
-                  </td>
-                  <td>
-                    <input
-                      type="time"
-                      value={f.starts}
-                      onChange={(e) =>
-                        setFixtures((cur) =>
-                          cur.map((x, j) => (j === i ? { ...x, starts: e.target.value } : x))
-                        )
-                      }
-                    />
-                  </td>
-                  <td>
-                    <input
-                      type="time"
-                      value={f.ends}
-                      onChange={(e) =>
-                        setFixtures((cur) =>
-                          cur.map((x, j) => (j === i ? { ...x, ends: e.target.value } : x))
-                        )
-                      }
-                    />
-                  </td>
-                  <td>
-                    <input
-                      type="number"
-                      min={0}
-                      placeholder="none"
-                      value={f.cover_ghs}
-                      onChange={(e) =>
-                        setFixtures((cur) =>
-                          cur.map((x, j) =>
-                            j === i
-                              ? { ...x, cover_ghs: e.target.value === "" ? "" : Number(e.target.value) }
-                              : x
-                          )
-                        )
-                      }
-                    />
-                  </td>
-                  <td>
-                    <select
-                      value={f.audience}
-                      onChange={(e) =>
-                        setFixtures((cur) =>
-                          cur.map((x, j) => (j === i ? { ...x, audience: e.target.value as Audience } : x))
-                        )
-                      }
-                    >
-                      <option value="everyone">Everyone</option>
-                      <option value="women">Ladies only</option>
-                      <option value="men">Men only</option>
-                    </select>
-                  </td>
-                  <td>
-                    <input
-                      className="w-full"
-                      value={f.notes}
-                      onChange={(e) =>
-                        setFixtures((cur) =>
-                          cur.map((x, j) => (j === i ? { ...x, notes: e.target.value } : x))
-                        )
-                      }
-                    />
-                  </td>
-                  <td>
-                    <button
-                      className="btn2 btnsm"
-                      onClick={() =>
-                        setFixtures((cur) =>
-                          cur.map((x, j) => (j === i ? { ...x, _deleted: true } : x))
-                        )
-                      }
-                    >
-                      Remove
-                    </button>
-                  </td>
-                </tr>
-              )
-            )}
-          </tbody>
-        </table>
-      </div>
-
-      {/* ── Branches: one menu, held once ── */}
-      <div className="mt-8">
-        <h2 className="font-display text-[18px] font-bold">Menu</h2>
-        <label className="mt-3 flex max-w-[520px] flex-col">
-          <span className="flbl">Where this menu comes from</span>
-          <select
-            className="inp"
-            value={v.menu_shared_from}
-            onChange={(e) => setV({ ...v, menu_shared_from: e.target.value })}
+      <FieldGroup
+        title="On every week"
+        help="Karaoke on Thursdays, a band on Fridays. Something on one date only is an event. An end time earlier than the start runs past midnight."
+        end={
+          <button
+            type="button"
+            className="btn2 btnsm"
+            onClick={() =>
+              setFixtures((cur) => [
+                ...cur,
+                // Thursday evening, because that is when this sort of thing usually is.
+                { _tmpId: `new-${Date.now()}-${cur.length}`, weekday: 4, starts: "19:00", ends: "22:00", title: "", cover_ghs: "", notes: "", audience: "everyone" },
+              ])
+            }
           >
-            <option value="">This venue has its own menu</option>
-            {menuOwners.map((o) => (
-              <option key={o.id} value={o.id}>
-                Same menu as {o.name}
-                {o.area ? ` — ${o.area}` : ""}
-              </option>
-            ))}
-          </select>
-          {/*
-            The answer to "how do I import a branch's menu", which is: you do
-            not. You import it once on the venue that owns it, and every
-            branch pointing here shows it. Importing onto each branch is what
-            this field exists to stop, and it is how The Honeysuckle ended up
-            with one 182-item list and four empty ones.
-          */}
-          <span className="mt-1.5 text-[12px] text-mutedbrown">
-            Branches share one list. Set this, then add or import the items on the venue that
-            owns them — every branch pointing at it shows the same menu.
-          </span>
-        </label>
-      </div>
-
-      {v.menu_shared_from ? (
-        /*
-         * No editor at all when the menu lives elsewhere.
-         *
-         * The rows below are this venue's own menu_items, and a borrowing
-         * branch has none, so the table would show empty and invite somebody
-         * to fill it in — which is exactly the duplicate this field prevents.
-         * A link to the owner is the only useful thing on this screen.
-         */
-        <div className="why mt-4 not-italic">
-          This menu is held on{" "}
-          <a
-            className="font-semibold underline"
-            href={`/admin/venues/${v.menu_shared_from}`}
-          >
-            {menuOwners.find((o) => o.id === v.menu_shared_from)?.name ?? "another venue"}
-          </a>
-          . Edit it there and the change reaches every branch. Anything added here would be a
-          second copy that only this branch can see.
-        </div>
-      ) : (
-      <>
-      <div className="mt-4 flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="font-display text-[18px] font-bold">Menu items</h2>
-        <span className="text-[13px] text-mutedbrown">
-          {shown.length} item{shown.length === 1 ? "" : "s"}
-        </span>
-      </div>
-      {/*
-        Grouped rather than one long list.
-        *
-        * A flat table is fine at a dozen rows and unusable at three hundred:
-        * finding the one drink to delete meant reading past every plate of
-        * food, and adding one meant a new row at the very bottom followed by
-        * setting a dropdown to say where it actually belonged.
-        *
-        * Every course is shown even when empty, because an empty course is
-        * the one you are most likely to be adding to, and hiding it would
-        * leave nowhere to press.
-      */}
-      <p className="mt-1 text-[13px] text-mutedbrown">
-        Add straight into a course, or change the Course box on a row to move it.
-      </p>
-
-      {CATEGORIES.map((cat) => {
-        const rows = shown.filter((i) => (i.category ?? "other") === cat);
-        return (
-          <div key={cat} className="mt-5">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-1.5">
-              <h3 className="text-[15px] font-bold">
-                {CATEGORY_LABEL[cat]}{" "}
-                <span className="font-normal text-mutedbrown">
-                  {rows.length || "none yet"}
-                </span>
-              </h3>
-              <button className="btn2 btnsm" onClick={() => addItem(cat)}>
-                + Add {CATEGORY_ONE[cat]}
-              </button>
-            </div>
-
-            {rows.length > 0 && (
-              <div className="mt-2 overflow-x-auto">
-                <table className="tbl w-full">
-                  <thead>
-                    <tr>
-                      <th>Item</th>
-                      <th>Course</th>
-                      <th>Price (GHS)</th>
-                      <th className="whitespace-nowrap">Covers</th>
-                      <th>Notes</th>
-                      <th></th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {rows.map((item) => (
-                      <Fragment key={item._tmpId}>
-                        <MenuRow item={item} setItems={setItems} />
-                        {/*
-                          The rest of what an activity line needs, directly
-                          under the line it belongs to rather than in a block
-                          at the end of the menu. A plate of jollof has no
-                          minimum number of players, so putting these on every
-                          row would bury six blank boxes under every dish.
-                        */}
-                        {item.category === "activity" && (
-                          <ActivityDetail item={item} setItems={setItems} />
-                        )}
-                        {(item._photo || item.image_url) && <PhotoDetail item={item} setItems={setItems} />}
-                        {(item._when ||
-                          item.available_days?.length ||
-                          item.available_from_minute != null ||
-                          item.available_to_minute != null) && <WhenDetail item={item} setItems={setItems} />}
-                      </Fragment>
-                    ))}
-                  </tbody>
-                </table>
+            <AdminIcon name="plus" size={15} /> Add one
+          </button>
+        }
+      >
+        {weekly.length ? (
+          weekly.map((f) => (
+            <div key={f._tmpId} className="adm-card grid gap-x-4 gap-y-3 sm:grid-cols-2 md:col-span-2 lg:grid-cols-4">
+              <Field label="What">
+                <input className="inp" placeholder="Karaoke" value={f.title} onChange={(e) => setFixture(f._tmpId, { title: e.target.value })} />
+              </Field>
+              <Field label="Day">
+                <select value={f.weekday} onChange={(e) => setFixture(f._tmpId, { weekday: Number(e.target.value) })}>
+                  {SCHEDULE_DAYS.map((d, i) => (
+                    <option key={d} value={i}>
+                      {d}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="From">
+                <input type="time" className="inp" value={f.starts} onChange={(e) => setFixture(f._tmpId, { starts: e.target.value })} />
+              </Field>
+              <Field label="To">
+                <input type="time" className="inp" value={f.ends} onChange={(e) => setFixture(f._tmpId, { ends: e.target.value })} />
+              </Field>
+              <Field label="Cover, GHS">
+                <input type="number" min={0} className="inp" placeholder="Not known" value={f.cover_ghs} onChange={(e) => setFixture(f._tmpId, { cover_ghs: e.target.value === "" ? "" : Number(e.target.value) })} />
+              </Field>
+              <Field label="Who can come">
+                <select value={f.audience} onChange={(e) => setFixture(f._tmpId, { audience: e.target.value as Audience })}>
+                  <option value="everyone">Everyone</option>
+                  <option value="women">Ladies only</option>
+                  <option value="men">Men only</option>
+                </select>
+              </Field>
+              <Field label="Note">
+                <input className="inp" value={f.notes} onChange={(e) => setFixture(f._tmpId, { notes: e.target.value })} />
+              </Field>
+              <div className="flex items-end">
+                <button type="button" className="btn2 btnsm !text-staletext" onClick={() => setFixture(f._tmpId, { _deleted: true })}>
+                  Remove
+                </button>
               </div>
-            )}
-          </div>
-        );
-      })}
-      </>
-      )}
+            </div>
+          ))
+        ) : (
+          <p className="text-[14px] text-mutedbrown md:col-span-2">Nothing every week.</p>
+        )}
+      </FieldGroup>
+
+      <SaveBar error={error}>
+        {venue ? (
+          <button type="button" className="btn2 btnsm !text-staletext" onClick={remove} disabled={busy}>
+            Delete
+          </button>
+        ) : null}
+        <button type="button" className="btn btnsm px-7" onClick={save} disabled={busy || !v.name.trim()}>
+          {busy ? "Saving…" : venue ? "Save" : "Add this venue"}
+        </button>
+      </SaveBar>
 
       {toast && <Toast message={toast} />}
     </div>
   );
 }
 
-/**
- * A small optional number.
- *
- * Blank has to stay blank rather than becoming 0, because "no minimum" and "a
- * minimum of nobody" are different claims and the second one is nonsense. The
- * planner reads null as no limit; a 0 would read as a limit of zero.
- */
-function ActivityNumber({
-  label,
-  value,
-  onChange,
-}: {
-  label: string;
-  value: number | null | undefined;
-  onChange: (n: number | null) => void;
-}) {
+/** A box to tick, the height of the fields beside it. */
+function Tick({ checked, onChange, children }: { checked: boolean; onChange: (on: boolean) => void; children: React.ReactNode }) {
   return (
-    <label className="flex flex-col">
-      <span className="text-[11.5px] font-semibold text-mutedbrown">{label}</span>
-      <input
-        className="inp h-[34px] w-[86px] font-mono text-[13px]"
-        type="number"
-        min={0}
-        value={value ?? ""}
-        placeholder="any"
-        onChange={(e) => onChange(e.target.value === "" ? null : Number(e.target.value))}
-      />
+    <label className="flex min-h-[38px] w-fit cursor-pointer items-center gap-2.5 text-[14px]">
+      <input type="checkbox" className="h-[17px] w-[17px]" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      {children}
     </label>
   );
 }
 
-/** What the two row components below need to write back into the list. */
-type SetItems = React.Dispatch<React.SetStateAction<EditableItem[]>>;
-
-/**
- * One line of a menu.
- *
- * Lifted out of the table when the menu was grouped by course. The same row
- * renders under six headings now, and six copies of it would be six places to
- * forget a field: covers_people was added once and would have had to be added
- * six times.
- */
-function MenuRow({ item, setItems }: { item: EditableItem; setItems: SetItems }) {
-  /** Every edit on this row is the same shape: change me, leave the rest. */
-  const patch = (fields: Partial<EditableItem>) =>
-    setItems((cur) => cur.map((x) => (x._tmpId === item._tmpId ? { ...x, ...fields } : x)));
-
+/** Any of a few, pressed on and off. */
+function Choices({ options, on, onToggle }: { options: { id: string; label: string }[]; on: string[]; onToggle: (id: string) => void }) {
   return (
-    <tr>
-      <td>
-        <input
-          className="inp h-[38px]"
-          value={item.name ?? ""}
-          onChange={(e) => patch({ name: e.target.value })}
-        />
-      </td>
-      <td>
-        {/*
-          Kept on the row even though the group already says which course this
-          is: it is how an item moves between them, and a menu where the only
-          way to recategorise a dish is to delete it and retype it is a menu
-          nobody corrects.
-        */}
-        <select
-          className="inp h-[38px] w-[110px]"
-          value={item.category ?? "other"}
-          onChange={(e) => patch({ category: e.target.value as MenuCategory })}
-        >
-          {CATEGORIES.map((c) => (
-            <option key={c} value={c}>
-              {c}
-            </option>
-          ))}
-        </select>
-      </td>
-      <td>
-        <input
-          className="pinp"
-          type="number"
-          value={item.price_ghs ?? 0}
-          onChange={(e) => patch({ price_ghs: Number(e.target.value) })}
-        />
-      </td>
-      <td>
-        {/*
-          How many people this one price covers. A plate of food is 1; a
-          foosball table sold as a table with two people at it is 2, and
-          billing that per head charges a couple double.
-        */}
-        <input
-          className="pinp !w-[64px]"
-          type="number"
-          min={1}
-          max={50}
-          value={item.covers_people ?? 1}
-          onChange={(e) => patch({ covers_people: Math.max(1, Number(e.target.value) || 1) })}
-        />
-      </td>
-      <td>
-        <input
-          className="inp h-[38px]"
-          value={item.notes ?? ""}
-          onChange={(e) => patch({ notes: e.target.value })}
-        />
-      </td>
-      <td className="whitespace-nowrap">
-        {/* A picture for the item sheet in the app. Hidden until wanted. */}
-        {!item.image_url && !item._photo ? (
-          <button className="mr-3 font-semibold text-flame hover:underline" onClick={() => patch({ _photo: true })}>
-            Photo
-          </button>
-        ) : null}
-        {!item._when && !item.available_days?.length && item.available_from_minute == null && item.available_to_minute == null ? (
-          <button className="mr-3 font-semibold text-flame hover:underline" onClick={() => patch({ _when: true })}>
-            When
-          </button>
-        ) : null}
-        <button
-          className="font-semibold text-staletext hover:underline"
-          onClick={() => patch({ _deleted: true })}
-        >
-          Remove
+    <div className="adm-pills">
+      {options.map((o) => (
+        <button key={o.id} type="button" className="adm-pill" aria-pressed={on.includes(o.id)} onClick={() => onToggle(o.id)}>
+          {o.label}
         </button>
-      </td>
-    </tr>
+      ))}
+    </div>
   );
 }
 
-/** The item's picture, under its row, once somebody asks for one. */
-function PhotoDetail({ item, setItems }: { item: EditableItem; setItems: SetItems }) {
-  const patch = (fields: Partial<EditableItem>) =>
-    setItems((cur) => cur.map((x) => (x._tmpId === item._tmpId ? { ...x, ...fields } : x)));
+type Suggestion = { reasons: string; photos: { url: string; verdict: string; note: string }[]; bestPhoto: string | null; model: string };
+
+/** What Gemini went by, and what it thought of the photos. */
+function GeminiNote({ suggestion, cover, onCover }: { suggestion: Suggestion; cover: string | null; onCover: (url: string) => void }) {
+  const told = suggestion.photos.filter((p) => p.verdict !== "good" || p.url === suggestion.bestPhoto);
   return (
-    <tr className="bg-cream/40">
-      <td colSpan={6}>
-        <div className="max-w-[520px] px-1 py-1">
-          <ImageField
-            label={`Picture of ${item.name || "this item"}`}
-            value={item.image_url ?? ""}
-            onChange={(url) => patch({ image_url: url })}
-            folder="menu"
-            hint="Shown on the item's page in the app. Run migration 0062 before saving one."
-          />
+    <div className="adm-card text-[13.5px] md:col-span-2">
+      <p className="text-mutedbrown">{suggestion.reasons}</p>
+      {told.length ? (
+        <div className="mt-3 flex flex-wrap gap-3">
+          {told.map((p) => (
+            <div key={p.url} className="w-[150px]">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={p.url} alt="" className="h-[96px] w-full rounded-lg object-cover" />
+              <div className={`mt-1 text-[12.5px] font-semibold ${p.verdict === "good" ? "text-[#15803D]" : "text-flame"}`}>{p.url === suggestion.bestPhoto ? "The best one" : p.verdict.replace(/_/g, " ")}</div>
+              {p.note ? <div className="text-[12px] text-mutedbrown">{p.note}</div> : null}
+              {p.url === suggestion.bestPhoto && cover !== p.url ? (
+                <button type="button" className="text-[12.5px] font-semibold text-flame" onClick={() => onCover(p.url)}>
+                  Make it the cover
+                </button>
+              ) : null}
+            </div>
+          ))}
         </div>
-      </td>
-    </tr>
-  );
-}
-
-/** The extra fields only an activity line has, under the line itself. */
-function ActivityDetail({ item, setItems }: { item: EditableItem; setItems: SetItems }) {
-  const patch = (fields: Partial<EditableItem>) =>
-    setItems((cur) => cur.map((x) => (x._tmpId === item._tmpId ? { ...x, ...fields } : x)));
-
-  return (
-    <tr className="bg-cream/40">
-      <td colSpan={6}>
-        <div className="flex flex-wrap items-end gap-3 px-1 py-1">
-          <span className="text-[12.5px] font-semibold text-mutedbrown">
-            {item.name || "This activity"}:
-          </span>
-          <ActivityNumber
-            label="Min players"
-            value={item.min_players}
-            onChange={(n) => patch({ min_players: n })}
-          />
-          <ActivityNumber
-            label="Max players"
-            value={item.max_players}
-            onChange={(n) => patch({ max_players: n })}
-          />
-          <ActivityNumber
-            label="Minutes"
-            value={item.duration_minutes}
-            onChange={(n) => patch({ duration_minutes: n })}
-          />
-          <ActivityNumber
-            label="Min age"
-            value={item.min_age}
-            onChange={(n) => patch({ min_age: n })}
-          />
-          <label className="flex flex-1 flex-col">
-            <span className="text-[11.5px] font-semibold text-mutedbrown">Must bring</span>
-            <input
-              className="inp h-[34px] min-w-[180px] text-[13px]"
-              value={item.requires_gear ?? ""}
-              placeholder="Socks and bowling shoes"
-              onChange={(e) => patch({ requires_gear: e.target.value })}
-            />
-          </label>
-        </div>
-      </td>
-    </tr>
-  );
-}
-
-/**
- * When this price applies: some days, some hours, or both. A weekday and a
- * weekend pool pass are two rows with the same name, each with its own days.
- * Blank is every day, all day. Checked as it is typed, and only a readable
- * value is kept, so a typo shows in red rather than saving as "always".
- */
-function WhenDetail({ item, setItems }: { item: EditableItem; setItems: SetItems }) {
-  const patch = (fields: Partial<EditableItem>) =>
-    setItems((cur) => cur.map((x) => (x._tmpId === item._tmpId ? { ...x, ...fields } : x)));
-  const [days, setDays] = useState(daysText(item.available_days));
-  const [from, setFrom] = useState(clockText(item.available_from_minute));
-  const [to, setTo] = useState(clockText(item.available_to_minute));
-  const daysBad = days.trim() !== "" && parseDays(days) === null;
-  const fromBad = from.trim() !== "" && parseClock(from) === null;
-  const toBad = to.trim() !== "" && parseClock(to) === null;
-
-  return (
-    <tr className="bg-cream/40">
-      <td colSpan={6}>
-        <div className="flex flex-wrap items-end gap-3 px-1 py-1">
-          <span className="text-[12.5px] font-semibold text-mutedbrown">{item.name || "This item"} is on sale:</span>
-          <label className="flex flex-col">
-            <span className="text-[11.5px] font-semibold text-mutedbrown">Days</span>
-            <input
-              className={`inp h-[34px] w-[170px] text-[13px] ${daysBad ? "!border-staletext" : ""}`}
-              value={days}
-              placeholder="weekends, Mon-Thu, Fri;Sat"
-              onChange={(e) => {
-                setDays(e.target.value);
-                const parsed = e.target.value.trim() ? parseDays(e.target.value) : [];
-                if (parsed) patch({ available_days: parsed.length ? parsed : null });
-              }}
-            />
-          </label>
-          <label className="flex flex-col">
-            <span className="text-[11.5px] font-semibold text-mutedbrown">From</span>
-            <input
-              className={`inp h-[34px] w-[90px] font-mono text-[13px] ${fromBad ? "!border-staletext" : ""}`}
-              value={from}
-              placeholder="16:00"
-              onChange={(e) => {
-                setFrom(e.target.value);
-                const parsed = e.target.value.trim() ? parseClock(e.target.value) : null;
-                if (!e.target.value.trim() || parsed !== null) patch({ available_from_minute: parsed });
-              }}
-            />
-          </label>
-          <label className="flex flex-col">
-            <span className="text-[11.5px] font-semibold text-mutedbrown">To</span>
-            <input
-              className={`inp h-[34px] w-[90px] font-mono text-[13px] ${toBad ? "!border-staletext" : ""}`}
-              value={to}
-              placeholder="22:00"
-              onChange={(e) => {
-                setTo(e.target.value);
-                const parsed = e.target.value.trim() ? parseClock(e.target.value) : null;
-                if (!e.target.value.trim() || parsed !== null) patch({ available_to_minute: parsed });
-              }}
-            />
-          </label>
-          <span className="pb-2 text-[12px] text-mutedbrown">
-            {daysBad || fromBad || toBad ? "Days like weekends or Mon-Thu, times like 16:00." : "Blank means every day, all day."}
-          </span>
-        </div>
-      </td>
-    </tr>
+      ) : suggestion.photos.length ? (
+        <p className="mt-1 text-[#15803D]">The photos look right.</p>
+      ) : null}
+    </div>
   );
 }

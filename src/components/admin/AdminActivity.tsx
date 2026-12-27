@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { AdminIcon } from "./AdminIcon";
+import { mayLeave, refreshCounts, setGoing } from "./adminLive";
 
 type Toast = { id: number; kind: "ok" | "error"; text: string };
 
@@ -25,9 +26,12 @@ const CLICK_WINDOW_MS = 1500;
  *   "Done". A read that failed with a 4xx stays quiet, because some screens
  *   look things up expecting not to find them.
  * - Any request at all, and any move to another page, runs the thin bar
- *   along the top. The link that was clicked spins until the page arrives.
+ *   along the top, and the frame is told where the click is going, so the
+ *   tab lights up and the page's shape shows before the page arrives.
+ * - Once a change is saved, the menu's numbers are asked for again.
  *
- * Next's own prefetches are left out: they happen on hover and mean nothing.
+ * Pages fetched ahead of a click (AdminLink) and the frame's own reads are
+ * left out: nobody pressed anything.
  */
 export function AdminActivity() {
   const pathname = usePathname();
@@ -40,7 +44,7 @@ export function AdminActivity() {
   // A new page has arrived: stop the bar and the spinning link.
   useEffect(() => {
     setNavigating(false);
-    document.querySelectorAll("[data-pending]").forEach((el) => el.removeAttribute("data-pending"));
+    setGoing(null);
   }, [pathname, search]);
 
   useEffect(() => {
@@ -75,13 +79,19 @@ export function AdminActivity() {
       const url = new URL(a.href, location.href);
       if (url.origin !== location.origin) return;
       if (url.pathname === location.pathname && url.search === location.search) return;
-      a.setAttribute("data-pending", "");
+      // Something typed and not saved: ask before it is thrown away.
+      if (!mayLeave()) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
       setNavigating(true);
+      if (url.pathname !== location.pathname && url.pathname.startsWith("/admin")) setGoing(url.pathname);
       if (navTimer) clearTimeout(navTimer);
-      // Never spin forever if the page never changes (a link the router ignored).
+      // Never wait forever if the page never changes (a link the router ignored).
       navTimer = setTimeout(() => {
         setNavigating(false);
-        a.removeAttribute("data-pending");
+        setGoing(null);
       }, 15000);
     }
     document.addEventListener("click", onClick, true);
@@ -123,11 +133,13 @@ export function AdminActivity() {
     }
 
     window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
-      if (headerOf(input, init, "Next-Router-Prefetch")) return realFetch(input, init);
+      if (headerOf(input, init, "Next-Router-Prefetch") || headerOf(input, init, "x-adm-quiet")) return realFetch(input, init);
 
       const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
       const write = method !== "GET" && method !== "HEAD";
       const owner = last && performance.now() - last.at < CLICK_WINDOW_MS && last.el.isConnected ? last.el : null;
+      // The router reading a page nobody's button asked for: a link's click already runs the bar.
+      if (!owner && headerOf(input, init, "RSC")) return realFetch(input, init);
 
       setInflight((n) => n + 1);
       if (owner) {
@@ -145,6 +157,7 @@ export function AdminActivity() {
       try {
         const res = await realFetch(input, init);
         if (!res.ok && (write || res.status >= 500)) failure = await reason(res);
+        else if (write && res.ok) refreshCounts(true);
         return res;
       } catch (err) {
         if ((err as Error)?.name !== "AbortError") failure = "Couldn't reach the server. Check the connection and try again.";

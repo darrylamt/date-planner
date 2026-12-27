@@ -8,9 +8,74 @@ import { ensureAreaId } from "@/lib/areas";
 import { csvToObjects } from "@/lib/csv";
 import { Toast } from "@/components/Toast";
 import { MenuReaderPanel } from "@/components/admin/MenuReaderPanel";
+import { AdminIcon } from "./AdminIcon";
+import { priceKnown } from "./priceKnown";
+import { Seg } from "./Pills";
+import { TableBox } from "./TableControls";
 import { MENU_CATEGORIES, dishLabels, normaliseCategory, understoodKey } from "@/lib/catalog";
 import { fold } from "@/lib/fold";
 import type { Area } from "@/lib/types";
+
+type Mode = "venues" | "menu_items" | "enrich";
+
+const MODES: { id: Mode; label: string }[] = [
+  { id: "menu_items", label: "Dishes" },
+  { id: "venues", label: "New venues" },
+  { id: "enrich", label: "Fill in venues" },
+];
+
+/** The first line of each kind of file, and what is worth knowing about it. */
+const COLUMNS: Record<Mode, { header: string; notes: React.ReactNode[] }> = {
+  menu_items: {
+    header: "venue,name,category,price_ghs,notes,days,from,to,alcoholic,dietary",
+    notes: [
+      <>
+        <b>category</b>: mains, starters, drinks and the like all land in the right place.
+      </>,
+      <>
+        <b>alcoholic</b>: yes or no. Say no for juices, mocktails and soft drinks, or they stay out of alcohol-free plans.
+      </>,
+      <>
+        <b>dietary</b>: only what the menu prints, like Vegan.
+      </>,
+      <>
+        <b>days, from, to</b>: when a price applies, like Mon-Thu or weekends, 16:00. List the same thing once for each price.
+      </>,
+      <>
+        A wine or spirit priced for the whole bottle needs (Bottle) in its name, or plans take it as one person&apos;s drink.
+      </>,
+      <>
+        For activities, add <code>covers_people,min_players,max_players,duration_minutes,min_age,requires_gear</code>. covers_people is how many one price is for: a GHS 30 table for two is 30 with 2, not 30 each.
+      </>,
+      <>
+        <b>role, time, type, drink, tags</b>: what the dish is, from the menu prompt. Left out, Gemini reads it overnight.
+      </>,
+    ],
+  },
+  venues: {
+    header: "name,type,area,price_band,avg_cost_per_person_ghs,description,vibe_tags,best_for,reservation_required,dress_code,instagram_handle,phone,google_maps_url,image_url,lat,lng",
+    notes: [
+      <>
+        <b>vibe_tags, best_for</b>: separate each one with a semicolon.
+      </>,
+      <>
+        <b>area</b>: a new name makes a new area.
+      </>,
+      <>
+        <b>phone</b>: waits under Phone numbers until you approve it.
+      </>,
+    ],
+  },
+  enrich: {
+    header: "name,description,vibe_tags,best_for,cuisines,dress_code,instagram_handle,google_maps_url,lat,lng,phone",
+    notes: [
+      <>The name has to match a venue we have. Only the columns in the file are changed, and an empty box changes nothing.</>,
+      <>
+        <b>lat, lng, phone</b> fill a gap and never replace what is there. A phone waits under Phone numbers until you approve it.
+      </>,
+    ],
+  },
+};
 
 /**
  * CSV import for venues and menu items.
@@ -37,7 +102,7 @@ export function CsvImporter({
 }) {
   const router = useRouter();
   const supabase = createClient();
-  const [mode, setMode] = useState<"venues" | "menu_items" | "enrich">(onlyVenue ? "menu_items" : "venues");
+  const [mode, setMode] = useState<Mode>("menu_items");
   const [report, setReport] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   /** What a long import is doing right now, so a wait never looks like a hang. */
@@ -537,6 +602,11 @@ export function CsvImporter({
         else updated += chunk.length;
       }
       if (updated) log.push(`${updated} item(s) already on file were updated rather than duplicated.`);
+      if (ok || updated) {
+        const priced = pending.filter((p) => Number(p.values.price_ghs) > 0).map((p) => String(p.values.venue_id));
+        const problem = await priceKnown(supabase, priced);
+        if (problem) log.push(`The dishes are in, but the place is still marked "price unknown": ${problem}`);
+      }
     }
 
     if (mapped.size) {
@@ -555,67 +625,44 @@ export function CsvImporter({
     router.refresh();
   }
 
+  const columns = COLUMNS[mode];
+  const heads = staged?.rows.length ? Object.keys(staged.rows[0].values).filter((k) => k !== "venue_id") : [];
+
   return (
-    <div className="max-w-[720px]">
-      {onlyVenue ? (
-        <>
-          <h2 className="font-display text-[20px] font-bold">Add dishes in bulk</h2>
-          <div className="text-[14px] text-mutedbrown">
-            Read them from menu photos or a PDF, choose a CSV, or paste one. Everything goes to {onlyVenue.name}, is
-            checked first, and nothing is saved until you import.
-          </div>
-        </>
-      ) : (
-        <>
-          <h1 className="font-display text-[24px] font-bold">Import CSV</h1>
-          <div className="text-[14px] text-mutedbrown">
-            Bulk-load venues or menu items. First row must be the header.
-          </div>
-        </>
+    <div className="max-w-[860px]">
+      {onlyVenue ? null : (
+        <div className="mb-5">
+          <Seg
+            label="What to import"
+            options={MODES}
+            current={mode}
+            onPick={(m) => {
+              setMode(m as Mode);
+              setStaged(null);
+              setReport([]);
+            }}
+          />
+        </div>
       )}
 
-      <div className={onlyVenue ? "hidden" : "mt-5 flex gap-2.5"}>
-        <button
-          className={`chip ${mode === "venues" ? "chip-on" : ""}`}
-          onClick={() => setMode("venues")}
-        >
-          Venues
-        </button>
-        <button
-          className={`chip ${mode === "menu_items" ? "chip-on" : ""}`}
-          onClick={() => setMode("menu_items")}
-        >
-          Menu items
-        </button>
-        <button
-          className={`chip ${mode === "enrich" ? "chip-on" : ""}`}
-          onClick={() => setMode("enrich")}
-        >
-          Fill in venues
-        </button>
-      </div>
-
-      <div className="card mt-4 p-5">
-        {/* Paste or choose. Pasting is how most of these arrive. */}
-        <textarea
-          className="ta min-h-[140px] font-mono text-[12.5px]"
-          placeholder={"Paste the CSV here, header row first…"}
-          value={raw}
+      {mode === "menu_items" ? (
+        <MenuReaderPanel
+          venues={onlyVenue ? [onlyVenue] : venues}
           disabled={busy}
-          onChange={(e) => setRaw(e.target.value)}
+          onCsv={async (csv, notes) => {
+            setRaw(csv);
+            // Straight into the check, never straight into the catalogue; the reader's notes go first.
+            await run(csv, true);
+            setReport((r) => [...notes, ...r]);
+          }}
         />
+      ) : null}
 
-        <div className="mt-3 flex flex-wrap items-center gap-2.5">
-          <button
-            className="btn btnsm px-6"
-            disabled={busy || !raw.trim()}
-            onClick={() => void run(raw, true)}
-          >
-            {busy ? "Reading…" : "Check this file"}
-          </button>
-
-          <label className="btn2 btnsm inline-flex w-fit cursor-pointer px-5">
-            Choose a file
+      <div className={mode === "menu_items" ? "mt-5" : ""}>
+        <div className="mb-2 flex flex-wrap items-center gap-2.5">
+          <h2 className="adm-section-title">{mode === "menu_items" ? "Or a spreadsheet" : "The spreadsheet"}</h2>
+          <label className="btn2 btnsm ml-auto cursor-pointer">
+            <AdminIcon name="upload" size={15} /> Choose a CSV file
             <input
               type="file"
               accept=".csv,text/csv"
@@ -632,10 +679,24 @@ export function CsvImporter({
               }}
             />
           </label>
-
-          {raw.trim() && (
+        </div>
+        {/* Pasting is how most of these arrive. */}
+        <textarea
+          className="ta min-h-[110px] w-full font-mono !text-[12.5px]"
+          aria-label="Rows to import"
+          placeholder={`Or paste it here, with this first line:\n${columns.header}`}
+          value={raw}
+          disabled={busy}
+          onChange={(e) => setRaw(e.target.value)}
+        />
+        <div className="mt-2 flex flex-wrap items-center gap-2.5">
+          <button type="button" className="btn btnsm" disabled={busy || !raw.trim()} onClick={() => void run(raw, true)}>
+            {busy ? "Reading…" : "Check it"}
+          </button>
+          {raw.trim() ? (
             <button
-              className="text-[13px] font-semibold text-mutedbrown hover:text-flame"
+              type="button"
+              className="adm-quiet"
               onClick={() => {
                 setRaw("");
                 setStaged(null);
@@ -644,200 +705,96 @@ export function CsvImporter({
             >
               Clear
             </button>
-          )}
+          ) : null}
+          <details className="adm-fold ml-auto">
+            <summary>The columns</summary>
+            <ul>
+              <li>
+                <code>{columns.header}</code>
+              </li>
+              {columns.notes.map((n, i) => (
+                <li key={i}>{n}</li>
+              ))}
+            </ul>
+          </details>
         </div>
-
-        {mode === "menu_items" ? (
-          <MenuReaderPanel
-            venues={onlyVenue ? [onlyVenue] : venues}
-            disabled={busy}
-            onCsv={async (csv, notes) => {
-              setRaw(csv);
-              // Straight into the check, never straight into the catalogue; the reader's notes go first.
-              await run(csv, true);
-              setReport((r) => [...notes, ...r]);
-            }}
-          />
-        ) : null}
-
-        {/* The column guide, folded: on a phone it was a screen and a half before the box (owner, 24 Nov 2026). */}
-        <details className="mt-4 rounded-lg border border-line px-3 py-2 text-[14px] leading-relaxed text-cocoa">
-          <summary className="cursor-pointer select-none text-[14px] font-semibold">How to lay out the CSV</summary>
-          <div className="mt-2">
-          {mode === "enrich" ? (
-            <>
-              <b>Headers:</b>{" "}
-              <code className="font-mono text-[12.5px]">
-                name,description,vibe_tags,best_for,cuisines,dress_code,instagram_handle,google_maps_url,lat,lng,phone
-              </code>
-              <br />
-              <span className="text-mutedbrown">
-                Matches venues by exact name and updates only the columns you include. An empty
-                cell is left alone, never written as blank, so a research pass that found nothing
-                about a venue changes nothing. lat and lng fill only a venue with no pin, and a
-                phone only one with no number, into the queue at Phones for approval. Price band
-                and aesthetics are deliberately not accepted here.
-              </span>
-            </>
-          ) : mode === "venues" ? (
-            <>
-              <b>Headers:</b>{" "}
-              <code className="font-mono text-[12.5px]">
-                name,type,area,price_band,avg_cost_per_person_ghs,description,vibe_tags,best_for,reservation_required,dress_code,instagram_handle,phone,google_maps_url,image_url,lat,lng
-              </code>
-              <br />
-              <span className="text-mutedbrown">
-                vibe_tags / best_for are ;-separated. area must match an existing area name.
-              </span>
-            </>
-          ) : (
-            <>
-              <b>Headers:</b>{" "}
-              <code className="font-mono text-[12.5px]">venue,name,category,price_ghs,notes,days,from,to,alcoholic,dietary</code>
-              <br />
-              <span className="text-mutedbrown">
-                Activity lists may add{" "}
-                <code className="font-mono text-[12px]">
-                  covers_people,min_players,max_players,duration_minutes,min_age,requires_gear
-                </code>
-                . covers_people is how many people one price covers, so a GHS 30
-                foosball table for two is 30 with covers_people 2, not 30 each.
-                <br />
-                <b>alcoholic</b> is optional: yes or no. Say no for juices, mocktails and soft
-                drinks, or they stay out of alcohol-free plans; blank means unknown.
-                <br />
-                <b>dietary</b> is optional: only what the menu prints, such as Vegan or
-                Vegetarian. Leave it blank otherwise.
-                <br />
-                A wine or spirit priced for the whole bottle needs (Bottle) in its name,
-                or plans treat it as one person&apos;s drink.
-                <br />
-                <b>role, time, type, drink, tags</b> are optional: what the dish is, from the
-                menu prompt. role is main, light, side, starter, dessert, pastry, snack, drink
-                or addon; time is breakfast, brunch or anytime; tags are ;-separated. A row
-                without a role and a time we know is read by Gemini overnight instead.
-                <br />
-                <b>days, from, to</b> are optional: when a price applies. days is Mon-Thu,
-                Fri;Sat, weekdays or weekends; from and to are times like 16:00. List the same
-                item once per price, e.g. a pool pass at 85 for weekdays and 130 for weekends.
-                Blank means every day, all day.
-              </span>
-              <br />
-              <span className="text-mutedbrown">
-                {onlyVenue ? `The venue column can be left out here: every row goes to ${onlyVenue.name}. ` : "venue must match an existing venue name exactly. "}Category is
-                forgiving: Main, Mains, Starters, Drinks and the like all land in
-                the right place.
-              </span>
-            </>
-          )}
-          </div>
-        </details>
       </div>
 
       {/*
-        What it would write, before it writes it.
-        *
-        * The rows shown are the ones that passed every check, built by the
-        * same code that does the inserting, so this cannot drift from what
-        * actually happens. Rows with problems are not here: they are in the
-        * report below, with the reason and the line number.
+        What it would write, before it writes it. The rows shown are the ones
+        that passed every check, built by the code that does the inserting, so
+        this cannot drift from what happens. Rows with problems are in the
+        report below, with the reason and the line number.
       */}
-      {staged && (
-        <div className="card mt-4 p-5">
-          <div className="flex flex-wrap items-baseline justify-between gap-3">
-            <h2 className="font-display text-[18px] font-bold">
-              {staged.rows.length} row{staged.rows.length === 1 ? "" : "s"} ready
+      {staged ? (
+        <div className="mt-6">
+          <div className="mb-2.5 flex flex-wrap items-center gap-3">
+            <h2 className="adm-section-title">
+              {staged.rows.length ? `${staged.rows.length} ${staged.rows.length === 1 ? "row" : "rows"} ready` : "Nothing to import"}
             </h2>
-            {staged.log.length > 0 && (
-              <span className="text-[13px] text-staletext">
-                {staged.log.length} line{staged.log.length === 1 ? "" : "s"} need attention
-              </span>
-            )}
+            {staged.log.length ? <span className="badge b-stale">{staged.log.length} to look at</span> : null}
+            {staged.rows.length ? (
+              <button type="button" className="btn btnsm ml-auto" disabled={busy} onClick={() => void run(raw, false)}>
+                {busy ? progress ?? "Importing…" : `Import ${staged.rows.length === 1 ? "it" : `all ${staged.rows.length}`}`}
+              </button>
+            ) : null}
           </div>
-
-          {staged.rows.length === 0 ? (
-            <p className="mt-2 text-[14px] text-mutedbrown">
-              Nothing here would be written. The report below says why, line by line.
-            </p>
-          ) : (
-            <>
-              <div className="mt-3 max-h-[420px] overflow-auto">
-                <table className="tbl w-full border-collapse">
+          {staged.rows.length ? (
+            <TableBox>
+              <div className="max-h-[420px] overflow-auto">
+                <table className="tbl w-full">
                   <thead>
                     <tr>
                       <th>Line</th>
-                      {Object.keys(staged.rows[0].values)
-                        .filter((k) => k !== "venue_id")
-                        .map((k) => (
-                          <th key={k}>{k.replace(/_/g, " ")}</th>
-                        ))}
+                      {heads.map((k) => (
+                        <th key={k}>{k.replace(/_/g, " ")}</th>
+                      ))}
                     </tr>
                   </thead>
                   <tbody>
                     {staged.rows.slice(0, 200).map((r) => (
                       <tr key={r.row}>
-                        <td className="font-mono text-[12.5px] text-mutedbrown">{r.row}</td>
-                        {Object.entries(r.values)
-                          .filter(([k]) => k !== "venue_id")
-                          .map(([k, val]) => (
+                        <td className="tabular-nums text-mutedbrown">{r.row}</td>
+                        {heads.map((k) => {
+                          const val = r.values[k];
+                          return (
                             <td key={k} className="whitespace-nowrap">
-                              {val === null || val === "" ? (
-                                <span className="text-mutedbrown">—</span>
-                              ) : (
-                                String(val)
-                              )}
+                              {val === null || val === undefined || val === "" ? <span className="text-mutedbrown">–</span> : String(val)}
                             </td>
-                          ))}
+                          );
+                        })}
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
-
-              {staged.rows.length > 200 && (
-                <p className="mt-2 text-[13px] text-mutedbrown">
-                  Showing the first 200. All {staged.rows.length} would be written.
-                </p>
-              )}
-
-              <div className="mt-4 flex flex-wrap items-center gap-3">
-                <button
-                  className="btn btnsm px-6"
-                  disabled={busy}
-                  onClick={() => void run(raw, false)}
-                >
-                  {busy ? progress ?? "Importing…" : `Import ${staged.rows.length} rows`}
-                </button>
-                <span className="text-[13px] text-mutedbrown">
-                  Re-importing a menu updates the prices already on file rather than adding the
-                  dishes twice.
-                </span>
-              </div>
-            </>
-          )}
+            </TableBox>
+          ) : null}
+          {staged.rows.length > 200 ? <p className="mt-2 text-[13px] text-mutedbrown">The first 200 of {staged.rows.length}.</p> : null}
+          {mode === "menu_items" && staged.rows.length ? <p className="mt-2 text-[13px] text-mutedbrown">A dish already on the menu has its price updated. It is never added twice.</p> : null}
         </div>
-      )}
+      ) : null}
 
-      {report.length > 0 && (
-        <div className="card mt-4 max-h-[320px] overflow-y-auto p-5 font-mono text-[13px] leading-relaxed text-cocoa">
+      {report.length ? (
+        <div className="mt-4 max-h-[320px] overflow-y-auto rounded-xl bg-[var(--a-sunken)] p-4 text-[13.5px] leading-relaxed" role="status">
           {report.map((line, i) => (
-            <div key={i}>{line}</div>
+            <div key={i}>{line || "\u00a0"}</div>
           ))}
         </div>
-      )}
+      ) : null}
 
       {toast && <Toast message={toast} />}
     </div>
   );
 }
 
-/** "yes", "y", "true", "1" → true; "no", "n", "false", "0" → false; anything else, unknown. */
 /** The hash menuUnderstand.ts keeps of what it read, worked out the same way in the browser. */
 async function understoodHash(r: { name: string; notes: string | null; category: string }): Promise<string> {
   const bytes = await crypto.subtle.digest("SHA-1", new TextEncoder().encode(understoodKey(r)));
   return [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 16);
 }
 
+/** "yes", "y", "true", "1" → true; "no", "n", "false", "0" → false; anything else, unknown. */
 function yesNo(raw: string | undefined): boolean | null {
   const v = (raw ?? "").trim().toLowerCase();
   if (["yes", "y", "true", "1", "alcoholic"].includes(v)) return true;

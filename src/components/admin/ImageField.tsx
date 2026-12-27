@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { AdminIcon } from "./AdminIcon";
 
 /*
  * The venue portal's own upload on its pages, the admin's everywhere else.
@@ -47,6 +48,8 @@ export function ImageField({
    * again if it actually tries to load again.
    */
   const [broken, setBroken] = useState(false);
+  /** The link itself, for pasting one or copying it. */
+  const [linking, setLinking] = useState(false);
 
   async function upload(file: File) {
     setBusy(true);
@@ -73,54 +76,31 @@ export function ImageField({
   }
 
   return (
-    <div className="flex flex-col gap-1.5">
-      <span className="flbl">{label}</span>
-
+    <div>
+      {label ? <div className="flbl">{label}</div> : null}
       <div className="flex items-start gap-3">
-        {/* The preview is the answer to "did that work", so it is always
-            present: a dashed empty box reads as "nothing here yet" rather
-            than as a layout that jumps once an image arrives. */}
-        <div className="flex h-[74px] w-[74px] shrink-0 items-center justify-center overflow-hidden rounded-lg border border-line bg-cream/60">
+        {/* The preview is the answer to "did that work", so it is always here. */}
+        <button type="button" className="adm-thumb" data-empty={value && !broken ? undefined : ""} disabled={busy} aria-label={value ? "Change the picture" : "Upload a picture"} onClick={() => input.current?.click()}>
           {value && !broken ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={value}
-              alt=""
-              className="h-full w-full object-cover"
-              onError={() => setBroken(true)}
-            />
+            <img src={value} alt="" onError={() => setBroken(true)} />
           ) : (
-            <span className="px-1 text-center text-[11px] leading-tight text-mutedbrown">
-              {broken ? "Won't load" : "No image"}
-            </span>
+            <AdminIcon name={broken ? "alert" : "camera"} size={20} />
           )}
-        </div>
+        </button>
 
-        <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-          <input
-            className="inp"
-            placeholder="Paste a URL, or upload a file"
-            value={value}
-            onChange={(e) => {
-              setBroken(false);
-              onChange(e.target.value);
-            }}
-          />
-
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              className="rounded-md border border-line px-2.5 py-1 text-[12.5px] font-semibold text-cocoa transition-colors hover:border-flame hover:text-flame disabled:opacity-50"
-              disabled={busy}
-              onClick={() => input.current?.click()}
-            >
-              {busy ? "Uploading…" : "Upload a file"}
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button type="button" className="btn2 btnsm" disabled={busy} onClick={() => input.current?.click()}>
+              {busy ? "Uploading…" : value ? "Change it" : "Upload"}
             </button>
-
+            <button type="button" className="adm-quiet" aria-expanded={linking} onClick={() => setLinking((l) => !l)}>
+              {value ? "Link" : "Paste a link"}
+            </button>
             {value ? (
               <button
                 type="button"
-                className="rounded-md border border-line px-2.5 py-1 text-[12.5px] font-semibold text-mutedbrown transition-colors hover:border-flame hover:text-flame"
+                className="adm-quiet"
                 onClick={() => {
                   setBroken(false);
                   onChange("");
@@ -129,12 +109,28 @@ export function ImageField({
                 Remove
               </button>
             ) : null}
-
-            {hint && !error ? (
-              <span className="text-[12px] text-mutedbrown">{hint}</span>
-            ) : null}
-            {error ? <span className="text-[12px] font-semibold text-flame">{error}</span> : null}
           </div>
+          {linking ? (
+            <input
+              className="inp mt-2 w-full"
+              aria-label="Link to the picture"
+              placeholder="https://"
+              value={value}
+              onChange={(e) => {
+                setBroken(false);
+                onChange(e.target.value);
+              }}
+            />
+          ) : null}
+          {error ? (
+            <p className="mt-1.5 text-[13px] font-semibold text-staletext" role="alert">
+              {error}
+            </p>
+          ) : broken ? (
+            <p className="mt-1.5 text-[13px] text-staletext">That picture won&apos;t load. Try another.</p>
+          ) : hint ? (
+            <p className="mt-1.5 text-[12.5px] text-mutedbrown">{hint}</p>
+          ) : null}
         </div>
       </div>
 
@@ -207,6 +203,14 @@ export function ImageListField({
     }
   }
 
+  /** A link being pasted, or null when nobody is pasting one. */
+  const [link, setLink] = useState<string | null>(null);
+  function addLink() {
+    if (!link?.trim()) return;
+    onChange([...values, link.trim()]);
+    setLink(null);
+  }
+
   function move(from: number, to: number) {
     if (to < 0 || to >= values.length) return;
     const next = [...values];
@@ -216,77 +220,66 @@ export function ImageListField({
   }
 
   return (
-    <div className="flex flex-col gap-1.5">
-      <span className="flbl">{label}</span>
-
-      {values.length > 0 ? (
-        <div className="flex flex-col gap-1.5">
-          {values.map((url, i) => (
-            <div key={`${url}-${i}`} className="flex items-center gap-2">
-              <div className="flex h-[46px] w-[46px] shrink-0 items-center justify-center overflow-hidden rounded-md border border-line bg-cream/60">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={url} alt="" className="h-full w-full object-cover" />
-              </div>
-              <input
-                className="inp min-w-0 flex-1"
-                value={url}
-                onChange={(e) => {
-                  const next = [...values];
-                  next[i] = e.target.value;
-                  onChange(next);
-                }}
-              />
-              <div className="flex shrink-0 gap-1">
-                <button
-                  type="button"
-                  aria-label="Move earlier"
-                  className="rounded-md border border-line px-2 py-1 text-[12px] text-cocoa transition-colors hover:border-flame hover:text-flame disabled:opacity-40"
-                  disabled={i === 0}
-                  onClick={() => move(i, i - 1)}
-                >
-                  ↑
-                </button>
-                <button
-                  type="button"
-                  aria-label="Move later"
-                  className="rounded-md border border-line px-2 py-1 text-[12px] text-cocoa transition-colors hover:border-flame hover:text-flame disabled:opacity-40"
-                  disabled={i === values.length - 1}
-                  onClick={() => move(i, i + 1)}
-                >
-                  ↓
-                </button>
-                <button
-                  type="button"
-                  aria-label="Remove"
-                  className="rounded-md border border-line px-2 py-1 text-[12px] text-mutedbrown transition-colors hover:border-flame hover:text-flame"
-                  onClick={() => onChange(values.filter((_, j) => j !== i))}
-                >
-                  ✕
-                </button>
-              </div>
+    <div>
+      {label ? <div className="flbl">{label}</div> : null}
+      <div className="adm-thumbs">
+        {values.map((url, i) => (
+          <div key={i}>
+            <div className="adm-thumb" data-empty={url ? undefined : ""}>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              {url ? <img src={url} alt="" /> : <AdminIcon name="image" size={20} />}
             </div>
-          ))}
-        </div>
-      ) : null}
+            <div className="mt-1 flex items-center justify-center">
+              <button type="button" className="adm-icon-btn !h-8 !w-8" aria-label={`Move picture ${i + 1} earlier`} disabled={i === 0} onClick={() => move(i, i - 1)}>
+                <AdminIcon name="back" size={15} />
+              </button>
+              <button type="button" className="adm-icon-btn !h-8 !w-8" aria-label={`Remove picture ${i + 1}`} onClick={() => onChange(values.filter((_, j) => j !== i))}>
+                <AdminIcon name="x" size={15} />
+              </button>
+              <button type="button" className="adm-icon-btn !h-8 !w-8" aria-label={`Move picture ${i + 1} later`} disabled={i === values.length - 1} onClick={() => move(i, i + 1)}>
+                <AdminIcon name="arrow" size={15} />
+              </button>
+            </div>
+          </div>
+        ))}
+        <button type="button" className="adm-thumb" data-empty="" disabled={busy} onClick={() => input.current?.click()}>
+          <AdminIcon name="plus" size={20} />
+          <span>{busy ? "Uploading…" : "Add pictures"}</span>
+        </button>
+      </div>
 
-      <div className="flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          className="rounded-md border border-line px-2.5 py-1 text-[12.5px] font-semibold text-cocoa transition-colors hover:border-flame hover:text-flame disabled:opacity-50"
-          disabled={busy}
-          onClick={() => input.current?.click()}
-        >
-          {busy ? "Uploading…" : "Add pictures"}
-        </button>
-        <button
-          type="button"
-          className="rounded-md border border-line px-2.5 py-1 text-[12.5px] font-semibold text-cocoa transition-colors hover:border-flame hover:text-flame"
-          onClick={() => onChange([...values, ""])}
-        >
-          Add a URL
-        </button>
-        {hint && !error ? <span className="text-[12px] text-mutedbrown">{hint}</span> : null}
-        {error ? <span className="text-[12px] font-semibold text-flame">{error}</span> : null}
+      <div className="mt-2">
+        {link === null ? (
+          <button type="button" className="adm-quiet !px-0 hover:!bg-transparent" onClick={() => setLink("")}>
+            Paste a link instead
+          </button>
+        ) : (
+          <div className="flex max-w-[520px] gap-2">
+            <input
+              className="inp min-w-0 flex-1"
+              aria-label="Link to a picture"
+              placeholder="https://"
+              autoFocus
+              value={link}
+              onChange={(e) => setLink(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key !== "Enter") return;
+                e.preventDefault();
+                addLink();
+              }}
+            />
+            <button type="button" className="btn2 !h-[38px] px-4" disabled={!link.trim()} onClick={addLink}>
+              Add
+            </button>
+          </div>
+        )}
+        {error ? (
+          <p className="mt-1.5 text-[13px] font-semibold text-staletext" role="alert">
+            {error}
+          </p>
+        ) : hint ? (
+          <p className="mt-1.5 text-[12.5px] text-mutedbrown">{hint}</p>
+        ) : null}
       </div>
 
       <input

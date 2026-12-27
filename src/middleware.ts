@@ -24,7 +24,12 @@ export async function middleware(request: NextRequest) {
     }
   );
 
-  await supabase.auth.getUser();
+  /*
+   * Renews a session about to run out, and otherwise checks its signature
+   * here. getUser asked Supabase about it on every page of the site, before
+   * the page had started (27 Dec 2026).
+   */
+  await supabase.auth.getClaims();
   return response;
 }
 

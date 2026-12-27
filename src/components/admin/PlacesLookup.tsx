@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import type { PlaceDetails, PlaceSummary } from "@/lib/places";
+import { AdminIcon } from "./AdminIcon";
+import { Help } from "./Help";
 
 /**
  * Find a venue on Google and pull its facts in.
@@ -27,6 +29,8 @@ export function PlacesLookup({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [results, setResults] = useState<PlaceSummary[] | null>(null);
+  /** A linked place has nothing to do here, so the box is folded away. */
+  const [open, setOpen] = useState(!linkedPlaceId);
 
   async function post(body: unknown) {
     const res = await fetch("/api/admin/places", {
@@ -66,6 +70,7 @@ export function PlacesLookup({
       const json = await post({ action: "details", placeId });
       onApply(json.details as PlaceDetails);
       setResults(null);
+      setOpen(false);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -73,25 +78,31 @@ export function PlacesLookup({
     }
   }
 
-  return (
-    <div className="rounded-bar border border-line bg-cream/60 p-4">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="font-display text-[16px] font-bold">Find on Google</h2>
-        {linkedPlaceId ? (
-          <span className="text-[12px] text-mutedbrown">
-            Linked, closures will be caught automatically
-          </span>
-        ) : (
-          <span className="text-[12px] text-staletext">
-            Not linked, nothing will notice if this place closes
-          </span>
-        )}
+  if (!open)
+    return (
+      <div className="adm-card mb-6 flex flex-wrap items-center gap-3">
+        <span className="badge b-ok">On Google</span>
+        <span className="text-[14px] text-mutedbrown">We&apos;ll hear if it closes.</span>
+        <button type="button" className="adm-quiet ml-auto" onClick={() => setOpen(true)}>
+          <AdminIcon name="search" size={14} /> Look it up again
+        </button>
       </div>
+    );
 
-      <div className="mt-3 grid gap-3 md:grid-cols-[1fr_auto]">
+  return (
+    <div className="adm-drop mb-6">
+      <div className="mb-2.5 flex items-center gap-2">
+        <h2 className="adm-section-title">Find it on Google</h2>
+        <Help about="finding it on Google" small>
+          Fills in the name, area, phone, pin and opening hours. Once it is linked, we check every night that the place is still open.
+        </Help>
+        {linkedPlaceId ? null : <span className="badge b-stale">Not linked</span>}
+      </div>
+      <div className="flex gap-2">
         <input
-          className="inp"
-          placeholder="Venue name"
+          className="inp min-w-0 flex-1"
+          aria-label="Venue name"
+          placeholder="Venue name, and the town if it isn't Accra"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
@@ -101,48 +112,34 @@ export function PlacesLookup({
             }
           }}
         />
-        <button type="button" className="btn btnsm" disabled={busy} onClick={search}>
+        <button type="button" className={`${linkedPlaceId ? "btn2" : "btn"} !h-[38px] px-4`} disabled={busy} onClick={search}>
           {busy ? "Looking…" : "Search"}
         </button>
       </div>
 
-      {error ? <p className="mt-3 text-[13px] text-staletext">{error}</p> : null}
+      {error ? (
+        <p className="mt-2.5 text-[13.5px] text-staletext" role="alert">
+          {error}
+        </p>
+      ) : null}
 
       {results?.length ? (
-        <ul className="mt-3 space-y-2">
+        <div className="adm-list mt-3 bg-white">
           {results.map((r) => {
-            const shut =
-              r.businessStatus === "CLOSED_PERMANENTLY" ||
-              r.businessStatus === "CLOSED_TEMPORARILY";
+            const shut = r.businessStatus === "CLOSED_PERMANENTLY" ? "Closed" : r.businessStatus === "CLOSED_TEMPORARILY" ? "Closed for now" : null;
             return (
-              <li key={r.id}>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => choose(r.id)}
-                  className="w-full rounded-bar border border-line bg-white p-3 text-left transition hover:border-mutedbrown"
-                >
-                  <div className="flex flex-wrap items-baseline gap-2">
-                    <span className="text-[14px] font-semibold">{r.name}</span>
-                    {r.primaryType ? (
-                      <span className="text-[12px] text-mutedbrown">
-                        {r.primaryType.replace(/_/g, " ")}
-                      </span>
-                    ) : null}
-                    {shut ? (
-                      <span className="rounded-full bg-staletext px-1.5 text-[11px] text-white">
-                        {r.businessStatus === "CLOSED_PERMANENTLY"
-                          ? "closed"
-                          : "temporarily closed"}
-                      </span>
-                    ) : null}
-                  </div>
-                  <div className="mt-0.5 text-[13px] text-mutedbrown">{r.address}</div>
-                </button>
-              </li>
+              <button key={r.id} type="button" disabled={busy} onClick={() => choose(r.id)} className="adm-row w-full text-left hover:bg-[var(--a-sunken)]">
+                <span className="min-w-0 flex-1">
+                  <span className="font-semibold">{r.name}</span>
+                  {r.primaryType ? <span className="ml-2 text-[12.5px] text-mutedbrown">{r.primaryType.replace(/_/g, " ")}</span> : null}
+                  {shut ? <span className="badge b-stale ml-2">{shut}</span> : null}
+                  <span className="block truncate text-[13px] text-mutedbrown">{r.address}</span>
+                </span>
+                <AdminIcon name="arrow" size={16} />
+              </button>
             );
           })}
-        </ul>
+        </div>
       ) : null}
     </div>
   );

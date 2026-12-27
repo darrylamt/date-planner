@@ -1,7 +1,7 @@
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { adminDataClient } from "@/lib/adminAuth";
-import { menuUrl } from "@/lib/menuPage";
+import { VenueHead } from "@/components/admin/VenueHead";
+import { Bar, Switch } from "@/components/admin/ui";
 import { QrSheet, stickerUrl } from "@/components/QrSheet";
 import { PrintButton } from "./PrintButton";
 
@@ -13,46 +13,29 @@ export const dynamic = "force-dynamic";
  */
 export default async function VenueQrPage({ params, searchParams }: { params: { id: string }; searchParams: { size?: string } }) {
   const db = await adminDataClient();
-  const { data } = await db.from("venues").select("id, name, type, areas(name)").eq("id", params.id).maybeSingle();
-  const v = data as unknown as { id: string; name: string; type: string; areas: { name: string } | null } | null;
+  const { data } = await db.from("venues").select("id, name, is_active, areas(name)").eq("id", params.id).maybeSingle();
+  const v = data as unknown as { id: string; name: string; is_active: boolean; areas: { name: string } | null } | null;
   if (!v) notFound();
   const large = searchParams.size === "large";
-  const url = stickerUrl(v.id);
-  const page = menuUrl(v.id, v.name, v.areas?.name);
+  const here = `/admin/venues/${v.id}/qr`;
 
   return (
     <div className="max-w-[900px]">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <Link href={`/admin/venues/${v.id}`} className="text-[13px] font-semibold text-flame">
-            ← {v.name}
-          </Link>
-          <h1 className="mt-1">QR stickers</h1>
-          <p className="mt-1 max-w-[620px] text-[14px] text-mutedbrown">
-            Each code opens {v.name}&apos;s menu and prices on duroplans.com, with a button to plan a night there. Print on A4 sticker paper or card, or press
-            Print and choose Save as PDF. The venue can print these themselves too, from their portal (Menu → Share your menu).
-          </p>
-          <p className="mt-1 break-all text-[12px] text-mutedbrown">
-            {url} opens{" "}
-            <a href={page} target="_blank" rel="noopener" className="text-flame">
-              {page}
-            </a>
-            . Scans are counted.
-          </p>
-        </div>
-        <div className="flex gap-2">
-          <Link href={`/admin/venues/${v.id}/qr`} className={large ? "btn2 btnsm" : "btn btnsm"}>
-            12 small
-          </Link>
-          <Link href={`/admin/venues/${v.id}/qr?size=large`} className={large ? "btn btnsm" : "btn2 btnsm"}>
-            4 table cards
-          </Link>
-          <PrintButton />
-        </div>
-      </div>
-      <div className="mt-6">
-        <QrSheet venueId={v.id} venueName={v.name} large={large} />
-      </div>
+      <VenueHead at="qr" venue={{ id: v.id, name: v.name, area: v.areas?.name ?? null, active: v.is_active }} />
+      <Bar end={<PrintButton />}>
+        <Switch
+          label="Size"
+          current={large ? "large" : "small"}
+          options={[
+            { key: "small", label: "12 stickers", href: here },
+            { key: "large", label: "4 table cards", href: `${here}?size=large` },
+          ]}
+        />
+        <span className="text-[13px] text-mutedbrown">
+          A4 sticker paper or card. Each code opens <a href={stickerUrl(v.id)} target="_blank" rel="noopener" className="font-semibold underline">its menu</a>, and scans are counted.
+        </span>
+      </Bar>
+      <QrSheet venueId={v.id} venueName={v.name} large={large} />
     </div>
   );
 }

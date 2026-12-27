@@ -99,7 +99,6 @@ export function HoursEditor({
 }) {
   const always = isAlwaysOpen(parsePeriods(raw));
   const week = weekFrom(raw);
-  const hasSplit = week.some((d) => d.split);
 
   const setDay = (day: number, patch: Partial<DayHours>) => {
     const next = week.map((d, i) => (i === day ? { ...d, ...patch } : d));
@@ -108,74 +107,32 @@ export function HoursEditor({
 
   return (
     <div className="md:col-span-2">
-      <span className="flbl">Opening hours</span>
-
-      <label className="mt-1 flex cursor-pointer items-center gap-2 text-[14px] font-semibold">
-        <input
-          type="checkbox"
-          checked={always}
-          onChange={(e) => onChange(e.target.checked ? alwaysOpenPeriods() : null)}
-        />
-        Always open, no closing time
+      <label className="flex w-fit cursor-pointer items-center gap-2.5 text-[14px]">
+        <input type="checkbox" className="h-[17px] w-[17px]" checked={always} onChange={(e) => onChange(e.target.checked ? alwaysOpenPeriods() : null)} />
+        Never closes, like a beach or a park
       </label>
-      <span className="mt-1 block text-[12px] text-mutedbrown">
-        For somewhere with no door to lock: a beach, a park, a stretch of shore.
-      </span>
 
-      {!always && (
-        <>
-          <div className="mt-3 rounded-bar border border-line bg-cream/50 p-3">
-            {week.map((d, day) => (
-              <div key={DAYS[day]} className="flex flex-wrap items-center gap-2 py-1">
-                <span className="w-[86px] shrink-0 text-[13px] text-mutedbrown">{DAYS[day]}</span>
-
-                <label className="flex cursor-pointer items-center gap-1.5 text-[13px]">
-                  <input
-                    type="checkbox"
-                    checked={d.closed}
-                    disabled={d.split}
-                    onChange={(e) => setDay(day, { closed: e.target.checked })}
-                  />
-                  Closed
-                </label>
-
-                {!d.closed && (
-                  <>
-                    <input
-                      type="time"
-                      className="inp h-[34px] w-[108px] font-mono"
-                      value={d.open}
-                      disabled={d.split}
-                      onChange={(e) => setDay(day, { open: e.target.value })}
-                    />
-                    <span className="text-mutedbrown">to</span>
-                    <input
-                      type="time"
-                      className="inp h-[34px] w-[108px] font-mono"
-                      value={d.close}
-                      disabled={d.split}
-                      onChange={(e) => setDay(day, { close: e.target.value })}
-                    />
-                  </>
-                )}
-
-                {d.split && (
-                  <span className="text-[12px] text-mutedbrown">
-                    two windows from Google, left as they are
-                  </span>
-                )}
-              </div>
-            ))}
-          </div>
-
-          <span className="mt-1 block text-[12px] text-mutedbrown">
-            A closing time at or before the opening one runs into the next day, so a bar open
-            until 2am is 21:00 to 02:00.
-            {hasSplit
-              ? " Days with two windows are shown locked, because this grid holds one a day and flattening them would quietly lose the break."
-              : ""}
-          </span>
-        </>
+      {always ? null : (
+        <div className="adm-list mt-3">
+          {week.map((d, day) => (
+            <div key={DAYS[day]} className="adm-row !min-h-[48px] flex-wrap !py-1.5">
+              <span className="w-[92px] shrink-0 text-[14px] font-semibold">{DAYS[day]}</span>
+              <label className="flex cursor-pointer items-center gap-2 text-[14px] text-mutedbrown">
+                <input type="checkbox" className="h-[16px] w-[16px]" checked={d.closed} disabled={d.split} onChange={(e) => setDay(day, { closed: e.target.checked })} />
+                Closed
+              </label>
+              {d.closed ? null : (
+                <span className="flex items-center gap-2">
+                  <input type="time" className="inp !h-[34px] w-[132px]" aria-label={`${DAYS[day]}, opens`} value={d.open} disabled={d.split} onChange={(e) => setDay(day, { open: e.target.value })} />
+                  <span className="text-[13px] text-mutedbrown">to</span>
+                  <input type="time" className="inp !h-[34px] w-[132px]" aria-label={`${DAYS[day]}, closes`} value={d.close} disabled={d.split} onChange={(e) => setDay(day, { close: e.target.value })} />
+                </span>
+              )}
+              {/* This grid holds one window a day, and flattening two would quietly lose the break. */}
+              {d.split ? <span className="text-[12.5px] text-mutedbrown">Closes for a while in the day, as Google has it</span> : null}
+            </div>
+          ))}
+        </div>
       )}
     </div>
   );

@@ -1,45 +1,56 @@
 "use client";
 
-import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
-import type { AdminCounts } from "@/lib/adminCounts";
 import { Logo } from "@/components/Logo";
 import { AdminIcon } from "./AdminIcon";
-import { activeLink, badgeCount, badgeUrgent, groupsFor } from "./adminNavModel";
-import type { StaffRole } from "@/lib/staffRoles";
-import { CommandPalette, type PaletteVenue } from "./CommandPalette";
+import { AdminLink } from "./AdminLink";
+import { Help } from "./Help";
+import { CommandPalette } from "./CommandPalette";
+import { forgetCounts, refreshCounts, useCounts, useGoing } from "./adminLive";
+import { placeOf, sectionsFor, tabsOf, waitingIn, type Access, type AdminSection } from "./adminNavModel";
+
+/** How many sections fit along the bottom of a phone before "More". */
+const ON_THE_BAR = 4;
+/** Words short enough for the phone's bar. */
+const SHORT: Record<string, string> = { menus: "Menus", shops: "Cakes" };
 
 /**
- * The admin's frame: the sidebar, the phone's top bar, and the search.
+ * The admin's frame: ten sections down the side, the search, and on a phone
+ * a bar along the top saying where you are and one along the bottom for
+ * where you go most.
  *
- * Drawn at once with no counts, then again when the counts arrive (the layout
- * streams them), so the page never waits on a badge. On a phone the sidebar
- * is a drawer behind the menu button, so content starts at the top of the
- * screen rather than a screen down.
+ * It asks for its own numbers (adminLive.ts), so no page waits on a badge.
  */
-export function AdminChrome({
-  counts,
-  venues,
-  email,
-  access,
-}: {
-  counts: AdminCounts | null;
-  venues: PaletteVenue[] | null;
-  email: string;
-  /** Staff see only their role's pages (0095). */
-  access: { isAdmin: boolean; roles: StaffRole[] };
-}) {
+export function AdminChrome({ email, access }: { email: string; access: Access }) {
   const pathname = usePathname();
   const router = useRouter();
+  const going = useGoing();
+  const counts = useCounts();
   const [drawer, setDrawer] = useState(false);
   const [palette, setPalette] = useState(false);
-  const current = activeLink(pathname);
-  const groups = groupsFor(access);
+  const sections = useMemo(() => sectionsFor(access), [access]);
+  const place = placeOf(going ?? pathname, sections);
+  const own = place?.page.href === (going ?? pathname);
 
   // Navigating closes the drawer, or the next page opens under it.
-  useEffect(() => setDrawer(false), [pathname]);
+  useEffect(() => setDrawer(false), [pathname, going]);
+
+  // The browser's tab says which page it is, for anybody with six of them open.
+  useEffect(() => {
+    if (!place || !own) return;
+    const name = place.page.label;
+    document.title = place.section.id === "today" ? "Duro! admin" : `${name} · Duro! admin`;
+  }, [place, own]);
+
+  // The numbers: now, and again whenever this tab is come back to.
+  useEffect(() => {
+    refreshCounts();
+    const back = () => document.visibilityState === "visible" && refreshCounts();
+    document.addEventListener("visibilitychange", back);
+    return () => document.removeEventListener("visibilitychange", back);
+  }, []);
 
   // Ctrl K or ⌘K anywhere; "/" when not typing in a box.
   useEffect(() => {
@@ -60,84 +71,60 @@ export function AdminChrome({
   }, []);
 
   async function signOut() {
+    forgetCounts();
     await createClient().auth.signOut();
     router.push("/");
     router.refresh();
   }
 
   const mac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
+  const name = email.split("@")[0] || "you";
+  const bar = sections.length <= ON_THE_BAR + 1 ? sections : sections.slice(0, ON_THE_BAR);
+
+  const Waiting = ({ s }: { s: AdminSection }) => {
+    const n = waitingIn(s, counts);
+    return n ? (
+      <span className="adm-count" data-urgent="">
+        {n > 99 ? "99+" : n}
+      </span>
+    ) : null;
+  };
 
   return (
     <>
-      {/* The phone's bar: the menu, where you are, the search. */}
-      <header className="adm-topbar">
-        <button type="button" className="adm-icon-btn" onClick={() => setDrawer(true)} aria-label="Open the menu">
-          <AdminIcon name="menu" size={20} />
-        </button>
-        <div className="adm-topbar-title">{current?.label ?? "Admin"}</div>
-        <button type="button" className="adm-icon-btn" onClick={() => setPalette(true)} aria-label="Search the admin">
-          <AdminIcon name="search" size={19} />
-        </button>
-      </header>
-      {drawer ? <div className="adm-scrim" onClick={() => setDrawer(false)} aria-hidden="true" /> : null}
-
       <aside className="adm-sidebar" data-open={drawer} aria-label="Admin">
         <div className="adm-brand">
-          <Logo size={20} href="/admin" />
-          <span className="adm-brand-tag">{access.isAdmin ? "Admin" : "Team"}</span>
-          <button
-            type="button"
-            className="adm-icon-btn adm-drawer-close ml-auto"
-            onClick={() => setDrawer(false)}
-            aria-label="Close the menu"
-          >
+          <Logo size={21} href="/admin" />
+          {access.isAdmin ? null : <span className="adm-brand-tag">Team</span>}
+          <button type="button" className="adm-icon-btn adm-drawer-close ml-auto" onClick={() => setDrawer(false)} aria-label="Close the menu">
             <AdminIcon name="x" size={18} />
           </button>
         </div>
 
         <button type="button" className="adm-search" onClick={() => setPalette(true)}>
-          <AdminIcon name="search" size={15} />
-          <span>Jump to…</span>
+          <AdminIcon name="search" size={16} />
+          <span>Search</span>
           <span className="adm-kbd">{mac ? "⌘K" : "Ctrl K"}</span>
         </button>
 
-        <nav className="adm-nav">
-          {groups.map((g) => (
-            <div key={g.label} className="adm-group">
-              <div className="adm-group-label">{g.label}</div>
-              {g.links.map((l) => {
-                const n = badgeCount(l, counts);
-                return (
-                  <Link
-                    key={l.href}
-                    href={l.href}
-                    className="adm-link"
-                    aria-current={current?.href === l.href ? "page" : undefined}
-                  >
-                    <AdminIcon name={l.icon} />
-                    <span className="truncate">{l.label}</span>
-                    {l.badge && counts === null ? (
-                      <span className="adm-count-skel adm-skel" aria-hidden="true" />
-                    ) : n > 0 ? (
-                      <span className="adm-count" data-urgent={badgeUrgent(l, counts) ? "" : undefined}>
-                        {n > 999 ? "999+" : n}
-                      </span>
-                    ) : null}
-                  </Link>
-                );
-              })}
-            </div>
+        <nav className="adm-nav" aria-label="Sections">
+          {sections.map((s) => (
+            <AdminLink key={s.id} href={tabsOf(s)[0].href} className="adm-link" aria-current={place?.section.id === s.id ? "page" : undefined}>
+              <AdminIcon name={s.icon} size={18} />
+              <span className="truncate">{s.label}</span>
+              <Waiting s={s} />
+            </AdminLink>
           ))}
         </nav>
 
         <div className="adm-foot">
           <span className="adm-avatar" aria-hidden="true">
-            {(email[0] ?? "A").toUpperCase()}
+            {name[0].toUpperCase()}
           </span>
-          <span className="min-w-0 flex-1 truncate text-[12.5px] text-mutedbrown" title={email}>
-            {email}
+          <span className="min-w-0 flex-1 truncate text-[13.5px] font-semibold" title={email}>
+            {name}
           </span>
-          <a href="/" className="adm-icon-btn" title="Open the site" aria-label="Open the site">
+          <a href="/" className="adm-icon-btn" title="Open the website" aria-label="Open the website">
             <AdminIcon name="external" size={16} />
           </a>
           <button type="button" onClick={signOut} className="adm-icon-btn" title="Sign out" aria-label="Sign out">
@@ -145,8 +132,56 @@ export function AdminChrome({
           </button>
         </div>
       </aside>
+      {drawer ? <div className="adm-scrim" onClick={() => setDrawer(false)} aria-hidden="true" /> : null}
 
-      {palette ? <CommandPalette counts={counts} venues={venues} access={access} onClose={() => setPalette(false)} /> : null}
+      {/* The phone's bars. */}
+      {bar.length > 1 ? (
+        <nav className="adm-bottombar" aria-label="Main sections">
+          {bar.map((s) => (
+            <AdminLink key={s.id} href={tabsOf(s)[0].href} aria-current={place?.section.id === s.id ? "page" : undefined}>
+              <AdminIcon name={s.icon} size={21} />
+              <span className="max-w-full truncate">{SHORT[s.id] ?? s.label}</span>
+              <Waiting s={s} />
+            </AdminLink>
+          ))}
+          {bar.length < sections.length ? (
+            <button type="button" onClick={() => setDrawer(true)} aria-current={place && !bar.some((s) => s.id === place.section.id) ? "page" : undefined}>
+              <AdminIcon name="menu" size={21} />
+              <span>More</span>
+            </button>
+          ) : null}
+        </nav>
+      ) : null}
+      <PhoneTop
+        title={place?.section.label ?? "Admin"}
+        help={own && place?.page.help ? { about: place.page.label, text: place.page.help } : null}
+        initial={name[0].toUpperCase()}
+        onSearch={() => setPalette(true)}
+        onMenu={() => setDrawer(true)}
+      />
+
+      {palette ? <CommandPalette counts={counts} access={access} onClose={() => setPalette(false)} /> : null}
     </>
+  );
+}
+
+function PhoneTop({ title, help, initial, onSearch, onMenu }: { title: string; help: { about: string; text: string } | null; initial: string; onSearch: () => void; onMenu: () => void }) {
+  return (
+    <header className="adm-topbar">
+      <h1 className="adm-topbar-title">{title}</h1>
+      {help ? (
+        <span className="ml-1.5 flex">
+          <Help key={help.about} about={help.about}>
+            {help.text}
+          </Help>
+        </span>
+      ) : null}
+      <button type="button" className="adm-icon-btn ml-auto" onClick={onSearch} aria-label="Search the admin">
+        <AdminIcon name="search" size={20} />
+      </button>
+      <button type="button" className="adm-icon-btn" onClick={onMenu} aria-label="Open the menu">
+        <span className="adm-avatar">{initial}</span>
+      </button>
+    </header>
   );
 }

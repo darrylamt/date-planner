@@ -3,7 +3,10 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import { Field, FieldGroup } from "./Field";
 import { ImageField, ImageListField } from "./ImageField";
+import { SaveBar } from "./SaveBar";
+import { useUnsaved } from "./adminLive";
 
 type Photos = { image_url: string; gallery_urls: string[]; aesthetics: number | null };
 
@@ -23,13 +26,15 @@ const LOOKS = [
 export function VenuePhotos({ venueId, initial }: { venueId: string; initial: Photos }) {
   const router = useRouter();
   const [p, setP] = useState<Photos>(initial);
+  const [saved, setSaved] = useState<Photos>(initial);
   const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState<string | null>(null);
-  const changed = JSON.stringify(p) !== JSON.stringify(initial);
+  const [error, setError] = useState<string | null>(null);
+  const changed = JSON.stringify(p) !== JSON.stringify(saved);
+  useUnsaved(changed);
 
   async function save() {
     setBusy(true);
-    setNote(null);
+    setError(null);
     const { error } = await createClient()
       .from("venues")
       .update({
@@ -39,56 +44,39 @@ export function VenuePhotos({ venueId, initial }: { venueId: string; initial: Ph
       })
       .eq("id", venueId);
     setBusy(false);
-    if (error) {
-      setNote(`That didn't save: ${error.message}`);
-      return;
-    }
-    setNote("Saved.");
+    if (error) return setError(`That didn't save: ${error.message}`);
+    setSaved(p);
     router.refresh();
   }
 
   return (
-    <div className="mt-5 grid gap-5">
-      <div className="card p-5">
-        <ImageField
-          label="Cover picture"
-          value={p.image_url}
-          onChange={(image_url) => setP({ ...p, image_url })}
-          folder="venues"
-          hint="The one that leads the card: the place itself, in daylight if you can"
-        />
-      </div>
-      <div className="card p-5">
-        <ImageListField
-          label="More pictures"
-          values={p.gallery_urls}
-          onChange={(gallery_urls) => setP({ ...p, gallery_urls })}
-          folder="venues"
-          hint="Swipeable on the stop card, in this order. Inside, the food, the view."
-        />
-      </div>
-      <div className="card p-5">
-        <div className="flbl">How the place looks</div>
-        <p className="mb-3 text-[13px] text-mutedbrown">From the pictures: plans for special nights lean towards the beautiful ones.</p>
-        <div className="flex flex-wrap gap-2">
-          {LOOKS.map(([n, label]) => (
-            <button
-              key={n}
-              type="button"
-              className={p.aesthetics === n ? "btn btnsm" : "btn2 btnsm"}
-              onClick={() => setP({ ...p, aesthetics: p.aesthetics === n ? null : n })}
-            >
-              {n} · {label}
-            </button>
-          ))}
+    <>
+      <FieldGroup title="Cover" help="The one that leads the card: the place itself, in daylight if you can.">
+        <div className="md:col-span-2">
+          <ImageField label="" value={p.image_url} onChange={(image_url) => setP({ ...p, image_url })} folder="venues" />
         </div>
-      </div>
-      <div className="flex items-center gap-3">
-        <button type="button" className="btn" onClick={save} disabled={busy || !changed}>
-          {busy ? "Saving…" : "Save photos"}
+      </FieldGroup>
+      <FieldGroup title="More pictures" help="Three or more, in the order they are swiped through: inside, the food, the view.">
+        <div className="md:col-span-2">
+          <ImageListField label="" values={p.gallery_urls} onChange={(gallery_urls) => setP({ ...p, gallery_urls })} folder="venues" />
+        </div>
+      </FieldGroup>
+      <FieldGroup title="How the place looks" help="Going by its pictures. Plans for special nights lean towards the beautiful ones. Leave it empty if you can't tell.">
+        <Field label="" wide>
+          <div className="adm-pills">
+            {LOOKS.map(([n, label]) => (
+              <button key={n} type="button" className="adm-pill" aria-pressed={p.aesthetics === n} onClick={() => setP({ ...p, aesthetics: p.aesthetics === n ? null : n })}>
+                {label}
+              </button>
+            ))}
+          </div>
+        </Field>
+      </FieldGroup>
+      <SaveBar error={error}>
+        <button type="button" className="btn btnsm px-7" onClick={save} disabled={busy || !changed}>
+          {busy ? "Saving…" : "Save"}
         </button>
-        {note ? <span className="text-[14px] text-mutedbrown">{note}</span> : null}
-      </div>
-    </div>
+      </SaveBar>
+    </>
   );
 }

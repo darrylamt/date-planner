@@ -2,10 +2,9 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import type { AdminCounts } from "@/lib/adminCounts";
 import { AdminIcon, type IconName } from "./AdminIcon";
-import { badgeCount, groupsFor } from "./adminNavModel";
-import type { StaffRole } from "@/lib/staffRoles";
+import { setGoing, venueNames } from "./adminLive";
+import { sectionsFor, type Access, type Counts } from "./adminNavModel";
 
 export interface PaletteVenue {
   id: string;
@@ -20,20 +19,18 @@ type Item = { key: string; section: string; label: string; sub?: string; icon: I
  * Jump anywhere: every admin page, and every venue by name. Ctrl K or ⌘K,
  * or "/" when not typing; arrows to move, Enter to go, Escape to close.
  *
- * Venue names come with the layout's counts, so opening this costs nothing.
+ * The venues' names are read the first time this is opened, not with every page.
  */
-export function CommandPalette({
-  counts,
-  venues,
-  onClose,
-  access,
-}: {
-  counts: AdminCounts | null;
-  venues: PaletteVenue[] | null;
-  onClose: () => void;
-  access: { isAdmin: boolean; roles: StaffRole[] };
-}) {
+export function CommandPalette({ counts, onClose, access }: { counts: Counts | null; onClose: () => void; access: Access }) {
   const router = useRouter();
+  const [venues, setVenues] = useState<PaletteVenue[] | null>(null);
+  useEffect(() => {
+    let here = true;
+    venueNames().then((v) => here && setVenues(v));
+    return () => {
+      here = false;
+    };
+  }, []);
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
@@ -48,17 +45,17 @@ export function CommandPalette({
         : access.roles.includes("photos")
           ? (id: string) => `/admin/photos/${id}`
           : null;
-    const pages: Item[] = groupsFor(access).flatMap((g) =>
-      g.links.map((l) => {
-        const n = badgeCount(l, counts);
+    const pages: Item[] = sectionsFor(access).flatMap((s) =>
+      s.pages.map((p) => {
+        const n = counts && p.badge ? p.badge(counts) : 0;
         return {
-          key: l.href,
+          key: p.href,
           section: "Pages",
-          label: l.label,
-          sub: n > 0 ? `${n} ${l.urgent ? "waiting" : ""}`.trim() : g.label,
-          icon: l.icon,
-          href: l.href,
-          haystack: `${l.label} ${g.label} ${l.keywords ?? ""}`.toLowerCase(),
+          label: p.label,
+          sub: [s.label === p.label ? null : s.label, n || null].filter(Boolean).join(" · "),
+          icon: p.icon,
+          href: p.href,
+          haystack: `${p.label} ${s.label} ${p.keywords ?? ""}`.toLowerCase(),
         };
       })
     );
@@ -94,6 +91,7 @@ export function CommandPalette({
   function go(item: Item | undefined) {
     if (!item) return;
     onClose();
+    if (item.href !== window.location.pathname) setGoing(item.href);
     router.push(item.href);
   }
 
@@ -122,7 +120,7 @@ export function CommandPalette({
           <input
             autoFocus
             className="adm-palette-input"
-            placeholder={venues ? "Search pages and venues…" : "Search pages… (venues are loading)"}
+            placeholder="Search pages and venues"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={onKey}
@@ -133,7 +131,7 @@ export function CommandPalette({
         </div>
         <div className="adm-palette-list" id="adm-palette-list" role="listbox" ref={listRef}>
           {shown.length === 0 ? (
-            <div className="px-3 py-8 text-center text-[14px] text-mutedbrown">Nothing called that.</div>
+            <div className="px-3 py-8 text-center text-[14px] text-mutedbrown">{venues ? "Nothing called that." : "Looking…"}</div>
           ) : (
             shown.map((item, i) => {
               const head = item.section !== lastSection ? item.section : null;
@@ -157,11 +155,6 @@ export function CommandPalette({
               );
             })
           )}
-        </div>
-        <div className="flex gap-4 border-t border-line px-4 py-2 text-[11.5px] text-mutedbrown">
-          <span>↑↓ to move</span>
-          <span>Enter to open</span>
-          <span>Esc to close</span>
         </div>
       </div>
     </div>

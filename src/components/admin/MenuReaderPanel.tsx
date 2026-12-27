@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { guessVenue, menuCsv, readMenuFiles, type MenuReadResponse } from "@/lib/menuRead";
+import { AdminIcon } from "./AdminIcon";
 
 /**
  * Read a menu from photos, a PDF or an untidy spreadsheet (/api/ai/menu,
@@ -43,7 +44,7 @@ export function MenuReaderPanel({
       ...(unsure.length ? [`The reader wasn't sure of: ${unsure.join("; ")}.`] : []),
       ...(read.skipped.length ? [`Left out, no readable price: ${read.skipped.join("; ")}. Add them by hand if you know the price.`] : []),
       ...(read.chargesNotes.length
-        ? [`The menu says: "${read.chargesNotes.join(" ")}" Set the venue's charges on its page if they aren't already.`]
+        ? [`The menu says: "${read.chargesNotes.join(" ")}" Add that to the venue's Details, under Price.`]
         : []),
       "",
     ]);
@@ -66,16 +67,15 @@ export function MenuReaderPanel({
   }
 
   return (
-    <div className="mt-4 rounded-xl border border-dashed border-line p-4">
-      <div className="text-[15px] font-semibold text-cocoa">Read a menu from photos, a PDF or a spreadsheet</div>
-      <div className="mt-1 text-[13px] text-mutedbrown">
-        Up to 6 files at a time. Pick the files, read them, then confirm the venue. The rows go through the usual check
-        below; nothing is saved until you import.
-      </div>
-
-      <div className="mt-3 flex flex-wrap items-center gap-2.5">
-        <label className="btn2 btnsm inline-flex w-fit cursor-pointer px-5">
-          {files.length ? `${files.length} file${files.length === 1 ? "" : "s"} chosen` : "Choose photos or files"}
+    <div className="adm-drop">
+      <div className="flex flex-wrap items-center gap-2.5">
+        <div className="mr-auto min-w-0">
+          <h2 className="adm-section-title">Photos or a PDF of the menu</h2>
+          <p className="text-[13.5px] text-mutedbrown">Up to 6 at a time. You check every price before it is saved.</p>
+        </div>
+        <label className={`${files.length ? "btn2" : "btn"} btnsm cursor-pointer`}>
+          <AdminIcon name="camera" size={15} />
+          {files.length ? `${files.length} chosen` : "Choose photos"}
           <input
             type="file"
             multiple
@@ -89,40 +89,47 @@ export function MenuReaderPanel({
             }}
           />
         </label>
-
-        <button className="btn btnsm px-6" disabled={busy || disabled || !files.length} onClick={() => void doRead()}>
-          {busy ? "Reading the menu…" : read ? "Read again" : "Read it"}
-        </button>
+        {files.length ? (
+          <button type="button" className="btn btnsm" disabled={busy || disabled} onClick={() => void doRead()}>
+            {busy ? "Reading the menu…" : read ? "Read again" : "Read the menu"}
+          </button>
+        ) : null}
       </div>
 
       {read ? (
-        <div className="mt-3">
-          <label className="text-[13px] font-semibold text-cocoa">Which venue is this?</label>
-          {read.venueName ? (
-            <span className="ml-2 text-[12.5px] text-mutedbrown">The menu says &ldquo;{read.venueName}&rdquo;</span>
-          ) : null}
-          <div className="mt-1.5 flex flex-wrap items-center gap-2.5">
-            <input
-              className="inp h-[42px] max-w-[340px]"
-              list="menu-reader-venues"
-              placeholder="Type to search venues…"
-              value={venue}
-              disabled={busy || disabled}
-              onChange={(e) => setVenue(e.target.value)}
-            />
-            <datalist id="menu-reader-venues">
-              {sorted.map((v) => (
-                <option key={v.id} value={v.name} />
-              ))}
-            </datalist>
-            {chosen ? (
-              <span className="text-[13px] font-semibold text-[#15803D]">✓ {chosen.name}</span>
-            ) : venue.trim() ? (
-              <span className="text-[13px] text-mutedbrown">Keep typing and pick one from the list</span>
+        <div className="mt-4 border-t border-[var(--a-line)] pt-4">
+          <div className="text-[14px]">
+            <b>{read.items.length}</b> {read.items.length === 1 ? "dish" : "dishes"} read.{" "}
+            {read.venueName ? <span className="text-mutedbrown">The menu says “{read.venueName}”.</span> : null}
+          </div>
+          <div className="mt-2 flex flex-wrap items-center gap-2.5">
+            {venues.length > 1 ? (
+              <>
+                <input
+                  className="inp w-full max-w-[320px]"
+                  list="menu-reader-venues"
+                  aria-label="Which venue is this menu for?"
+                  placeholder="Which venue is it?"
+                  value={venue}
+                  disabled={busy || disabled}
+                  onChange={(e) => setVenue(e.target.value)}
+                />
+                <datalist id="menu-reader-venues">
+                  {sorted.map((v) => (
+                    <option key={v.id} value={v.name} />
+                  ))}
+                </datalist>
+                {chosen ? (
+                  <span className="badge b-ok">{chosen.name}</span>
+                ) : venue.trim() ? (
+                  <span className="text-[13px] text-mutedbrown">Pick one from the list</span>
+                ) : null}
+              </>
             ) : null}
             {csv ? (
               <button
-                className="text-[13px] font-semibold text-mutedbrown hover:text-flame"
+                type="button"
+                className="adm-quiet"
                 onClick={() => {
                   const a = document.createElement("a");
                   a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
@@ -131,17 +138,18 @@ export function MenuReaderPanel({
                   URL.revokeObjectURL(a.href);
                 }}
               >
-                Download CSV
+                Save as a spreadsheet
               </button>
             ) : null}
-          </div>
-          <div className="mt-1 text-[12.5px] text-mutedbrown">
-            {read.items.length} item{read.items.length === 1 ? "" : "s"} read. {chosen ? "Checked below." : "Choose the venue to check them."}
           </div>
         </div>
       ) : null}
 
-      {error ? <div className="mt-2 text-[13px] font-semibold text-flame">{error}</div> : null}
+      {error ? (
+        <div className="mt-2 text-[13.5px] font-semibold text-staletext" role="alert">
+          {error}
+        </div>
+      ) : null}
     </div>
   );
 }

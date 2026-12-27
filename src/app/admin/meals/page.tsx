@@ -1,6 +1,9 @@
 import { adminDataClient } from "@/lib/adminAuth";
 import { fetchAllRows } from "@/lib/fetchAll";
+import { AdminIcon } from "@/components/admin/AdminIcon";
+import { AdminLink } from "@/components/admin/AdminLink";
 import { PeriodPicker, periodFrom } from "@/components/admin/Period";
+import { Bar, Empty, Stat } from "@/components/admin/ui";
 import { MEAL_PROBLEMS, checkMeals, type LoggedStop, type MealProblemKind } from "@/lib/mealChecks";
 import type { MenuItem } from "@/lib/types";
 
@@ -16,52 +19,54 @@ interface PlanRow {
 
 const pct = (n: number, of: number) => (of ? `${Math.round((100 * n) / of)}%` : "–");
 
+/** `list` in lots of `size`, for asking about many rows by id. */
+const lots = <T,>(list: T[], size: number) => Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, (i + 1) * size));
+
 /**
- * Meal quality: what real plans served, checked against the rules for an
- * intentional meal (mealChecks.ts). The weekly look at the planner's food,
- * from the dishes every plan has recorded since 0097. The team's own plans
- * are left out. A problem here is the planner's to-do list, or a menu to fix.
+ * Meal check: what real plans served, against the rules for an intentional
+ * meal (mealChecks.ts). The weekly look at the planner's food, from the
+ * dishes every plan has recorded since 0097. The team's own plans are left
+ * out. A problem here is the planner's to-do list, or a menu to fix.
  */
 export default async function AdminMealsPage({ searchParams }: { searchParams: { period?: string } }) {
   const db = await adminDataClient(["menus"]);
   const period = periodFrom(searchParams.period);
 
-  const plans = await fetchAllRows<PlanRow>((a, b) => {
-    let q = db
-      .from("plan_demand")
-      .select("created_at, occasion, party_size, weekday, orders")
-      .not("orders", "is", null)
-      .eq("team", false)
-      .order("created_at", { ascending: false });
-    if (period.since) q = q.gte("created_at", period.since);
-    return q.range(a, b);
-  }).catch(() => [] as PlanRow[]);
+  const plans = await fetchAllRows<PlanRow>(
+    (a, b) => {
+      let q = db
+        .from("plan_demand")
+        .select("created_at, occasion, party_size, weekday, orders")
+        .not("orders", "is", null)
+        .eq("team", false)
+        .order("created_at", { ascending: false });
+      if (period.since) q = q.gte("created_at", period.since);
+      return q.range(a, b);
+    },
+    1000,
+    // A week fits in one page; more is asked for three at a time.
+    period.key === "7" ? 1 : 3
+  ).catch(() => [] as PlanRow[]);
 
-  // The menus those plans ordered from, a branch read from the kitchen it shares.
+  // The menus those plans ordered from, a branch read from the kitchen it shares: two rounds, however many places there are.
   const venueIds = [...new Set(plans.flatMap((p) => (p.orders ?? []).map((s) => s.venue_id)))];
-  const venues: { id: string; name: string; menu_shared_from: string | null }[] = [];
-  for (let i = 0; i < venueIds.length; i += 150) {
-    const { data } = await db.from("venues").select("id, name, menu_shared_from").in("id", venueIds.slice(i, i + 150));
-    venues.push(...((data ?? []) as typeof venues));
-  }
+  const venues = (
+    await Promise.all(lots(venueIds, 150).map(async (ids) => (await db.from("venues").select("id, name, menu_shared_from").in("id", ids)).data ?? []))
+  ).flat() as { id: string; name: string; menu_shared_from: string | null }[];
   const owner = new Map(venues.map((v) => [v.id, v.menu_shared_from || v.id]));
   const name = new Map(venues.map((v) => [v.id, v.name]));
-  const owners = [...new Set(venues.map((v) => v.menu_shared_from || v.id))];
   const menus = new Map<string, MenuItem[]>();
-  for (let i = 0; i < owners.length; i += 60) {
-    const rows = (await fetchAllRows<Record<string, unknown>>((a, b) =>
-      db
-        .from("menu_items")
-        .select("venue_id, name, category, dish_role, meal_time, dish_type, drink_kind, dish_tags")
-        .in("venue_id", owners.slice(i, i + 60))
-        .order("id")
-        .range(a, b)
-    )) as unknown as MenuItem[];
-    for (const m of rows) menus.set(m.venue_id, [...(menus.get(m.venue_id) ?? []), m]);
-  }
+  const dishes = await Promise.all(
+    lots([...new Set(owner.values())], 25).map((ids) =>
+      fetchAllRows<Record<string, unknown>>((a, b) =>
+        db.from("menu_items").select("venue_id, name, category, dish_role, meal_time, dish_type, drink_kind, dish_tags").in("venue_id", ids).order("id").range(a, b)
+      )
+    )
+  );
+  for (const m of dishes.flat() as unknown as MenuItem[]) menus.set(m.venue_id, [...(menus.get(m.venue_id) ?? []), m]);
   const menuOf = (venueId: string) => menus.get(owner.get(venueId) ?? venueId) ?? [];
 
-  const tally = new Map<MealProblemKind, { plans: number; examples: { when: string; venue: string; detail: string }[] }>();
+  const tally = new Map<MealProblemKind, { plans: number; examples: { when: string; id: string; venue: string; detail: string }[] }>();
   let clean = 0;
   for (const p of plans) {
     const found = checkMeals(p.orders ?? [], menuOf, { occasion: p.occasion, party: p.party_size, weekday: p.weekday });
@@ -70,9 +75,7 @@ export default async function AdminMealsPage({ searchParams }: { searchParams: {
       const t = tally.get(kind) ?? { plans: 0, examples: [] };
       t.plans++;
       for (const f of found.filter((x) => x.kind === kind)) {
-        if (t.examples.length < 6) {
-          t.examples.push({ when: p.created_at.slice(0, 10), venue: name.get(f.venueId) ?? "A venue", detail: f.detail });
-        }
+        if (t.examples.length < 6) t.examples.push({ when: p.created_at, id: f.venueId, venue: name.get(f.venueId) ?? "A venue", detail: f.detail });
       }
       tally.set(kind, t);
     }
@@ -80,59 +83,45 @@ export default async function AdminMealsPage({ searchParams }: { searchParams: {
   const rows = [...tally.entries()].sort((a, b) => b[1].plans - a[1].plans);
 
   return (
-    <div className="max-w-[1000px]">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1>Meal quality</h1>
+    <>
+      <Bar>
         <PeriodPicker path="/admin/meals" current={period.key} />
-      </div>
-      <p className="mt-1 max-w-[680px] text-[14px] text-mutedbrown">
-        What real plans served, checked against the rules for a meal that makes sense: something to drink, no breakfast at
-        dinner, no side as a plate, one dessert an evening, nothing twice. {period.heading}, the team&apos;s own plans left out.
-      </p>
-
-      <div className="mt-5 grid grid-cols-2 gap-3 md:grid-cols-3">
-        <Stat label="Plans checked" value={String(plans.length)} note="with their dishes on record (since 0097)" />
-        <Stat label="Every meal made sense" value={pct(clean, plans.length)} note={`${clean} of ${plans.length}`} />
-        <Stat label="Kinds of problem" value={String(rows.length)} note="each counted once per plan" />
-      </div>
-
-      {plans.length === 0 ? (
-        <div className="card mt-5 p-5 text-[14px]">No plans with their dishes on record in this period yet.</div>
-      ) : rows.length === 0 ? (
-        <div className="card mt-5 p-5 text-[14px]">Nothing to fix: every plan&apos;s food passed every check.</div>
+      </Bar>
+      {plans.length ? (
+        <div className="mb-6 grid max-w-[560px] grid-cols-2 gap-3">
+          <Stat label="Plans checked" value={plans.length} />
+          <Stat label="Nothing wrong" value={pct(clean, plans.length)} />
+        </div>
+      ) : null}
+      {!plans.length ? (
+        <Empty icon="search">No plans with food in this time.</Empty>
+      ) : !rows.length ? (
+        <Empty>Every meal made sense.</Empty>
       ) : (
-        <div className="mt-5 grid gap-3">
+        <div className="grid max-w-[980px] grid-cols-1 gap-6">
           {rows.map(([kind, t]) => (
-            <div key={kind} className="card p-4">
-              <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <h2 className="text-[16px] font-bold">{MEAL_PROBLEMS[kind]}</h2>
-                <span className="text-[13px] text-mutedbrown">
-                  {t.plans} plans · {pct(t.plans, plans.length)}
+            <section key={kind}>
+              <div className="mb-2 flex flex-wrap items-baseline gap-x-2.5">
+                <h2 className="adm-section-title">{MEAL_PROBLEMS[kind]}</h2>
+                <span className="text-[13.5px] tabular-nums text-mutedbrown">
+                  {t.plans} {t.plans === 1 ? "plan" : "plans"}, {pct(t.plans, plans.length)}
                 </span>
               </div>
-              <ul className="mt-2 grid gap-1 text-[13px]">
+              <div className="adm-list">
                 {t.examples.map((e, i) => (
-                  <li key={i} className="flex gap-2">
-                    <span className="shrink-0 tabular-nums text-mutedbrown">{e.when}</span>
-                    <span className="font-semibold">{e.venue}</span>
-                    <span className="min-w-0 truncate text-mutedbrown">{e.detail}</span>
-                  </li>
+                  <AdminLink key={i} href={`/admin/menu/${e.id}`} className="adm-row !min-h-[44px] text-[14px]">
+                    <span className="w-[52px] shrink-0 tabular-nums text-mutedbrown">{new Date(e.when).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Africa/Accra" })}</span>
+                    <span className="min-w-0 flex-1 truncate">
+                      <b className="font-semibold">{e.detail}</b> <span className="text-mutedbrown">{e.venue}</span>
+                    </span>
+                    <AdminIcon name="arrow" size={15} />
+                  </AdminLink>
                 ))}
-              </ul>
-            </div>
+              </div>
+            </section>
           ))}
         </div>
       )}
-    </div>
-  );
-}
-
-function Stat({ label, value, note }: { label: string; value: string; note: string }) {
-  return (
-    <div className="card p-4">
-      <div className="text-[12px] font-semibold uppercase tracking-wide text-mutedbrown">{label}</div>
-      <div className="mt-1 font-display text-[22px] font-bold">{value}</div>
-      <div className="text-[12px] text-mutedbrown">{note}</div>
-    </div>
+    </>
   );
 }

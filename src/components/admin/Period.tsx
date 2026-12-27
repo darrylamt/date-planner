@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { Switch } from "./ui";
 
 /**
  * The window an admin page's numbers cover: 7, 30 or 90 days, or all time,
@@ -12,33 +12,21 @@ export const PERIODS = [
 ] as const;
 
 export type Period = (typeof PERIODS)[number];
+export type PeriodKey = Period["key"];
 
-export function periodFrom(raw: string | undefined): Period & { since: string | null; heading: string } {
-  const p = PERIODS.find((x) => x.key === raw) ?? PERIODS[0];
+/** The window asked for, or `fallback`: when it starts, and when the one before it did. */
+export function periodFrom(raw: string | undefined, fallback: PeriodKey = "7"): Period & { since: string | null; before: string | null; heading: string } {
+  const p = PERIODS.find((x) => x.key === raw) ?? PERIODS.find((x) => x.key === fallback)!;
+  const ago = (days: number) => new Date(Date.now() - days * 864e5).toISOString();
   return {
     ...p,
-    since: p.days ? new Date(Date.now() - p.days * 864e5).toISOString() : null,
-    heading: p.days ? `The last ${p.days} days` : "All time",
+    since: p.days ? ago(p.days) : null,
+    before: p.days ? ago(p.days * 2) : null,
+    heading: p.days ? `Last ${p.days} days` : "All time",
   };
 }
 
-/** The switch: 7 days · 30 days · 90 days · All time. `path` is the page it sits on. */
-export function PeriodPicker({ path, current }: { path: string; current: string }) {
-  return (
-    <div className="inline-flex rounded-[10px] border border-line bg-white p-0.5" role="tablist" aria-label="Period">
-      {PERIODS.map((p) => (
-        <Link
-          key={p.key}
-          href={p.key === "7" ? path : `${path}?period=${p.key}`}
-          role="tab"
-          aria-selected={p.key === current}
-          className={`rounded-[8px] px-3 py-1.5 text-[13px] font-semibold transition-colors ${
-            p.key === current ? "bg-[#1a1718] text-white" : "text-cocoa hover:bg-[#f1efec]"
-          }`}
-        >
-          {p.label}
-        </Link>
-      ))}
-    </div>
-  );
+/** The switch. `path` is the page it sits on, and `fallback` the window it opens with. */
+export function PeriodPicker({ path, current, fallback = "7" }: { path: string; current: string; fallback?: PeriodKey }) {
+  return <Switch label="Period" current={current} options={PERIODS.map((p) => ({ key: p.key, label: p.label, href: p.key === fallback ? path : `${path}?period=${p.key}` }))} />;
 }

@@ -1,14 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { ADMIN_PAGE_SIZE, Pager, SearchBox, usePagedRows } from "./TableControls";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { fold } from "@/lib/fold";
-import { Toast } from "@/components/Toast";
+import { Card, ago } from "./Card";
+import { ADMIN_PAGE_SIZE, Pager, SearchBox, usePagedRows } from "./TableControls";
 
 /**
- * What people out in the city are telling us.
+ * What people out in the city say is wrong with a place.
  *
  * Grouped by venue rather than listed by time, because three people saying a
  * place has shut is one fact, not three rows, and the count is the part worth
@@ -35,66 +35,29 @@ export interface ReportRow {
 }
 
 const TYPE_LABEL: Record<string, string> = {
-  aesthetics: "Rated how it looks",
-  price: "Price is different",
-  closed: "Closed or not there",
-  phone: "Number is wrong",
-  wrong_info: "Something else is wrong",
-  other: "Other",
+  aesthetics: "How it looks",
+  price: "The price is different",
+  closed: "Closed, or not there",
+  phone: "The number is wrong",
+  wrong_info: "Something is wrong",
+  other: "Something else",
 };
 
-function ago(iso: string): string {
-  const mins = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
-  if (mins < 60) return `${mins}m ago`;
-  const hours = Math.round(mins / 60);
-  if (hours < 24) return `${hours}h ago`;
-  return `${Math.round(hours / 24)}d ago`;
-}
-
-interface Group {
-  venue_id: string;
-  venue_name: string;
-  area: string;
-  is_active: boolean;
-  current_price: number | null;
-  current_aesthetics: number | null;
-  pricing_mode: string;
-  reports: ReportRow[];
-}
+const stars = (n: number) => "★".repeat(n);
 
 export function ReportsReview({ rows }: { rows: ReportRow[] }) {
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
+  const [failed, setFailed] = useState<{ venue: string; why: string } | null>(null);
 
-  const groups: Group[] = [];
-  const byVenue = new Map<string, Group>();
-  for (const r of rows) {
-    let g = byVenue.get(r.venue_id);
-    if (!g) {
-      g = {
-        venue_id: r.venue_id,
-        venue_name: r.venue_name,
-        area: r.area,
-        is_active: r.is_active,
-        current_price: r.current_price,
-        current_aesthetics: r.current_aesthetics,
-        pricing_mode: r.pricing_mode,
-        reports: [],
-      };
-      byVenue.set(r.venue_id, g);
-      groups.push(g);
-    }
-    g.reports.push(r);
-  }
-  groups.sort((a, b) => b.reports.length - a.reports.length);
+  const byVenue = new Map<string, ReportRow[]>();
+  for (const r of rows) byVenue.set(r.venue_id, [...(byVenue.get(r.venue_id) ?? []), r]);
+  const groups = [...byVenue.values()].sort((a, b) => b.length - a.length);
+  const paged = usePagedRows(groups, (g, needle) => fold(g[0].venue_name).includes(needle));
 
-  async function act(
-    venueId: string,
-    action: "dismiss" | "reviewed" | "apply_price" | "apply_rating" | "deactivate",
-    value?: number
-  ) {
-    setBusy(venueId + action);
+  async function act(venueId: string, action: "dismiss" | "reviewed" | "apply_price" | "apply_rating" | "deactivate", value?: number) {
+    setBusy(venueId);
+    setFailed(null);
     try {
       const res = await fetch("/api/admin/reports", {
         method: "POST",
@@ -103,180 +66,104 @@ export function ReportsReview({ rows }: { rows: ReportRow[] }) {
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error ?? "That did not work.");
-      setToast(json.message ?? "Done");
       router.refresh();
     } catch (e) {
-      setToast((e as Error).message);
+      setFailed({ venue: venueId, why: (e as Error).message });
     } finally {
       setBusy(null);
     }
   }
 
-  /*
-   * Ten venues at a time, sorted by how many people reported them, so the
-   * loudest problems are on page one. Called before the early return because a
-   * hook cannot be skipped on some renders and not others.
-   */
-  const paged = usePagedRows(groups, (g, needle) =>
-    fold(g.venue_name).includes(needle)
-  );
-
-  if (!groups.length) {
-    return (
-      <p className="mt-6 text-[14px] text-mutedbrown">
-        Nothing reported. This fills up on its own once people are out using plans.
-      </p>
-    );
-  }
-
   return (
-    <div className="mt-6">
+    <div>
       {groups.length > ADMIN_PAGE_SIZE ? (
-        <div className="mb-4">
-          <SearchBox
-            value={paged.query}
-            onChange={paged.setQuery}
-            placeholder="Search reported venues"
-          />
+        <div className="mb-3">
+          <SearchBox value={paged.query} onChange={paged.setQuery} placeholder="Search places" />
         </div>
       ) : null}
 
-      <div className="space-y-4">
-      {paged.pageRows.map((g) => {
-        /* The clearest suggested price is the one most people agree on. */
-        const prices = g.reports
-          .map((r) => r.suggested_price_ghs)
-          .filter((p): p is number => p != null);
-        const suggested = prices.length
-          ? [...prices].sort((a, b) => a - b)[Math.floor(prices.length / 2)]
-          : null;
-
-        const closedCount = g.reports.filter((r) => r.report_type === "closed").length;
-
-        const ratings = g.reports
-          .map((r) => r.rating)
-          .filter((r): r is number => r != null);
-        const averageRating = ratings.length
-          ? Math.round(ratings.reduce((a, b) => a + b, 0) / ratings.length)
-          : null;
-
-        return (
-          <div key={g.venue_id} className="card px-5 py-4">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <div>
-                <Link
-                  href={`/admin/venues/${g.venue_id}`}
-                  className="text-[16px] font-bold underline decoration-line underline-offset-2"
-                >
-                  {g.venue_name}
-                </Link>
-                <span className="ml-2 text-[13px] text-mutedbrown">{g.area}</span>
-                {!g.is_active ? (
-                  <span className="badge b-stale ml-2">inactive</span>
-                ) : null}
-              </div>
-              <span className="text-[13px] text-mutedbrown">
-                {g.reports.length} report{g.reports.length === 1 ? "" : "s"}
-              </span>
-            </div>
-
-            <ul className="mt-3 space-y-2">
-              {g.reports.map((r) => (
-                <li key={r.id} className="text-[13.5px]">
-                  <span className="font-semibold">{TYPE_LABEL[r.report_type] ?? r.report_type}</span>
-                  <span className="ml-2 text-mutedbrown">{ago(r.created_at)}</span>
-                  {r.suggested_price_ghs != null ? (
-                    <span className="ml-2">said GHS {r.suggested_price_ghs}</span>
+      <div className="grid gap-3">
+        {paged.pageRows.map((reports) => {
+          const v = reports[0];
+          const off = busy === v.venue_id;
+          /* The clearest suggested price is the one most people agree on. */
+          const prices = reports.flatMap((r) => r.suggested_price_ghs ?? []).sort((a, b) => a - b);
+          const price = prices.length ? prices[Math.floor(prices.length / 2)] : null;
+          const ratings = reports.flatMap((r) => r.rating ?? []);
+          const rating = ratings.length ? Math.round(ratings.reduce((a, b) => a + b, 0) / ratings.length) : null;
+          const closed = reports.some((r) => r.report_type === "closed");
+          return (
+            <Card
+              key={v.venue_id}
+              title={
+                <>
+                  <Link href={`/admin/venues/${v.venue_id}`} prefetch={false} className="hover:underline">
+                    {v.venue_name}
+                  </Link>
+                  <span className="ml-2 font-normal text-mutedbrown">{v.area}</span>
+                </>
+              }
+              when={reports.length === 1 ? v.created_at : undefined}
+              tag={v.is_active ? (reports.length > 1 ? `${reports.length} reports` : null) : "Switched off"}
+              alert={!v.is_active}
+              actions={
+                <>
+                  {price !== null && v.pricing_mode === "per_person" ? (
+                    <button className="btn btnsm" disabled={off} onClick={() => void act(v.venue_id, "apply_price", price)}>
+                      Change the price to GHS {price}
+                      {v.current_price ? ` (now ${v.current_price})` : ""}
+                    </button>
                   ) : null}
-                  {r.rating != null ? (
-                    <span className="ml-2 text-flame">{"★".repeat(r.rating)}</span>
+                  {price !== null && v.pricing_mode !== "per_person" ? (
+                    <Link href={`/admin/venues/${v.venue_id}`} prefetch={false} className="btn btnsm">
+                      Change its rate
+                    </Link>
                   ) : null}
-                  {r.note ? (
-                    <div className="mt-0.5 text-mutedbrown">{r.note}</div>
+                  {rating !== null && rating !== v.current_aesthetics ? (
+                    <button className="btn btnsm" disabled={off} onClick={() => void act(v.venue_id, "apply_rating", rating)}>
+                      Change its looks to {stars(rating)}
+                      {v.current_aesthetics !== null ? ` (now ${stars(v.current_aesthetics)})` : ""}
+                    </button>
                   ) : null}
-                </li>
-              ))}
-            </ul>
-
-            <div className="mt-3 flex flex-wrap items-center gap-2">
-              {suggested != null && g.pricing_mode === "per_person" ? (
-                <button
-                  className="btn btnsm"
-                  disabled={busy === g.venue_id + "apply_price"}
-                  onClick={() => act(g.venue_id, "apply_price", suggested)}
-                >
-                  Set price to GHS {suggested}
-                  {g.current_price != null ? ` (was ${g.current_price})` : ""}
-                </button>
-              ) : null}
-
-              {suggested != null && g.pricing_mode !== "per_person" ? (
-                <span className="text-[13px] text-mutedbrown">
-                  Charged {g.pricing_mode.replace(/_/g, " ")}, so set the rate on the venue
-                  rather than from here.
-                </span>
-              ) : null}
-
-              {averageRating != null && averageRating !== g.current_aesthetics ? (
-                <button
-                  className="btn btnsm"
-                  disabled={busy === g.venue_id + "apply_rating"}
-                  onClick={() => act(g.venue_id, "apply_rating", averageRating)}
-                >
-                  Set looks to {"★".repeat(averageRating)}
-                  {g.current_aesthetics != null
-                    ? ` (was ${"★".repeat(g.current_aesthetics)})`
-                    : ""}
-                </button>
-              ) : null}
-
-              {closedCount > 0 && g.is_active ? (
-                <button
-                  className="btn2 btnsm"
-                  disabled={busy === g.venue_id + "deactivate"}
-                  onClick={() => act(g.venue_id, "deactivate")}
-                >
-                  Deactivate venue
-                </button>
-              ) : null}
-
-              <button
-                className="btn2 btnsm"
-                disabled={busy === g.venue_id + "reviewed"}
-                onClick={() => act(g.venue_id, "reviewed")}
-              >
-                Mark reviewed
-              </button>
-              <button
-                className="btn2 btnsm"
-                disabled={busy === g.venue_id + "dismiss"}
-                onClick={() => act(g.venue_id, "dismiss")}
-              >
-                Dismiss
-              </button>
-            </div>
-          </div>
-        );
-      })}
+                  {closed && v.is_active ? (
+                    <button className="btn btnsm" disabled={off} onClick={() => void act(v.venue_id, "deactivate")}>
+                      Switch it off
+                    </button>
+                  ) : null}
+                  <button className="btn2 btnsm" disabled={off} onClick={() => void act(v.venue_id, "reviewed")}>
+                    Dealt with
+                  </button>
+                  <button className="btn2 btnsm" disabled={off} onClick={() => void act(v.venue_id, "dismiss")}>
+                    Ignore
+                  </button>
+                  {failed?.venue === v.venue_id ? <span className="text-[13px] text-staletext">{failed.why}</span> : null}
+                </>
+              }
+            >
+              <ul className="mt-2 grid gap-2">
+                {reports.map((r) => (
+                  <li key={r.id} className="text-[14.5px]">
+                    {TYPE_LABEL[r.report_type] ?? r.report_type}
+                    {r.suggested_price_ghs !== null ? `: GHS ${r.suggested_price_ghs}` : null}
+                    {r.rating !== null ? <span className="text-flame"> {stars(r.rating)}</span> : null}
+                    {reports.length > 1 ? (
+                      <span suppressHydrationWarning className="ml-2 text-[13px] text-mutedbrown">
+                        {ago(r.created_at)}
+                      </span>
+                    ) : null}
+                    {r.note ? <div className="mt-0.5 break-words text-mutedbrown">“{r.note}”</div> : null}
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          );
+        })}
       </div>
 
-      {paged.total === 0 ? (
-        <p className="text-[14px] text-mutedbrown">
-          No reported venue matches “{paged.query}”.
-        </p>
+      {paged.total === 0 ? <p className="text-[14px] text-mutedbrown">No reported place matches “{paged.query}”.</p> : null}
+      {groups.length > ADMIN_PAGE_SIZE ? (
+        <Pager page={paged.page} pageCount={paged.pageCount} start={paged.start} count={paged.pageRows.length} total={paged.total} unit="places" onGoTo={paged.goTo} />
       ) : null}
-
-      <Pager
-        page={paged.page}
-        pageCount={paged.pageCount}
-        start={paged.start}
-        count={paged.pageRows.length}
-        total={paged.total}
-        unit="reported venues"
-        onGoTo={paged.goTo}
-      />
-
-      {toast && <Toast message={toast} />}
     </div>
   );
 }
