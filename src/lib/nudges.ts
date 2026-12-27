@@ -1,6 +1,9 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { sendExpoPush, tokensForUsers, type PushMessage } from "./pushServer";
 import { isActivity } from "./eventKind";
+import { tidyName } from "./tidyName";
+
+export { tidyName };
 
 /**
  * Nudges, so people remember the app is there (owner, 30 Oct 2026): what's
@@ -48,18 +51,6 @@ const startBefore = (minute: number) => {
   const at = Math.max(10 * 60, minute - 90);
   return `${String(Math.floor(at / 60)).padStart(2, "0")}:${String(at % 60).padStart(2, "0")}`;
 };
-/*
- * A name as it reads in a message: no "untitled 04:" a listing came with, no
- * "(main branch)", and a name typed in capitals in ordinary case.
- */
-export function tidyName(raw: string): string {
-  let t = raw.replace(/^untitled\s*\d*\s*[:\-–]\s*/i, "").replace(/\s*\([^)]*\)\s*/g, " ").replace(/\s+/g, " ").trim();
-  if (t.length > 3 && t === t.toUpperCase() && /[A-Z]/.test(t)) {
-    t = t.toLowerCase().replace(/\b([a-z])/g, (m) => m.toUpperCase());
-  }
-  return t.slice(0, 70);
-}
-
 const planUrl = (entry: string, extra: Record<string, string> = {}) =>
   `/plan/new?fresh=1&from=${entry}${Object.entries(extra)
     .map(([k, v]) => `&${k}=${encodeURIComponent(v)}`)

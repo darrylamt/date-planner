@@ -27,9 +27,10 @@ export function FlyerImage({
   aspect,
   label,
   wide = false,
+  onDrawn,
   children,
 }: {
-  /** The PNG's address: /api/flyer?d=… or /api/weekend-card?…; fetched, never linked. */
+  /** The PNG's address, /api/flyer?d=…; fetched, never linked. */
   src: string;
   /** The file's name when saved. */
   name: string;
@@ -40,6 +41,8 @@ export function FlyerImage({
   label?: string;
   /** Full-width buttons, for the Flyer maker's preview. */
   wide?: boolean;
+  /** Told each time a picture comes in how many of its last lines it had no room for. */
+  onDrawn?: (leftOff: number) => void;
   /** More buttons beside Save, e.g. Edit. */
   children?: ReactNode;
 }) {
@@ -52,17 +55,19 @@ export function FlyerImage({
   const [canShare, setCanShare] = useState(false);
   const [touch, setTouch] = useState(false);
   const urlRef = useRef<string | null>(null);
+  const drawn = useRef(onDrawn);
+  drawn.current = onDrawn;
 
   useEffect(() => {
     const ac = new AbortController();
     setLoading(true);
     setFailed(false);
     fetch(src, { signal: ac.signal })
-      .then((r) => {
+      .then(async (r) => {
         if (!r.ok) throw new Error(String(r.status));
-        return r.blob();
+        return { blob: await r.blob(), leftOff: Number(r.headers.get("x-left-off")) || 0 };
       })
-      .then((blob) => {
+      .then(({ blob, leftOff }) => {
         const url = URL.createObjectURL(blob);
         const old = urlRef.current;
         urlRef.current = url;
@@ -70,6 +75,7 @@ export function FlyerImage({
         setShown({ url, blob });
         setDataUrl(null);
         setLoading(false);
+        drawn.current?.(leftOff);
         if (old) setTimeout(() => URL.revokeObjectURL(old), 2000);
       })
       .catch(() => {

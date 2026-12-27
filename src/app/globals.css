@@ -900,7 +900,9 @@ body:has(.adm-root) { background: #f3f0eb; }
   padding: 16px;
   transition: border-color 0.15s, box-shadow 0.15s;
 }
-a.adm-tile:hover { border-color: #cfc8be; box-shadow: var(--a-shadow-lg); }
+a.adm-tile:hover,
+button.adm-tile:not(:disabled):hover { border-color: #cfc8be; box-shadow: var(--a-shadow-lg); }
+.admin button.adm-tile:disabled { background: var(--a-sunken); color: var(--a-muted); opacity: 1; }
 .adm-tile[data-tone="clear"] { border-color: transparent; background: var(--a-sunken); }
 .adm-num { font-size: 28px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.1; }
 .adm-change { font-size: 13px; font-weight: 700; color: var(--a-ok); white-space: nowrap; }
@@ -1201,6 +1203,20 @@ html:has(.adm-panel[open]) { overflow: hidden; }
 .adm-code { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 38px; border-radius: 9px; background: var(--a-surface); box-shadow: inset 0 0 0 1px var(--a-line); padding: 0 4px 0 12px; }
 .adm-code code { min-width: 0; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 14px; overflow-wrap: anywhere; }
 .adm-code button { flex-shrink: 0; }
+
+/* A flyer's colour. The one chosen has a ring round it. */
+.adm-swatch { width: 26px; height: 26px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgb(28 24 21 / 0.16); }
+.adm-swatch[aria-pressed="true"] { outline: 2px solid var(--a-text); outline-offset: 2px; }
+
+/* One of many to choose, with its picture beside it, or above it for a film. */
+.adm-pick { position: relative; display: flex; align-items: flex-start; gap: 12px; border: 1px solid var(--a-line); border-radius: 14px; background: var(--a-surface); padding: 8px; text-align: left; transition: border-color 0.12s; }
+.adm-pick:hover { border-color: #cfc8be; }
+.adm-pick[aria-pressed="true"] { border-color: var(--a-accent); background: var(--a-accent-faint); box-shadow: inset 0 0 0 1px var(--a-accent); }
+.adm-pick-up { flex-direction: column; gap: 8px; }
+.adm-pick-pic { display: grid; width: 76px; height: 76px; flex-shrink: 0; place-items: center; overflow: hidden; border-radius: 9px; background: var(--a-sunken); color: var(--a-muted); }
+.adm-pick-up .adm-pick-pic { width: 100%; height: auto; aspect-ratio: 2 / 3; }
+.adm-pick-pic img { width: 100%; height: 100%; object-fit: cover; }
+.adm-pick-tick { position: absolute; top: 8px; right: 8px; display: grid; width: 22px; height: 22px; place-items: center; border-radius: 50%; background: var(--a-accent); color: #fff; }
 
 /* A press that is not the main thing on the page. */
 .adm-quiet { display: inline-flex; align-items: center; gap: 5px; height: 32px; border-radius: 8px; padding: 0 10px; color: var(--a-muted); font-size: 13.5px; font-weight: 600; }

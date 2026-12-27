@@ -1,4 +1,4 @@
-import type { FlyerFormat, FlyerSection } from "./flyer";
+import type { FlyerFormat, FlyerRow, FlyerSection } from "./flyer";
 
 /*
  * A lineup's words: the dates as a flyer shows them, the range in its pill,
@@ -27,6 +27,9 @@ export interface LineupItem {
   price: string | null;
   eventId: string;
 }
+
+/** First date first, as a lineup reads. */
+export const inDateOrder = (items: LineupItem[]) => [...items].sort((a, b) => a.first.localeCompare(b.first) || a.title.localeCompare(b.title));
 
 /** "26–27 Dec" and "Sat–Sun" for a run of days; "20 Nov" and "Fri" for one. */
 export function datesOf(first: string, last: string): { date: string; day: string } {
@@ -59,14 +62,27 @@ export function rangeLabel(from: string, to: string): string {
   return `${MONTH[a.getUTCMonth()].slice(0, 3)} – ${MONTH[b.getUTCMonth()].slice(0, 3)} ${b.getUTCFullYear()}`;
 }
 
+const CLOSING = [
+  "",
+  "Plan the whole night around any of these, with real menu prices and the ride there: link in bio.",
+  "",
+  "#Accra #ThingsToDoInAccra #AccraNightlife #DettyDecember #Ghana #DuroPlans",
+];
 export function lineupCaption(title: string, from: string, to: string, items: LineupItem[]): string {
-  return [
-    `${title} ${rangeLabel(from, to)}.`,
-    "",
-    ...items.map((i) => `${datesOf(i.first, i.last).date}: ${i.title}${i.where ? `, ${i.where}` : ""}`),
-    "",
-    "Plan the whole night around any of these, with real menu prices and the ride there: link in bio.",
-    "",
-    "#Accra #ThingsToDoInAccra #AccraNightlife #DettyDecember #Ghana #DuroPlans",
-  ].join("\n");
+  return [`${title} ${rangeLabel(from, to)}.`, "", ...items.map((i) => `${datesOf(i.first, i.last).date}: ${i.title}${i.where ? `, ${i.where}` : ""}`), ...CLOSING].join("\n");
+}
+
+/**
+ * The same for a lineup as it stands in the Flyer maker, read off its lines,
+ * so one that was added, changed or taken off is so in the words too. The
+ * prices stay on the picture.
+ */
+export function captionOfLines(title: string, eyebrow: string, rows: FlyerRow[]): string {
+  const where = (sub = "") => sub.split(" · ").filter((s) => s.trim() && !/GH[S₵]|^Free\b/.test(s)).join(", ");
+  const name = title.trim().replace(/\.$/, "");
+  const over = eyebrow.trim();
+  const first = name.split(" ")[0];
+  // "December in Accra" with "December 2026" over it is said once: "December 2026 in Accra".
+  const heading = !over ? name : MONTH.includes(first) && over.startsWith(first) ? over + name.slice(first.length) : `${name}, ${over}`;
+  return [`${heading}.`, "", ...rows.map((r) => [r.date.trim() ? `${r.date.trim()}: ` : "", r.title.trim(), where(r.sub) ? `, ${where(r.sub)}` : ""].join("")), ...CLOSING].join("\n");
 }

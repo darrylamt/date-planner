@@ -1,5 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { tidyName, weekendOf } from "./nudges";
+import { fetchAllRows } from "./fetchAll";
+import { weekendOf } from "./nudges";
+import { tidyName } from "./tidyName";
 import { menuUrl } from "./menuPage";
 import { SITE_URL } from "./site";
 import { isActivity } from "./eventKind";
@@ -46,25 +48,41 @@ export async function weekendPicks(db: SupabaseClient, now = new Date()): Promis
   const picks: WeekendPick[] = [];
   const seenVenues = new Set<string>();
 
+  // Four reads that don't wait for each other (27 Dec 2026): one after another they were half of the admin page's time.
+  const [{ data: ev }, around, { data: films }, { data: pull }] = await Promise.all([
+    db
+      .from("events")
+      // Every column, so is_activity (0122) arrives once it exists: the weekend post names events, not classes.
+      .select("*, venues(name, image_url, areas(name)), areas(name)")
+      .eq("is_active", true)
+      .gte("event_date", days[0])
+      .lte("event_date", days[2])
+      .order("event_date")
+      .limit(400),
+    // In pages: the database gives a thousand rows at most, and a title past them would look like a one-off.
+    fetchAllRows<{ title: string }>((a, b) =>
+      db
+        .from("events")
+        .select("title")
+        .eq("is_active", true)
+        .gte("event_date", new Date(now.getTime() - 7 * 864e5).toISOString().slice(0, 10))
+        .lte("event_date", new Date(now.getTime() + 14 * 864e5).toISOString().slice(0, 10))
+        .order("id")
+        .range(a, b)
+    ).catch(() => [] as { title: string }[]),
+    db
+      .from("cinema_showtimes")
+      .select("id, venue_id, title, cinema_name, show_date, poster_url, release_date")
+      .eq("is_active", true)
+      .in("show_date", days)
+      .order("release_date", { ascending: false })
+      .limit(50),
+    db.from("venue_pull").select("venue_id, effect").gt("effect", 0).order("effect", { ascending: false }).limit(60),
+  ]);
+
   // ── one-off events this weekend, with a price where listed ───────────
-  const { data: ev } = await db
-    .from("events")
-    // Every column, so is_activity (0122) arrives once it exists: the weekend post names events, not classes.
-    .select("*, venues(name, image_url, areas(name)), areas(name)")
-    .eq("is_active", true)
-    .gte("event_date", days[0])
-    .lte("event_date", days[2])
-    .order("event_date")
-    .limit(400);
-  const { data: around } = await db
-    .from("events")
-    .select("title, event_date")
-    .eq("is_active", true)
-    .gte("event_date", new Date(now.getTime() - 7 * 864e5).toISOString().slice(0, 10))
-    .lte("event_date", new Date(now.getTime() + 14 * 864e5).toISOString().slice(0, 10))
-    .limit(3000);
   const runs = new Map<string, number>();
-  for (const r of (around ?? []) as { title: string }[]) runs.set(r.title.trim().toLowerCase(), (runs.get(r.title.trim().toLowerCase()) ?? 0) + 1);
+  for (const r of around) runs.set(r.title.trim().toLowerCase(), (runs.get(r.title.trim().toLowerCase()) ?? 0) + 1);
   type E = { id: string; title: string; category: string; source_url: string | null; is_activity?: boolean | null; event_date: string; start_time: string | null; cost_ghs: number | null; image_url: string | null; audience: string | null; venue_id: string | null; venues: { name: string; image_url: string | null; areas: { name: string } | null } | null; areas: { name: string } | null };
   const events = ((ev ?? []) as unknown as E[])
     .filter((e) => (!e.audience || e.audience === "everyone") && !isActivity(e))
@@ -95,13 +113,6 @@ export async function weekendPicks(db: SupabaseClient, now = new Date()): Promis
   }
 
   // ── a film that opened recently, else a weekly night ─────────────────
-  const { data: films } = await db
-    .from("cinema_showtimes")
-    .select("id, venue_id, title, cinema_name, show_date, poster_url, release_date")
-    .eq("is_active", true)
-    .in("show_date", days)
-    .order("release_date", { ascending: false })
-    .limit(50);
   const film = ((films ?? []) as { id: string; venue_id: string | null; title: string; cinema_name: string | null; show_date: string; poster_url: string | null }[])[0];
   if (film) {
     picks.push({
@@ -118,7 +129,6 @@ export async function weekendPicks(db: SupabaseClient, now = new Date()): Promis
   }
 
   // ── two places people keep, with dinner for two from the menu ────────
-  const { data: pull } = await db.from("venue_pull").select("venue_id, effect").gt("effect", 0).order("effect", { ascending: false }).limit(60);
   const ids = ((pull ?? []) as { venue_id: string }[]).map((p) => p.venue_id).filter((id) => !seenVenues.has(id));
   if (ids.length) {
     const { data: vs } = await db.from("venues").select("id, name, type, image_url, menu_shared_from, areas(name, city)").in("id", ids).eq("is_active", true).in("type", ["restaurant", "lounge", "cafe"]);
@@ -128,21 +138,25 @@ export async function weekendPicks(db: SupabaseClient, now = new Date()): Promis
     // Rotate by week, so the same two do not lead every Thursday.
     const week = Math.floor(now.getTime() / (7 * 864e5));
     const rotated = venues.length ? [...venues.slice(week % venues.length), ...venues.slice(0, week % venues.length)] : [];
-    for (const v of rotated) {
-      if (picks.filter((p) => p.kind === "place").length >= 2 || picks.length >= 5) break;
-      const { data: mains } = await db.from("menu_items").select("price_ghs").eq("venue_id", v.menu_shared_from || v.id).eq("category", "main").gt("price_ghs", 0).limit(200);
-      const prices = ((mains ?? []) as { price_ghs: number }[]).map((m) => Number(m.price_ghs)).sort((a, b) => a - b);
-      if (prices.length < 3) continue;
-      const typical = prices[Math.floor(prices.length / 2)];
-      picks.push({
-        kind: "place",
-        title: tidyName(v.name),
-        where: v.areas?.name ?? null,
-        when: "Any night",
-        price: `Two mains from about ${ghs(typical * 2)}`,
-        image: v.image_url,
-        link: menuUrl(v.id, v.name, v.areas?.name),
-        venueId: v.id,
+    const room = () => picks.length < 5 && picks.filter((p) => p.kind === "place").length < 2;
+    // Four menus at a time: the first two with enough priced mains are nearly always among them.
+    for (let i = 0; i < rotated.length && room(); i += 4) {
+      const four = rotated.slice(i, i + 4);
+      const menus = await Promise.all(four.map((v) => db.from("menu_items").select("price_ghs").eq("venue_id", v.menu_shared_from || v.id).eq("category", "main").gt("price_ghs", 0).limit(200)));
+      four.forEach((v, n) => {
+        const prices = ((menus[n].data ?? []) as { price_ghs: number }[]).map((m) => Number(m.price_ghs)).sort((a, b) => a - b);
+        if (prices.length < 3 || !room()) return;
+        const typical = prices[Math.floor(prices.length / 2)];
+        picks.push({
+          kind: "place",
+          title: tidyName(v.name),
+          where: v.areas?.name ?? null,
+          when: "Any night",
+          price: `Two mains from about ${ghs(typical * 2)}`,
+          image: v.image_url,
+          link: menuUrl(v.id, v.name, v.areas?.name),
+          venueId: v.id,
+        });
       });
     }
   }

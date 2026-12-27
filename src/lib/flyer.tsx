@@ -1,3 +1,4 @@
+import { deflateSync } from "zlib";
 import React from "react";
 import { ImageResponse } from "next/og";
 import { OG_WORDMARK } from "./brandImages";
@@ -255,6 +256,55 @@ function Lines({ fit, lineHeight, style, spacing, align }: { fit: Fitted; lineHe
   );
 }
 
+/** One piece of a PNG file: its length, name, contents and checksum. */
+function pngChunk(name: string, data: Buffer): Buffer {
+  const body = Buffer.concat([Buffer.from(name, "latin1"), data]);
+  let crc = 0xffffffff;
+  for (let i = 0; i < body.length; i++) {
+    crc ^= body[i];
+    for (let k = 0; k < 8; k++) crc = crc & 1 ? (crc >>> 1) ^ 0xedb88320 : crc >>> 1;
+  }
+  const out = Buffer.alloc(body.length + 8);
+  out.writeUInt32BE(data.length, 0);
+  body.copy(out, 4);
+  out.writeUInt32BE((crc ^ 0xffffffff) >>> 0, body.length + 4);
+  return out;
+}
+
+/**
+ * The soft shadow of a rounded shape W by H, to be put first inside it: the
+ * fade worked out here and laid down as one small picture, a quarter of the
+ * size. A blur (boxShadow) looks the same and took more than half of the
+ * drawing, because the renderer blurs a layer the size of the whole flyer
+ * (27 Dec 2026).
+ */
+function SoftShadow({ w, h, r, down, blur, alpha }: { w: number; h: number; r: number; down: number; blur: number; alpha: number }) {
+  const k = 4;
+  const around = Math.ceil((blur * 1.3) / k) * k;
+  const across = Math.ceil((w + around * 2) / k);
+  const tall = Math.ceil((h + around * 2) / k);
+  const round = Math.min(r, w / 2, h / 2);
+  // One line of the picture is a zero, then a grey (black) and a strength for every dot.
+  const dots = Buffer.alloc(tall * (1 + across * 2));
+  for (let y = 0; y < tall; y++) {
+    const qy = Math.abs((y + 0.5) * k - around - h / 2) - h / 2 + round;
+    for (let x = 0; x < across; x++) {
+      const qx = Math.abs((x + 0.5) * k - around - w / 2) - w / 2 + round;
+      const past = Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - round;
+      dots[y * (1 + across * 2) + 2 + x * 2] = Math.round((255 * alpha) / (1 + Math.exp((3.4 * past) / blur)));
+    }
+  }
+  const head = Buffer.alloc(13);
+  head.writeUInt32BE(across, 0);
+  head.writeUInt32BE(tall, 4);
+  head.set([8, 4, 0, 0, 0], 8);
+  const png = Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), pngChunk("IHDR", head), pngChunk("IDAT", deflateSync(dots)), pngChunk("IEND", Buffer.alloc(0))]);
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img src={`data:image/png;base64,${png.toString("base64")}`} alt="" width={across * k} height={tall * k} style={{ position: "absolute", left: -around, top: down - around }} />
+  );
+}
+
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 const isMonth = (s: string) => MONTHS.includes(s.slice(0, 3).toLowerCase());
 
@@ -343,8 +393,16 @@ async function picture(url: string | null | undefined): Promise<Picture | null> 
   }
 }
 
-/** The page: the theme's gradient, and sunburst rays from one corner fading out across it. */
-function Backdrop({ w, h, t, from }: { w: number; h: number; t: Theme; from: "tl" | "tr" }) {
+/**
+ * The page: the theme's gradient, sunburst rays from one corner fading out
+ * across it, and every flat shape on top of them (the band at the foot, the
+ * button, a schedule's ribbons), all in the one <svg>.
+ *
+ * One, because the renderer paints each <svg> as a picture of its own on a
+ * layer the size of the whole flyer: a schedule had eleven, and they were
+ * most of the time a flyer took (27 Dec 2026: 7.1 s to 2.0 s on this desk).
+ */
+function Scene({ w, h, t, from, children }: { w: number; h: number; t: Theme; from: "tl" | "tr"; children?: React.ReactNode }) {
   const cx = from === "tr" ? w + 40 : -40;
   const cy = -40;
   const start = from === "tr" ? 90 : 0;
@@ -356,19 +414,27 @@ function Backdrop({ w, h, t, from }: { w: number; h: number; t: Theme; from: "tl
     const a2 = ((start + ((k + 1) * 90) / n) * Math.PI) / 180;
     d += `M${cx} ${cy}L${(cx + R * Math.cos(a1)).toFixed(1)} ${(cy + R * Math.sin(a1)).toFixed(1)}L${(cx + R * Math.cos(a2)).toFixed(1)} ${(cy + R * Math.sin(a2)).toFixed(1)}Z`;
   }
+  // The page's colour, corner to corner: what the renderer drew for "linear-gradient(155deg, …)".
+  const lean = Math.atan(Math.tan((25 * Math.PI) / 180) * (w / h));
+  const reach = Math.SQRT2 * Math.cos(Math.PI / 4 - lean);
   return (
-    <div style={{ display: "flex", position: "absolute", left: 0, top: 0, width: w, height: h, backgroundImage: `linear-gradient(155deg, ${t.grad[0]} 0%, ${t.grad[1]} 50%, ${t.grad[2]} 100%)` }}>
-      <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} style={{ position: "absolute", left: 0, top: 0 }}>
-        <defs>
-          <radialGradient id="rays" cx={cx} cy={cy} r={Math.round(R * 0.72)} gradientUnits="userSpaceOnUse">
-            <stop offset="0" stopColor={t.ray} stopOpacity={t.rayAlpha} />
-            <stop offset="0.55" stopColor={t.ray} stopOpacity={t.rayAlpha * 0.45} />
-            <stop offset="1" stopColor={t.ray} stopOpacity={0} />
-          </radialGradient>
-        </defs>
-        <path d={d} fill="url(#rays)" />
-      </svg>
-    </div>
+    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} style={{ position: "absolute", left: 0, top: 0 }}>
+      <defs>
+        <linearGradient id="page" x1={0} y1={0} x2={Math.sin(lean) * reach} y2={Math.cos(lean) * reach}>
+          <stop offset="0" stopColor={t.grad[0]} />
+          <stop offset="0.5" stopColor={t.grad[1]} />
+          <stop offset="1" stopColor={t.grad[2]} />
+        </linearGradient>
+        <radialGradient id="rays" cx={cx} cy={cy} r={Math.round(R * 0.72)} gradientUnits="userSpaceOnUse">
+          <stop offset="0" stopColor={t.ray} stopOpacity={t.rayAlpha} />
+          <stop offset="0.55" stopColor={t.ray} stopOpacity={t.rayAlpha * 0.45} />
+          <stop offset="1" stopColor={t.ray} stopOpacity={0} />
+        </radialGradient>
+      </defs>
+      <rect x={0} y={0} width={w} height={h} fill="url(#page)" />
+      <path d={d} fill="url(#rays)" />
+      {children}
+    </svg>
   );
 }
 
@@ -407,30 +473,35 @@ export async function renderFlyer(spec: FlyerSpec, origin: string): Promise<Imag
 
   /*
    * The footer: the wordmark and a button, on a dark band whose top edge is
-   * scalloped like a ticket's.
+   * scalloped like a ticket's. The band, the button and its arrow are shapes
+   * drawn with the page; only the words and the wordmark are laid over them.
    */
   const wordmarkW = 176;
   const cta = fitText(spec.cta || "Plan it on the Duro! app", { face: bold, width: across - wordmarkW - 140, max: sq ? 28 : 30, min: 20 });
+  const bandTop = size.height - footH;
   const scallop = 12;
   const scallopStep = 32;
+  const buttonH = Math.round(28 + Math.max(30, cta.size * 1.1));
+  const buttonMid = bandTop + footH / 2;
+  const arrowX = size.width - pad - 22 - 30;
+  const buttonX = arrowX - 10 - lineWidth(cta.lines[0] ?? "", cta.size, bold) - 30;
+  /** Everything flat, drawn with the page and under every word: the foot here, a schedule's ribbons below. */
+  const shapes: React.ReactElement[] = [
+    ...Array.from({ length: Math.ceil(size.width / scallopStep) + 1 }, (_, k) => <circle key={`edge-${k}`} cx={k * scallopStep + 6} cy={bandTop + 2} r={scallop} fill={t.foot} />),
+    <rect key="band" x={0} y={bandTop} width={size.width} height={footH} fill={t.foot} />,
+    <rect key="button" x={buttonX} y={buttonMid - buttonH / 2} width={size.width - pad - buttonX} height={buttonH} rx={buttonH / 2} fill={t.accent} />,
+    <path key="arrow" d="M5 12h13M13 6l6 6-6 6" transform={`translate(${arrowX} ${buttonMid - 15}) scale(1.25)`} fill="none" stroke={t.accentText} strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round" />,
+  ];
   const footer = (
-    <div style={{ display: "flex", position: "relative", alignItems: "center", justifyContent: "space-between", height: footH, padding: `0 ${pad}px`, background: t.foot, width: "100%" }}>
-      <svg width={size.width} height={scallop + 2} viewBox={`0 0 ${size.width} ${scallop + 2}`} style={{ position: "absolute", left: 0, top: -scallop }}>
-        {Array.from({ length: Math.ceil(size.width / scallopStep) + 1 }, (_, k) => (
-          <circle key={k} cx={k * scallopStep + 6} cy={scallop + 2} r={scallop} fill={t.foot} />
-        ))}
-      </svg>
+    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", height: footH, padding: `0 ${pad}px`, width: "100%" }}>
       {/* eslint-disable-next-line @next/next/no-img-element, jsx-a11y/alt-text */}
       <img src={OG_WORDMARK} width={wordmarkW} height={64} />
-      <div style={{ display: "flex", alignItems: "center", padding: "14px 22px 14px 30px", borderRadius: 999, background: t.accent, color: t.accentText }}>
-        <Lines fit={cta} lineHeight={1.1} style={{ fontWeight: 700 }} />
-        <svg width={30} height={30} viewBox="0 0 24 24" style={{ marginLeft: 10 }}>
-          <path d="M5 12h13M13 6l6 6-6 6" fill="none" stroke={t.accentText} strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
-      </div>
+      <Lines fit={cta} lineHeight={1.1} style={{ fontWeight: 700, color: t.accentText, marginRight: size.width - pad - arrowX + 10 }} />
     </div>
   );
 
+  /** Lines there was no room for, told to whoever asked (the Flyer maker says so beside the picture). */
+  let leftOff = 0;
   let body: React.ReactElement;
 
   if (spec.layout === "schedule") {
@@ -463,6 +534,9 @@ export async function renderFlyer(spec: FlyerSpec, origin: string): Promise<Imag
     const maxH = sq ? 112 : story ? 150 : 128;
     const rows = all.slice(0, Math.max(1, Math.floor((area + rowGap) / (minH + rowGap))));
     const rowH = rows.length ? Math.min(maxH, Math.floor((area - rowGap * (rows.length - 1)) / rows.length)) : minH;
+    leftOff = all.length - rows.length;
+    // In the middle of what is left, by one sum for the ribbons and the words on them.
+    const firstAt = Math.round(top + headH + headGap + (area - rows.length * rowH - rowGap * (rows.length - 1)) / 2);
 
     const W = size.width - 2 * 48;
     const a = Math.max(9, Math.round(rowH * 0.12));
@@ -497,15 +571,18 @@ export async function renderFlyer(spec: FlyerSpec, origin: string): Promise<Imag
         name = twoLines && !twoLines.cut ? twoLines : fitText(T, { face: titleCaps, width: textW, max: Math.round(nameMax * 0.78), min: 15 });
       }
       const perforation = left ? S + 12 : W - S - 12;
+      const y = firstAt + i * (rowH + rowGap);
+      shapes.push(
+        <g key={`ribbon-${i}`} transform={`translate(48 ${y})`}>
+          <path d={paths.whole} fill="#000000" fillOpacity={0.2} transform="translate(0 7)" />
+          <path d={paths.whole} fill={t.ribbon} />
+          <path d={left ? paths.stubLeft : paths.stubRight} fill={t.stub} />
+          <line x1={perforation} y1={12} x2={perforation} y2={rowH - 12} stroke={t.stub} strokeOpacity={0.4} strokeWidth={4} strokeDasharray="0.1 11" strokeLinecap="round" />
+        </g>
+      );
 
       return (
-        <div key={i} style={{ display: "flex", position: "relative", width: W, height: rowH, marginTop: i ? rowGap : 0 }}>
-          <svg width={W} height={rowH + 8} viewBox={`0 0 ${W} ${rowH + 8}`} style={{ position: "absolute", left: 0, top: 0 }}>
-            <path d={paths.whole} fill="#000000" fillOpacity={0.2} transform="translate(0 7)" />
-            <path d={paths.whole} fill={t.ribbon} />
-            <path d={left ? paths.stubLeft : paths.stubRight} fill={t.stub} />
-            <line x1={perforation} y1={12} x2={perforation} y2={rowH - 12} stroke={t.stub} strokeOpacity={0.4} strokeWidth={4} strokeDasharray="0.1 11" strokeLinecap="round" />
-          </svg>
+        <div key={i} style={{ display: "flex", position: "absolute", left: 48, top: y, width: W, height: rowH }}>
           <div style={{ display: "flex", position: "absolute", left: 0, top: 0, width: W, height: rowH, flexDirection: left ? "row" : "row-reverse", alignItems: "center" }}>
             <div
               style={{
@@ -561,9 +638,7 @@ export async function renderFlyer(spec: FlyerSpec, origin: string): Promise<Imag
           <Lines fit={t1} lineHeight={0.9} spacing={DISPLAY_SPACING} style={{ color: t.text }} />
           {t2 ? <Lines fit={t2} lineHeight={0.9} spacing={DISPLAY_SPACING} style={{ color: t.ink }} /> : null}
         </div>
-        <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", flex: 1, margin: `${headGap}px ${-pad}px ${bottom}px` }}>
-          {rows.map(ribbon)}
-        </div>
+        {rows.map(ribbon)}
       </div>
     );
   } else if (spec.layout === "list") {
@@ -604,6 +679,19 @@ export async function renderFlyer(spec: FlyerSpec, origin: string): Promise<Imag
     let title = titleAt(fullTitle);
     for (let m = fullTitle - 10; anySub && title.room / Math.max(rows, 1) < 78 && m >= (sq ? 80 : 100); m -= 10) title = titleAt(m);
     const { oneSize, oneLine, titleA, titleB, room } = title;
+    // More lines than the page holds at the smallest height: the last ones are left off, not run under the foot.
+    const holds = Math.max(1, Math.floor(room / 46));
+    leftOff = Math.max(0, rows - holds);
+    let place = holds;
+    const sections = leftOff
+      ? spec.sections
+          .map((s) => {
+            const kept = s.rows.slice(0, place);
+            place -= kept.length;
+            return { ...s, rows: kept };
+          })
+          .filter((s) => s.rows.length)
+      : spec.sections;
     const rowH = Math.max(46, Math.min(story ? 170 : sq ? 110 : 140, Math.floor(room / Math.max(rows, 1))));
     const withSub = spec.sections.some((s) => s.rows.some((r) => r.sub)) && rowH >= 76;
     const big = Math.round(rowH * (withSub ? 0.4 : 0.48));
@@ -673,7 +761,7 @@ export async function renderFlyer(spec: FlyerSpec, origin: string): Promise<Imag
             {titleB ? <Lines fit={titleB} lineHeight={0.95} spacing={DISPLAY_SPACING} style={{ color: t.ink }} /> : null}
           </div>
         )}
-        {spec.sections.map((s, si) => (
+        {sections.map((s, si) => (
           <div key={si} style={{ display: "flex", flexDirection: "column", marginTop: si ? 26 : 0 }}>
             {s.heading ? (
               <div style={{ display: "flex", fontSize: 26, fontWeight: 700, letterSpacing: 4, color: t.text, marginBottom: 12, whiteSpace: "nowrap" }}>{s.heading.toUpperCase().slice(0, 30)}</div>
@@ -736,29 +824,21 @@ export async function renderFlyer(spec: FlyerSpec, origin: string): Promise<Imag
     // The date as a round sticker, tilted, on the picture's corner.
     const D = sq ? 168 : story ? 228 : 196;
     const sticker = when ? (
-      <div
-        style={{
-          display: "flex",
-          flexDirection: "column",
-          alignItems: "center",
-          justifyContent: "center",
-          width: D,
-          height: D,
-          borderRadius: D / 2,
-          background: t.accent,
-          color: t.accentText,
-          transform: "rotate(9deg)",
-          boxShadow: "0 16px 36px rgba(0,0,0,0.32)",
-        }}
-      >
-        <div style={{ display: "flex", fontSize: Math.round(D * 0.12), fontWeight: 700, letterSpacing: Math.round(D * 0.012), lineHeight: 1.1 }}>{when.weekday.slice(0, 3)}</div>
-        <div style={{ display: "flex", fontFamily: "Bricolage", fontSize: Math.round(D * 0.4), lineHeight: 0.92, letterSpacing: DISPLAY_SPACING * D * 0.4 }}>{when.day}</div>
-        <div style={{ display: "flex", fontSize: Math.round(D * 0.12), fontWeight: 700, letterSpacing: Math.round(D * 0.012), lineHeight: 1.1 }}>{when.month}</div>
+      <div style={{ display: "flex", position: "relative", width: D, height: D, transform: "rotate(9deg)" }}>
+        <SoftShadow w={D} h={D} r={D / 2} down={16} blur={36} alpha={0.32} />
+        <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", width: D, height: D, borderRadius: D / 2, background: t.accent, color: t.accentText }}>
+          <div style={{ display: "flex", fontSize: Math.round(D * 0.12), fontWeight: 700, letterSpacing: Math.round(D * 0.012), lineHeight: 1.1 }}>{when.weekday.slice(0, 3)}</div>
+          <div style={{ display: "flex", fontFamily: "Bricolage", fontSize: Math.round(D * 0.4), lineHeight: 0.92, letterSpacing: DISPLAY_SPACING * D * 0.4 }}>{when.day}</div>
+          <div style={{ display: "flex", fontSize: Math.round(D * 0.12), fontWeight: 700, letterSpacing: Math.round(D * 0.012), lineHeight: 1.1 }}>{when.month}</div>
+        </div>
       </div>
     ) : null;
     const badgePill = badge ? (
-      <div style={{ display: "flex", padding: "14px 26px", borderRadius: 999, background: t.accent, color: t.accentText, fontWeight: 700, transform: "rotate(-4deg)", boxShadow: "0 12px 28px rgba(0,0,0,0.28)" }}>
-        <Lines fit={badge} lineHeight={1.1} />
+      <div style={{ display: "flex", position: "relative", transform: "rotate(-4deg)" }}>
+        <SoftShadow w={lineWidth(badge.lines[0] ?? "", badge.size, bold) + 52} h={badge.size * 1.1 + 28} r={999} down={12} blur={28} alpha={0.28} />
+        <div style={{ display: "flex", padding: "14px 26px", borderRadius: 999, background: t.accent, color: t.accentText, fontWeight: 700 }}>
+          <Lines fit={badge} lineHeight={1.1} />
+        </div>
       </div>
     ) : null;
 
@@ -767,24 +847,12 @@ export async function renderFlyer(spec: FlyerSpec, origin: string): Promise<Imag
         {pic ? (
           <div style={{ display: "flex", justifyContent: "center", width: across }}>
             <div style={{ display: "flex", position: "relative", width: fw, height: fh }}>
-              <div
-                style={{
-                  display: "flex",
-                  position: "absolute",
-                  left: 0,
-                  top: 0,
-                  width: fw,
-                  height: fh,
-                  borderRadius: 30,
-                  overflow: "hidden",
-                  border: "8px solid #FFF7EE",
-                  background: "#FFF7EE",
-                  transform: "rotate(-2deg)",
-                  boxShadow: "0 30px 70px rgba(0,0,0,0.38)",
-                }}
-              >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={pic.src} alt="" width={fw - 16} height={fh - 16} style={{ width: fw - 16, height: fh - 16, objectFit: "cover", borderRadius: 22 }} />
+              <div style={{ display: "flex", position: "absolute", left: 0, top: 0, width: fw, height: fh, transform: "rotate(-2deg)" }}>
+                <SoftShadow w={fw} h={fh} r={30} down={30} blur={70} alpha={0.38} />
+                <div style={{ display: "flex", width: fw, height: fh, borderRadius: 30, overflow: "hidden", border: "8px solid #FFF7EE", background: "#FFF7EE" }}>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={pic.src} alt="" width={fw - 16} height={fh - 16} style={{ width: fw - 16, height: fh - 16, objectFit: "cover", borderRadius: 22 }} />
+                </div>
               </div>
               {sticker ? <div style={{ display: "flex", position: "absolute", right: -Math.round(D * (fw > across - 40 ? 0.2 : 0.3)), top: -Math.round(D * 0.34) }}>{sticker}</div> : null}
               {badgePill ? <div style={{ display: "flex", position: "absolute", left: -18, top: -26 }}>{badgePill}</div> : null}
@@ -824,8 +892,11 @@ export async function renderFlyer(spec: FlyerSpec, origin: string): Promise<Imag
     const pill = spec.eyebrow ? fitText(spec.eyebrow.toUpperCase(), { face: caps, width: across - 80, max: sq ? 26 : 30, min: 18 }) : null;
     const pillEl = pill ? (
       <div style={{ display: "flex", marginBottom: sq ? 26 : 36 }}>
-        <div style={{ display: "flex", padding: "14px 28px", borderRadius: 999, background: t.accent, color: t.accentText, transform: "rotate(-3deg)", boxShadow: "0 12px 28px rgba(0,0,0,0.22)" }}>
-          <Lines fit={pill} lineHeight={1.2} spacing={CAPS_SPACING} style={{ fontWeight: 700 }} />
+        <div style={{ display: "flex", position: "relative", transform: "rotate(-3deg)" }}>
+          <SoftShadow w={lineWidth(pill.lines[0] ?? "", pill.size, caps) + 56} h={pill.size * 1.2 + 28} r={999} down={12} blur={28} alpha={0.22} />
+          <div style={{ display: "flex", padding: "14px 28px", borderRadius: 999, background: t.accent, color: t.accentText }}>
+            <Lines fit={pill} lineHeight={1.2} spacing={CAPS_SPACING} style={{ fontWeight: 700 }} />
+          </div>
         </div>
       </div>
     ) : null;
@@ -846,18 +917,9 @@ export async function renderFlyer(spec: FlyerSpec, origin: string): Promise<Imag
       body = (
         <div style={{ display: "flex", flexDirection: "column", justifyContent: "center", flex: 1, padding: `${pad}px ${pad}px ${pad - 10}px`, position: "relative" }}>
           {pillEl}
-          <div style={{ display: "flex", position: "relative", marginLeft: 8, marginBottom: sq ? 40 : 56, width: TW, height: bandH + pageH }}>
-            <div
-              style={{
-                display: "flex",
-                flexDirection: "column",
-                width: TW,
-                borderRadius: 30,
-                overflow: "hidden",
-                transform: "rotate(-4deg)",
-                boxShadow: "0 30px 70px rgba(0,0,0,0.35)",
-              }}
-            >
+          <div style={{ display: "flex", position: "relative", marginLeft: 8, marginBottom: sq ? 40 : 56, width: TW, height: bandH + pageH, transform: "rotate(-4deg)" }}>
+            <SoftShadow w={TW} h={bandH + pageH} r={30} down={30} blur={70} alpha={0.35} />
+            <div style={{ display: "flex", flexDirection: "column", width: TW, borderRadius: 30, overflow: "hidden" }}>
               <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: bandH, background: t.stub, color: t.stubText }}>
                 <Lines fit={month} lineHeight={1.1} spacing={CAPS_SPACING} style={{ fontWeight: 700 }} />
               </div>
@@ -865,11 +927,8 @@ export async function renderFlyer(spec: FlyerSpec, origin: string): Promise<Imag
                 <Lines fit={day} lineHeight={0.9} spacing={DISPLAY_SPACING} style={{ fontFamily: "Bricolage" }} />
               </div>
             </div>
-            {/* The same box as the page, turned about the same centre, so the rings stay on its top edge. */}
-            <div style={{ display: "flex", position: "absolute", left: 0, top: 0, width: TW, height: bandH + pageH, transform: "rotate(-4deg)" }}>
-              {ring(Math.round(TW * 0.24))}
-              {ring(Math.round(TW * 0.72))}
-            </div>
+            {ring(Math.round(TW * 0.24))}
+            {ring(Math.round(TW * 0.72))}
           </div>
           {name ? <Lines fit={name} lineHeight={0.98} spacing={DISPLAY_SPACING} style={{ fontFamily: "Bricolage", color: t.text }} /> : null}
           {words ? <Lines fit={words} lineHeight={1.3} style={{ color: t.soft, marginTop: 22 }} /> : null}
@@ -903,12 +962,14 @@ export async function renderFlyer(spec: FlyerSpec, origin: string): Promise<Imag
 
   return new ImageResponse(
     (
-      <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", background: t.bg, color: t.text, fontFamily: "Figtree", position: "relative", overflow: "hidden" }}>
-        <Backdrop w={size.width} h={size.height} t={t} from={spec.layout === "text" ? "tr" : "tl"} />
+      <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", background: t.bg, color: t.text, fontFamily: "Figtree", position: "relative" }}>
+        <Scene w={size.width} h={size.height} t={t} from={spec.layout === "text" ? "tr" : "tl"}>
+          {shapes}
+        </Scene>
         {body}
         {footer}
       </div>
     ),
-    { width: size.width, height: size.height, fonts: f.list }
+    { width: size.width, height: size.height, fonts: f.list, headers: { "x-left-off": String(leftOff) } }
   );
 }

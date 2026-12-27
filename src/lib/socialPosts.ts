@@ -1,10 +1,10 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { fetchAllRows } from "./fetchAll";
-import { tidyName } from "./nudges";
+import { tidyName } from "./tidyName";
 import { menuUrl } from "./menuPage";
 import type { WeekendPick } from "./weekendPost";
 import type { FlyerFormat, FlyerRow, FlyerSpec, FlyerTheme } from "./flyer";
-import { DAY, addDays, shortDate, weekday, type LineupItem } from "./lineupText";
+import { DAY, addDays, inDateOrder, shortDate, weekday, type LineupItem } from "./lineupText";
 
 export { lineupCaption, lineupSections, rangeLabel, type LineupItem } from "./lineupText";
 
@@ -19,14 +19,15 @@ export { lineupCaption, lineupSections, rangeLabel, type LineupItem } from "./li
  * One-off events from `from` to `to`, first date first. An event is one-off
  * when its dates run without a gap (a two-day festival counts), looked at a
  * month either side so a weekly night is seen for what it is. At most `max`,
- * preferring ones with a place, a price and a picture.
+ * preferring ones with a place, a price and a picture; `best` is all of them
+ * in that order, for a picture that holds fewer.
  */
 export async function lineup(
   db: SupabaseClient,
   from: string,
   to: string,
   max = 16
-): Promise<{ items: LineupItem[]; total: number; top: (n: number) => LineupItem[] }> {
+): Promise<{ items: LineupItem[]; best: LineupItem[] }> {
   type E = { id: string; title: string; event_date: string; start_time: string | null; cost_ghs: number | null; image_url: string | null; audience: string | null; venue_id: string | null; venues: { name: string; areas: { name: string } | null } | null; areas: { name: string } | null };
   /*
    * In pages. One read asked for 5,000 rows and the database gives 1,000 at
@@ -68,14 +69,12 @@ export async function lineup(
       score: (e.venue_id ? 1 : 0) + (price ? 1 : 0) + (e.image_url ? 1 : 0),
     });
   }
-  const ranked = [...items].sort((a, b) => b.score - a.score || a.first.localeCompare(b.first));
-  // The n best, in date order: a shorter picture from the same read.
-  const top = (n: number) => ranked.slice(0, n).sort((a, b) => a.first.localeCompare(b.first) || a.title.localeCompare(b.title)).map(({ score: _s, ...i }) => i);
-  return { items: top(max), total: items.length, top };
+  const best: LineupItem[] = items.sort((a, b) => b.score - a.score || a.first.localeCompare(b.first)).map(({ score: _s, ...i }) => i);
+  return { items: inDateOrder(best.slice(0, max)), best };
 }
 
-/** The weekend post's cover as a schedule: a ribbon per pick. */
-export function weekendSpec(days: string[], picks: WeekendPick[], theme: FlyerTheme = "rose", format: FlyerFormat = "post"): FlyerSpec {
+/** The weekend post's cover as a schedule: a ribbon per pick. Its colour and size are put on in the browser. */
+export function weekendCover(days: string[], picks: WeekendPick[]): Record<string, unknown> {
   // Events in date order first, then the film and the places.
   const ordered = [...picks].sort((a, b) => (a.iso ?? "9").localeCompare(b.iso ?? "9"));
   const rows: FlyerRow[] = ordered.map((p) => {
@@ -85,8 +84,6 @@ export function weekendSpec(days: string[], picks: WeekendPick[], theme: FlyerTh
   });
   return {
     layout: "schedule",
-    theme,
-    format,
     eyebrow: `${shortDate(days[0])} – ${shortDate(days[2])}`,
     title: "This weekend",
     title2: "in Accra.",
@@ -96,34 +93,23 @@ export function weekendSpec(days: string[], picks: WeekendPick[], theme: FlyerTh
 }
 
 /**
- * Card i (1 to 5) of the weekend post: one pick and its photo. An event's
- * date becomes the sticker ("Saturday 19 Dec, 8pm"). The picture route draws
- * it with `image`; Admin → Social opens it in the Flyer maker by the pick's
- * ids instead (editableCard), since the maker never takes a picture's address.
+ * Card i (1 to 5) of the weekend post: one pick and its photo, named by whose
+ * it is, since a flyer never takes a picture's address. An event's date
+ * becomes the sticker ("Saturday 19 Dec, 8pm").
  */
-export function weekendCardSpec(picks: WeekendPick[], i: number, theme: FlyerTheme, format: FlyerFormat): Extract<FlyerSpec, { layout: "photo" }> {
+export function weekendCard(picks: WeekendPick[], i: number): Record<string, unknown> {
   const p = picks[i - 1];
   const [dayName, time] = p.when.split(", ");
   const dated = p.kind === "event" && p.iso ? `${dayName} ${shortDate(p.iso)}${time ? `, ${time}` : ""}` : null;
   return {
     layout: "photo",
-    theme,
-    format,
     badge: dated ?? `${i} of ${picks.length} · This weekend in Accra`,
     eyebrow: dated ? `${i} of ${picks.length} · This weekend in Accra` : p.kind === "film" ? "At the cinema" : "Dinner any night",
     title: p.title,
     sub: p.where ?? undefined,
     chip: p.price ?? undefined,
-    image: p.image,
+    ...(p.eventId ? { eventId: p.eventId } : p.filmId ? { filmId: p.filmId } : p.venueId ? { venueId: p.venueId } : {}),
   };
-}
-
-/** A weekend card as the Flyer maker takes it: the photo named by id (a film's poster by its showing). */
-export function editableCard(picks: WeekendPick[], i: number, theme: FlyerTheme, format: FlyerFormat): Record<string, unknown> {
-  const { image: _image, ...rest } = weekendCardSpec(picks, i, theme, format);
-  const p = picks[i - 1];
-  const photo = p.eventId ? { eventId: p.eventId } : p.filmId ? { filmId: p.filmId } : p.venueId ? { venueId: p.venueId } : {};
-  return { ...rest, ...photo };
 }
 
 /*
@@ -132,18 +118,6 @@ export function editableCard(picks: WeekendPick[], i: number, theme: FlyerTheme,
  * The caption tags the place's Instagram, so the place can share it.
  */
 export type QuickType = "spotlight" | "menu" | "datenight" | "poster" | "savedate";
-export const QUICK_TYPES: Record<"venue" | "event", { id: QuickType; label: string }[]> = {
-  venue: [
-    { id: "spotlight", label: "Place spotlight" },
-    { id: "menu", label: "Menu with prices" },
-    { id: "datenight", label: "Date night idea" },
-  ],
-  event: [
-    { id: "poster", label: "Event poster" },
-    { id: "savedate", label: "Save the date" },
-  ],
-};
-
 const LONG_DAY = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const time12 = (t: string | null) => {
   if (!t) return null;
@@ -151,7 +125,12 @@ const time12 = (t: string | null) => {
   return `${h % 12 || 12}${m ? `:${String(m).padStart(2, "0")}` : ""}${h < 12 ? "am" : "pm"}`;
 };
 const tag = (handle: string | null | undefined) => (handle ? ` @${handle.replace(/^@/, "")}` : "");
-const firstSentence = (t: string | null) => (t ? t.split(/(?<=\.)\s/)[0] : undefined);
+/** The first sentence of a description, for under a title, cut at a word when it is long. Nothing if it only leads into a list ("The package includes:"). */
+function firstSentence(t: string | null): string | undefined {
+  const s = t?.trim().split(/(?<=[.!?])\s|[\n•]/)[0].trim();
+  if (!s || s.endsWith(":")) return undefined;
+  return s.length > 90 ? `${s.slice(0, 89).replace(/[\s,;–-]+\S*$/, "")}…` : s;
+}
 const HASHTAGS = "#Accra #ThingsToDoInAccra #AccraFood #Ghana #DuroPlans";
 
 export type QuickFlyer = { spec: FlyerSpec & { venueId?: string; eventId?: string }; caption: string };

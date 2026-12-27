@@ -152,7 +152,12 @@ export function VenueBox({ value, onChange, start = "", near, label = "Venue", k
           } else if (e.key === "Enter") {
             e.preventDefault();
             if (hits[active] && !close) choose(hits[active]);
-          } else if (e.key === "Escape") setOpen(false);
+          } else if (e.key === "Escape" && open) {
+            // Closes the list, and not the panel it is in.
+            e.preventDefault();
+            e.stopPropagation();
+            setOpen(false);
+          }
         }}
       />
       {open && typed ? (

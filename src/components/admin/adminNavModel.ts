@@ -318,11 +318,11 @@ export const ADMIN_SECTIONS: AdminSection[] = [
       },
       {
         href: "/admin/social",
-        label: "Weekend post",
+        label: "Posts",
         icon: "share",
-        keywords: "social posts lineup instagram whatsapp channel thursday",
+        keywords: "social weekend post lineup instagram whatsapp channel thursday blog",
         roles: ["social"],
-        help: "Ready to post on Thursday: every picture as one Instagram post, or the first one with the WhatsApp text. On a phone, tap a picture, then hold it to save.",
+        help: "Ready to post. The weekend's goes out on Thursday: all its pictures as one Instagram post, or the first with the WhatsApp text. On a phone, tap a picture, then hold it to save.",
       },
       {
         href: "/admin/social/flyers",

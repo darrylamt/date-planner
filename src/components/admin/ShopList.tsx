@@ -213,7 +213,7 @@ function ShopLogin({ shop }: { shop: Shop }) {
   }
 
   return (
-    <div className="grid gap-2 md:col-span-2">
+    <div className="grid grid-cols-1 gap-2 md:col-span-2">
       {made ? (
         <div className="[&>section]:mb-0">
           <Handover login={made} letter={letter} onDone={() => setMade(null)} />
