@@ -52,6 +52,14 @@ function calledIn(people: Map<string, Person>): (id: string | null) => string {
 const planLine = (p: PlanBrief) =>
   `"${oneLine(p.title, 80)}", ${p.date} from ${p.start}, ${p.people} ${p.people === 1 ? "person" : "people"}, GHS ${p.total}: ${p.stops.map((s) => `${s.at} ${s.name}`).join(", ")}`;
 
+/** A place, event or film somebody sent, in words: `the place "Buka", Osu, Restaurant`. */
+function sentLine(m: MessageRow): string | null {
+  const card = m.user_id && Array.isArray(m.meta.cards) ? (m.meta.cards as ChatCard[])[0] : undefined;
+  if (!card) return null;
+  const what = card.kind === "venue" ? "place" : card.kind === "film" ? "film" : card.activity ? "activity" : "event";
+  return `the ${what} "${oneLine(card.title, 120)}"${card.subtitle ? `, ${oneLine(card.subtitle.replace(/ · /g, ", "), 120)}` : ""}`;
+}
+
 /** One message as the model reads it, or null when there is nothing in it to read. */
 function asLine(m: MessageRow, name: (id: string | null) => string): string | null {
   const who = name(m.user_id);
@@ -65,7 +73,9 @@ function asLine(m: MessageRow, name: (id: string | null) => string): string | nu
     const about = `the plan ${planLine(plan)}. ${votes[0]?.length ?? 0} in, ${votes[1]?.length ?? 0} maybe, ${votes[2]?.length ?? 0} can't${m.meta.chosen ? "; the group has settled on it" : ""}`;
     return m.user_id ? `${who} shared ${about}` : `You: ${oneLine(m.body)} (You made ${about})`;
   }
-  return m.body.trim() ? `${who}: ${oneLine(m.body)}` : null;
+  const sent = sentLine(m);
+  if (!m.body.trim()) return sent ? `${who} sent ${sent}` : null;
+  return `${who}: ${oneLine(m.body)}${sent ? ` (with ${sent})` : ""}`;
 }
 
 /** Everything the question needs to be understood, as one user turn. Exported for the evals. */

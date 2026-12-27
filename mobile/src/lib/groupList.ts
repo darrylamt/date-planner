@@ -26,6 +26,8 @@ const KEY = "duro.groups.v1";
 const CLOSED_FOR = 6 * 3_600_000;
 const FRESH_FOR = 10_000;
 const NONE: Groups = { open: false, plan: null, rooms: [], loaded: false };
+/** Whose list it is while nobody is signed in: an empty one, that says only whether groups are open. */
+const NOBODY = "nobody";
 
 let state: Groups = NONE;
 /** Whose list `state` is, and when it was read. */
@@ -69,12 +71,7 @@ export async function refreshGroups({ force = false }: { force?: boolean } = {})
     if (!force) return now;
   }
   reading ??= (async () => {
-    const me = await account();
-    if (!me) {
-      whose = null;
-      if (state !== NONE) set({ ...NONE, loaded: true });
-      return state;
-    }
+    const me = (await account()) ?? NOBODY;
     if (whose !== me) {
       whose = me;
       readAt = 0;
@@ -83,15 +80,15 @@ export async function refreshGroups({ force = false }: { force?: boolean } = {})
       try {
         const k = kept ? (JSON.parse(kept) as { me: string; at: number; open: boolean; plan: GroupPlan | null; rooms: ListedRoom[] }) : null;
         if (k?.me === me && Array.isArray(k.rooms)) {
-          // An open list is shown at once and read again; a closed one is believed for a while.
-          readAt = k.open ? 0 : k.at;
+          // A list with somebody's groups in it is shown at once and read again; the rest is believed for a while.
+          readAt = k.open && me !== NOBODY ? 0 : k.at;
           set({ open: k.open, plan: k.plan, rooms: k.rooms, loaded: true });
         }
       } catch {
         // Not something this version wrote: read it afresh.
       }
     }
-    if (!force && state.loaded && Date.now() - readAt < (state.open ? FRESH_FOR : CLOSED_FOR)) return state;
+    if (!force && state.loaded && Date.now() - readAt < (state.open && me !== NOBODY ? FRESH_FOR : CLOSED_FOR)) return state;
     const r = await fetchGroups();
     // Out of reach: what was known stands.
     if (!r.ok || whose !== me) return state;
@@ -112,6 +109,8 @@ supabase.auth.onAuthStateChange((event) => {
     set({ ...NONE, loaded: true });
     void AsyncStorage.removeItem(KEY).catch(() => undefined);
   }
+  // Read afresh for whoever it is now, once this callback is done: asking for the session inside it would wait on itself.
+  if (event === "SIGNED_IN" || event === "SIGNED_OUT") setTimeout(() => void refreshGroups(), 0);
 });
 
 /** The list, read again when the app comes back to the front. */

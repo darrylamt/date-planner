@@ -79,6 +79,7 @@ export function PickPlanSheet({ visible, room, onClose, onSent }: { visible: boo
               <Button
                 title="Plan a night"
                 size="medium"
+                style={{ alignSelf: "center" }}
                 onPress={() => {
                   onClose();
                   router.push("/plan/new");

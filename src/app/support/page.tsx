@@ -30,10 +30,17 @@ export default function SupportPage() {
           <p className="mt-1">Open the place in the app and tap Report. We check every report and fix the catalogue.</p>
         </div>
         <div>
-          <h2 className="text-[19px] font-bold">Duro Pro and billing</h2>
+          <h2 className="text-[19px] font-bold">A message or a person in a group</h2>
           <p className="mt-1">
-            Duro Pro is billed by Apple. To cancel, open your iPhone&apos;s Settings → your name → Subscriptions → Duro!. On a new
-            phone, open Duro Pro in the app and tap Restore Purchases.
+            Press and hold the message and tap Report: a person on our team looks at it within a day. To stop seeing somebody, open
+            the group&apos;s details, tap their name and choose Block. They aren&apos;t told. If it can&apos;t wait, write to us.
+          </p>
+        </div>
+        <div>
+          <h2 className="text-[19px] font-bold">Subscriptions and billing</h2>
+          <p className="mt-1">
+            Duro Pro is billed by Apple, and so is a group plan. To cancel, open your iPhone&apos;s Settings → your name →
+            Subscriptions → Duro!. On a new phone, open the plan in the app and tap Restore Purchases.
           </p>
         </div>
         <div>

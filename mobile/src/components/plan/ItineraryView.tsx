@@ -56,6 +56,7 @@ import { track, trackStops } from "../../lib/signals";
 import { swapStopLocally } from "../../lib/swapStop";
 import { NoteSheet } from "./NoteSheet";
 import { TrialCard } from "./TrialCard";
+import { useSendOrShare } from "../groups/SendToGroupSheet";
 import { PickupSheet } from "./PickupSheet";
 import { VibeCheck } from "./VibeCheck";
 import { giftsForOccasion, pickupLine, pickupTotal } from "../../lib/pickups";
@@ -97,6 +98,7 @@ export function ItineraryView({
   askVibe = false,
   top = null,
   autoShare = false,
+  footer = null,
 }: {
   /** Shown above the title: a saved plan's "Did you go?" (WentCard). */
   top?: React.ReactNode;
@@ -116,6 +118,8 @@ export function ItineraryView({
   askVibe?: boolean;
   /** Open the share sheet as soon as the plan is up: the Plans list's share button lands here. */
   autoShare?: boolean;
+  /** Instead of the share bar: a plan opened from a group is answered and settled there, not sent on. */
+  footer?: React.ReactNode;
 }) {
   const c = useTheme();
   const look = useLook();
@@ -168,6 +172,7 @@ export function ItineraryView({
    * it. Free accounts see the row locked, and tapping it offers Pro.
    */
   const [surprise, setSurpriseState] = useState(false);
+  const groups = useSendOrShare();
   const [tier, setTier] = useState<"free" | "pro" | null>(null);
   const [proOpen, setProOpen] = useState(false);
   async function readSurprise(slug: string) {
@@ -559,11 +564,16 @@ export function ItineraryView({
     if (!slug) return; // onSave surfaced the sign-in prompt
     trackStops("shared", itinerary, inputs.occasion);
 
-    // The sheet decides; sharing continues in shareWith once it closes.
-    setPendingSlug(slug);
-    setNoteMode("share");
-    void readSurprise(slug);
-    setNoteOpen(true);
+    const link = () => {
+      // The sheet decides; sharing continues in shareWith once it closes.
+      setPendingSlug(slug);
+      setNoteMode("share");
+      void readSurprise(slug);
+      setNoteOpen(true);
+    };
+    // A surprise stays out of groups: whoever it is for may be in one, and all of it would show.
+    if (surprise) link();
+    else groups.offer({ kind: "plan", slug, name: itinerary.title }, link);
   }
 
   /** Change or clear the note later, from the card that shows it. */
@@ -1086,16 +1096,18 @@ export function ItineraryView({
             </View>
           ) : null}
           <Button title="Add to calendar" kind="gray" icon="calendar" onPress={handleAddToCalendar} />
-          {tier === "free" ? <TrialCard onStarted={() => setTier("pro")} /> : null}
+          {tier === "free" && !footer ? <TrialCard onStarted={() => setTier("pro")} /> : null}
           {hideEditButton ? null : <Button title="Edit my answers" kind="plain" onPress={onEdit} />}
           {/* A second way out. The header back button is the primary one, but
               this screen is where people stop, so the exit should be visible
               at the point they finish reading rather than only at the top. */}
-          <Button
-            title="Done, back to home"
-            kind="plain"
-            onPress={() => router.dismissTo("/")}
-          />
+          {footer ? null : (
+            <Button
+              title="Done, back to home"
+              kind="plain"
+              onPress={() => router.dismissTo("/")}
+            />
+          )}
         </View>
 
         <Text
@@ -1110,41 +1122,44 @@ export function ItineraryView({
         </Text>
       </ScrollView>
 
-      <ActionBar>
-        {tier ? (
-          <Pressable
-            onPress={() => void toggleSurprise()}
-            accessibilityRole="switch"
-            accessibilityState={{ checked: surprise }}
-            accessibilityLabel="Surprise mode: they see the first stop only, and each next one when it is time to leave for it"
-            style={{ flexDirection: "row", alignItems: "center", gap: space.sm, paddingVertical: 2 }}
-          >
-            <Text style={{ fontSize: 18 }}>🎁</Text>
-            <Text variant="footnote" style={{ flex: 1 }}>
-              <Text variant="footnote" style={{ fontWeight: "700" }}>
-                Surprise mode{tier !== "pro" ? " · Pro" : ""}
+      {footer ?? (
+        <ActionBar>
+          {tier ? (
+            <Pressable
+              onPress={() => void toggleSurprise()}
+              accessibilityRole="switch"
+              accessibilityState={{ checked: surprise }}
+              accessibilityLabel="Surprise mode: they see the first stop only, and each next one when it is time to leave for it"
+              style={{ flexDirection: "row", alignItems: "center", gap: space.sm, paddingVertical: 2 }}
+            >
+              <Text style={{ fontSize: 18 }}>🎁</Text>
+              <Text variant="footnote" style={{ flex: 1 }}>
+                <Text variant="footnote" style={{ fontWeight: "700" }}>
+                  Surprise mode{tier !== "pro" ? " · Pro" : ""}
+                </Text>
+                {surprise ? ": on. They see the first stop, the rest as you go." : ": keep the next stops hidden until it's time."}
               </Text>
-              {surprise ? ": on. They see the first stop, the rest as you go." : ": keep the next stops hidden until it's time."}
-            </Text>
-            <Symbol name={tier !== "pro" ? "lock.fill" : surprise ? "checkmark.circle.fill" : "circle"} size={22} color={surprise ? c.accent : c.textTertiary} />
-          </Pressable>
-        ) : null}
-        {/* What stops people sending a plan: the budget on show. The page they get has no prices on it. */}
-        <Text variant="caption1" tone="secondary" center>
-          They see the plan and can say they're in. The prices stay with you.{tier !== "pro" ? " When a friend says they're in, you get a free week of Duro! Pro." : ""}
-        </Text>
-        <View style={{ flexDirection: "row", gap: space.sm }}>
-          <View style={{ flex: 1 }}>
-            <Button
-              title={sendTitle}
-              icon="square.and.arrow.up"
-              onPress={handleShare}
-              loading={saving}
-            />
+              <Symbol name={tier !== "pro" ? "lock.fill" : surprise ? "checkmark.circle.fill" : "circle"} size={22} color={surprise ? c.accent : c.textTertiary} />
+            </Pressable>
+          ) : null}
+          {/* What stops people sending a plan: the budget on show. The page they get has no prices on it. */}
+          <Text variant="caption1" tone="secondary" center>
+            They see the plan and can say they're in. The prices stay with you.{tier !== "pro" ? " When a friend says they're in, you get a free week of Duro! Pro." : ""}
+          </Text>
+          <View style={{ flexDirection: "row", gap: space.sm }}>
+            <View style={{ flex: 1 }}>
+              <Button
+                title={sendTitle}
+                icon="square.and.arrow.up"
+                onPress={handleShare}
+                loading={saving}
+              />
+            </View>
+            <Button title="Email" kind="gray" icon="envelope" onPress={handleEmail} />
           </View>
-          <Button title="Email" kind="gray" icon="envelope" onPress={handleEmail} />
-        </View>
-      </ActionBar>
+        </ActionBar>
+      )}
+      {groups.sheet}
 
       <PickupSheet
         visible={pickupOpen}

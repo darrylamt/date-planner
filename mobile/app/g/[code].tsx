@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, View } from "react-native";
 import { Stack, router, useLocalSearchParams } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as Haptics from "expo-haptics";
 import { Text } from "../../src/components/Text";
 import { Field } from "../../src/components/Field";
@@ -31,9 +32,12 @@ const SHUT: Record<NonNullable<Invitation["blocked"]>, string> = {
 export default function JoinGroup() {
   const { code } = useLocalSearchParams<{ code: string }>();
   const c = useTheme();
+  const insets = useSafeAreaInsets();
   const { session, loading: authLoading, anonymous } = useAuth();
   const [invite, setInvite] = useState<Invitation | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** The link leads nowhere, so asking again would only say so again. */
+  const [dead, setDead] = useState(false);
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const account = Boolean(session) && !anonymous;
@@ -41,7 +45,10 @@ export default function JoinGroup() {
   const load = useCallback(async () => {
     setError(null);
     const r = await fetchInvitation(code);
-    if (!r.ok) return setError(r.message);
+    if (!r.ok) {
+      setDead(r.reason === "no_room");
+      return setError(r.message);
+    }
     // In it already: straight to the conversation.
     if (r.room) return router.replace(`/group/${r.room}`);
     setInvite(r);
@@ -76,7 +83,7 @@ export default function JoinGroup() {
   const shut = invite?.blocked ? SHUT[invite.blocked] : null;
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: c.background }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: c.background }} behavior={Platform.OS === "ios" ? "padding" : undefined} keyboardVerticalOffset={insets.top + 44}>
       <Stack.Screen options={{ title: "", ...homeBackOption() }} />
       {!invite ? (
         <View style={{ flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: GUTTER, gap: space.lg }}>
@@ -88,8 +95,8 @@ export default function JoinGroup() {
               <Text variant="body" tone="secondary" center>
                 {error}
               </Text>
-              <Button title="Try again" size="medium" onPress={() => void load()} />
-              <Button title="Go to Home" size="medium" kind="plain" onPress={() => router.replace("/")} />
+              {dead ? null : <Button title="Try again" size="medium" style={{ alignSelf: "center" }} onPress={() => void load()} />}
+              <Button title="Go to Home" size="medium" kind={dead ? "filled" : "plain"} style={{ alignSelf: "center" }} onPress={() => router.replace("/")} />
             </>
           ) : (
             <ActivityIndicator color={c.textSecondary} />
@@ -99,7 +106,7 @@ export default function JoinGroup() {
         <>
           <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: GUTTER, paddingTop: space.lg, paddingBottom: space.xl, gap: space.xl }} keyboardShouldPersistTaps="handled">
             <View style={{ alignItems: "center", gap: space.md }}>
-              <GroupMark id={invite.group.name} name={invite.group.name} size={76} />
+              <GroupMark id={invite.group.mark ?? invite.group.name} name={invite.group.name} size={76} />
               <Text variant="footnote" weight="700" tone="tint" style={{ letterSpacing: 0.8 }}>
                 YOU&apos;RE INVITED
               </Text>

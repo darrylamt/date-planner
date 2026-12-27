@@ -45,8 +45,8 @@ export interface Outgoing {
 }
 
 export interface RoomState {
-  /** "gone": this person is not in it, or it is no more. "failed": nothing could be read. */
-  status: "loading" | "ready" | "gone" | "failed";
+  /** "gone": this person is not in it, or it is no more. "signed_out": nobody is. "failed": nothing could be read. */
+  status: "loading" | "ready" | "gone" | "signed_out" | "failed";
   why: string | null;
   details: RoomDetails | null;
   /** Oldest first. */
@@ -166,7 +166,7 @@ supabase.auth.onAuthStateChange((event) => {
   if (event !== "SIGNED_OUT") return;
   for (const room of rooms.values()) {
     hangUp(room);
-    set(room, { ...EMPTY, status: "gone", why: "Sign in to use groups." });
+    set(room, { ...EMPTY, status: "signed_out" });
   }
   rooms.clear();
 });
@@ -239,12 +239,12 @@ function refused(room: Room, r: { status: number; reason?: string; message: stri
   if (r.reason === "not_in_room") {
     hangUp(room);
     set(room, { ...EMPTY, status: "gone", why: r.message });
-  } else if (!room.state.details) set(room, { status: "failed", why: r.message });
+  } else if (!room.state.details) set(room, { status: r.reason === "sign_in" ? "signed_out" : "failed", why: r.message });
 }
 
 async function readAll(room: Room) {
   const since = Date.now();
-  if (room.state.status === "failed") set(room, { status: "loading", why: null });
+  if (room.state.status === "failed" || room.state.status === "signed_out") set(room, { status: "loading", why: null });
   const r = await fetchRoom(room.id);
   if (!r.ok) return refused(room, r);
   room.missed = false;
@@ -407,7 +407,7 @@ function watch(room: Room): () => void {
   room.watchers += 1;
   if (room.watchers === 1) {
     // Out of it before, and asked for again: they may have been let back in.
-    if (room.state.status === "gone") set(room, EMPTY);
+    if (room.state.status === "gone" || room.state.status === "signed_out") set(room, EMPTY);
     room.opening = room.all();
     pickUp(room);
     room.beat ??= setInterval(() => beat(room), BEAT_MS);
@@ -432,6 +432,13 @@ export function useRoom(id: string): RoomState {
 }
 
 export const rereadRoom = (id: string) => roomOf(id).all();
+/** Signed in since it was last tried: read it, on a line that has their sign-in. */
+export function reopenRoom(id: string) {
+  const room = roomOf(id);
+  putDown(room);
+  pickUp(room);
+  void room.all();
+}
 export const rereadDetails = (id: string) => roomOf(id).brief();
 
 /** True for a moment after a message comes in, so it rises into place and older ones do not. */

@@ -45,7 +45,7 @@ export function PollCard({
     <Pressable
       onLongPress={onLongPress}
       delayLongPress={280}
-      style={{ alignSelf: "stretch", maxWidth: 340, borderRadius: radius.card, backgroundColor: c.backgroundElement, borderWidth: HAIRLINE, borderColor: c.border, padding: space.md + 2, gap: space.sm }}
+      style={{ width: "100%", maxWidth: 340, borderRadius: radius.card, backgroundColor: c.backgroundElement, borderWidth: HAIRLINE, borderColor: c.border, padding: space.md + 2, gap: space.sm }}
     >
       <Text variant="headline">{m.meta.question}</Text>
       <Text variant="caption1" tone="secondary" style={{ marginTop: -space.xs }}>

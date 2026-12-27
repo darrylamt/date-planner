@@ -52,6 +52,8 @@ function header(file: string): string {
   ].join("\n");
 }
 
+const unix = (text: string) => text.replace(/\r\n/g, "\n");
+
 let stale: string[] = [];
 
 for (const file of FILES) {
@@ -60,7 +62,8 @@ for (const file of FILES) {
   const target = path.join(to, file);
 
   const current = fs.existsSync(target) ? fs.readFileSync(target, "utf8") : "";
-  if (current === next) continue;
+  // The words, not the line endings: git on Windows hands some files back with other ones, and that is not being behind.
+  if (unix(current) === unix(next)) continue;
 
   if (check) {
     stale.push(file);

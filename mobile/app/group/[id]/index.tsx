@@ -11,6 +11,7 @@ import { AiConsentSheet } from "../../../src/components/AiConsentSheet";
 import { DayDivider } from "../../../src/components/chat/Typing";
 import { GroupMark } from "../../../src/components/groups/Face";
 import { MessageRow, NewHere, OutgoingRow, sameRun, whoSaid } from "../../../src/components/groups/MessageRow";
+import { NoGroup } from "../../../src/components/groups/NoGroup";
 import { GroupComposer } from "../../../src/components/groups/GroupComposer";
 import { PollSheet } from "../../../src/components/groups/PollSheet";
 import { PickPlanSheet } from "../../../src/components/groups/PickPlanSheet";
@@ -27,6 +28,7 @@ import { shareLink } from "../../../src/lib/share";
 import { readingGroup } from "../../../src/lib/push";
 import {
   ASKS_DURO,
+  byDuro,
   changeRoom,
   closePoll,
   dayWords,
@@ -48,7 +50,6 @@ import {
   markRead,
   removeMessage,
   rereadDetails,
-  rereadRoom,
   sendAgain,
   sendMessage,
   useRoom,
@@ -106,7 +107,7 @@ export default function GroupChat() {
   useEffect(() => {
     if (measured.current || status !== "ready" || !details) return;
     measured.current = true;
-    const first = messages.find((m) => m.id > details.me.read && m.user_id !== details.me.id && m.kind !== "system");
+    const first = messages.find((m) => m.id > details.me.read && m.user_id !== details.me.id && m.kind !== "system" && m.status !== "removed");
     // A mark above everything would only say "new" about all of it.
     if (first && messages[0]?.id !== first.id) setNewFrom(first.id);
   }, [status, details, messages]);
@@ -161,6 +162,9 @@ export default function GroupChat() {
     setMissedBelow(0);
   }, []);
 
+  /** Once what was just sent has its place in the list: scrolled any sooner, it lands above what it added. */
+  const landed = useCallback(() => void setTimeout(() => toBottom(), 60), [toBottom]);
+
   const goTo = useCallback(
     (messageId: number) => {
       const at = items.findIndex((x) => x.kind === "message" && x.m.id === messageId);
@@ -194,12 +198,13 @@ export default function GroupChat() {
             actions: REASONS.map((reason) => ({
               text: reason,
               onPress: () => {
+                setToast("Sending your report…");
                 void (async () => {
                   const r = await reportMessage(id, m.id, reason);
                   setToast(r.message);
                   if (!r.ok) return;
                   if (r.hidden) holdMessage(id, m.id);
-                  const author = m.kind === "duro" ? null : m.user_id;
+                  const author = byDuro(m) ? null : m.user_id;
                   if (!author) return;
                   const name = firstName(known[author]?.name ?? "them");
                   setTimeout(
@@ -231,7 +236,7 @@ export default function GroupChat() {
 
   const menu = useCallback(
     (m: RoomMessage) => {
-      const mine = m.user_id === me && m.kind !== "duro";
+      const mine = m.user_id === me && !byDuro(m);
       const visible = m.status === "visible";
       const text = plainText(m.body).trim();
       const actions = [
@@ -286,7 +291,7 @@ export default function GroupChat() {
           : []),
       ];
       if (!actions.length) return;
-      chooseAction({ title: mine ? "Your message" : m.kind === "duro" ? "Duro" : (known[m.user_id ?? ""]?.name ?? "Message"), dark, actions });
+      chooseAction({ title: mine ? "Your message" : byDuro(m) ? "Duro" : (known[m.user_id ?? ""]?.name ?? "Message"), dark, actions });
     },
     [canRun, canWrite, dark, id, known, me, reply, report]
   );
@@ -315,9 +320,9 @@ export default function GroupChat() {
       setDraft("");
       setReplying(null);
       setNewFrom(null);
-      setTimeout(() => toBottom(), 60);
+      landed();
     },
-    [id, replying, toBottom]
+    [id, replying, landed]
   );
 
   const send = useCallback(
@@ -355,26 +360,10 @@ export default function GroupChat() {
 
   if (status !== "ready" || !details) {
     return (
-      <View style={{ flex: 1, backgroundColor: c.background, alignItems: "center", justifyContent: "center", paddingHorizontal: GUTTER, gap: space.lg }}>
+      <>
         {header}
-        {status === "loading" ? (
-          <ActivityIndicator color={c.textSecondary} />
-        ) : (
-          <>
-            <Text variant="title3" center>
-              {status === "gone" ? "You're not in this group" : "That didn't load"}
-            </Text>
-            <Text variant="body" tone="secondary" center>
-              {room.why ?? "Try again in a moment."}
-            </Text>
-            {status === "gone" ? (
-              <Button title="Back to Home" size="medium" onPress={() => router.replace("/")} />
-            ) : (
-              <Button title="Try again" size="medium" onPress={() => void rereadRoom(id)} />
-            )}
-          </>
-        )}
-      </View>
+        <NoGroup id={id} status={status} why={room.why} />
+      </>
     );
   }
 
@@ -465,6 +454,7 @@ export default function GroupChat() {
                 id={id}
                 name={title}
                 alone={details.people.length < 2}
+                open={canWrite}
                 onInvite={canWrite && inviteLink ? () => void shareLink(inviteText(title), inviteLink) : null}
               />
             ) : null}
@@ -543,8 +533,8 @@ export default function GroupChat() {
         />
       )}
 
-      <PollSheet visible={poll} room={id} onClose={() => setPoll(false)} onSent={() => toBottom()} />
-      <PickPlanSheet visible={picking} room={id} onClose={() => setPicking(false)} onSent={() => toBottom()} />
+      <PollSheet visible={poll} room={id} onClose={() => setPoll(false)} onSent={landed} />
+      <PickPlanSheet visible={picking} room={id} onClose={() => setPicking(false)} onSent={landed} />
       <GroupPlanSheet
         visible={paying}
         room={{ id, name: title }}
@@ -594,7 +584,7 @@ function GroupTitle({ id, name, sub }: { id: string; name: string; sub: string }
 }
 
 /** The top of the conversation: what this is, and who is missing from it. */
-function Beginning({ id, name, alone, onInvite }: { id: string; name: string; alone: boolean; onInvite: (() => void) | null }) {
+function Beginning({ id, name, alone, open, onInvite }: { id: string; name: string; alone: boolean; open: boolean; onInvite: (() => void) | null }) {
   return (
     <View style={{ alignItems: "center", gap: space.sm, paddingBottom: space.md }}>
       <GroupMark id={id} name={name} size={64} />
@@ -602,9 +592,13 @@ function Beginning({ id, name, alone, onInvite }: { id: string; name: string; al
         {name}
       </Text>
       <Text variant="footnote" tone="secondary" center style={{ maxWidth: 280 }}>
-        {alone ? "It's just you so far. Send your friends the link; they join free." : "This is the start of the conversation. Write @Duro and it answers everybody."}
+        {!open
+          ? "This is the start of the conversation."
+          : alone
+            ? "It's just you so far. Send your friends the link; they join free."
+            : "This is the start of the conversation. Write @Duro and it answers everybody."}
       </Text>
-      {alone && onInvite ? <Button title="Invite friends" size="medium" icon="square.and.arrow.up" onPress={onInvite} /> : null}
+      {alone && onInvite ? <Button title="Invite friends" size="medium" icon="square.and.arrow.up" style={{ alignSelf: "center", marginTop: space.xs }} onPress={onInvite} /> : null}
     </View>
   );
 }

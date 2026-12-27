@@ -12,7 +12,7 @@ const CONTACT = "support@duroplans.com";
  * The page Google Play links to as the app's account-deletion page: the app's
  * name, the steps first, then what is deleted and what is kept. Matches what
  * /api/account/delete actually does (the auth user goes, and with it every row
- * keyed to it; the few rows that outlive it lose the account, see 0001-0095).
+ * keyed to it; the few rows that outlive it lose the account, see 0001-0123).
  */
 export default function DeleteAccountPage() {
   return (
@@ -47,11 +47,11 @@ export default function DeleteAccountPage() {
       </section>
 
       <section className="mt-6">
-        <h2 className="text-[19px] font-bold">Cancel Duro Pro first</h2>
+        <h2 className="text-[19px] font-bold">Cancel what you pay for first</h2>
         <p className="mt-2 text-body">
-          Deleting your account does not cancel a subscription, because Apple or Google holds it. On Android: Play Store app
+          Deleting your account does not cancel Duro Pro or a group plan, because Apple or Google holds it. On Android: Play Store app
           → your profile → <strong>Payments &amp; subscriptions</strong> → Subscriptions. On iPhone: Settings → your name →
-          Subscriptions.
+          Subscriptions. If you subscribed on our website, cancel it there, while you can still sign in.
         </p>
       </section>
 
@@ -61,6 +61,7 @@ export default function DeleteAccountPage() {
           <li>Your account: email address, name, profile photo and birthday.</li>
           <li>Your saved plans.</li>
           <li>Your conversations with Durobot and your message usage.</li>
+          <li>Your reviews, and everything you wrote, sent or voted on in groups.</li>
           <li>Anything else saved to your account in Duro!.</li>
         </ul>
       </section>

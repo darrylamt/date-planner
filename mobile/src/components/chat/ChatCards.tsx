@@ -47,6 +47,11 @@ export function ChatCards({ cards, inset }: { cards: ChatCard[]; inset: number }
   );
 }
 
+/** One card on its own, held in a message somebody sent to their group. */
+export function SentCard({ card, onLongPress }: { card: ChatCard; onLongPress: () => void }) {
+  return <Card card={card} onLongPress={onLongPress} />;
+}
+
 /** A guide fact's topic: its label and icon (cards.ts factCard; 13 Nov 2026). */
 const TOPIC: Record<string, { label: string; icon: string }> = {
   emergency: { label: "EMERGENCY", icon: "phone.fill" },
@@ -132,7 +137,7 @@ function FactCard({ card }: { card: ChatCard }) {
   );
 }
 
-function Card({ card }: { card: ChatCard }) {
+function Card({ card, onLongPress }: { card: ChatCard; onLongPress?: () => void }) {
   const c = useTheme();
   if (card.kind === "fact") return <FactCard card={card} />;
   const tap = (fn: () => void) => () => {
@@ -182,6 +187,8 @@ function Card({ card }: { card: ChatCard }) {
   return (
     <Pressable
       onPress={main ? tap(main.onPress) : undefined}
+      onLongPress={onLongPress}
+      delayLongPress={280}
       accessibilityRole="button"
       accessibilityLabel={[card.title, card.subtitle, card.detail].filter(Boolean).join(", ")}
       style={({ pressed }) => ({

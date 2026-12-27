@@ -2,7 +2,7 @@ import { z } from "zod";
 import { createFreshServiceClient } from "@/lib/supabase/server";
 import { allow, rateKey } from "@/lib/rateLimit";
 import { background } from "@/lib/background";
-import { cardForEvent, cardForVenue } from "@/lib/chat/cards";
+import { cardForEvent, cardForFilm, cardForVenue } from "@/lib/chat/cards";
 import { ASKS_DURO, answerInRoom } from "@/lib/roomDuro";
 import {
   MESSAGE_COLUMNS,
@@ -30,7 +30,7 @@ import { stoppedFor } from "@/lib/screenWords";
  * What a group says (0123).
  *
  * GET     ?before=<id>  an older page;  ?after=<id>  what a phone missed while it was away
- * POST    { client_id, body, reply_to?, venue_id?, event_id? }. "@Duro" in it asks Duro
+ * POST    { client_id, body, reply_to?, venue_id? | event_id? | film_slug? }. "@Duro" in it asks Duro
  * DELETE  ?message=<id>  take it back: your own, or anybody's if you run the group
  *
  * The message goes back the moment it is saved; the other phones hear of it
@@ -73,8 +73,12 @@ const Body = z
     reply_to: z.number().int().positive().nullable().optional(),
     venue_id: z.string().uuid().optional(),
     event_id: z.string().uuid().optional(),
+    film_slug: z
+      .string()
+      .regex(/^[\w-]{1,160}$/)
+      .optional(),
   })
-  .refine((b) => b.body || b.venue_id || b.event_id);
+  .refine((b) => b.body || b.venue_id || b.event_id || b.film_slug);
 
 export async function POST(req: Request, { params }: { params: { id: string } }) {
   const me = await accountOf(req);
@@ -93,8 +97,10 @@ export async function POST(req: Request, { params }: { params: { id: string } })
   if (stopped) return no(400, `That wasn't sent. It reads as ${stopped}, which isn't allowed here.`, "words");
 
   // Built here from the catalogue, so a card can never say what the catalogue does not.
-  const card = b.venue_id ? await cardForVenue(db, b.venue_id) : b.event_id ? await cardForEvent(db, b.event_id) : null;
-  if ((b.venue_id || b.event_id) && !card) return no(404, "That place isn't in Duro! any more.");
+  const card = b.venue_id ? await cardForVenue(db, b.venue_id) : b.event_id ? await cardForEvent(db, b.event_id) : b.film_slug ? await cardForFilm(db, b.film_slug) : null;
+  if (!card && b.venue_id) return no(404, "That place isn't in Duro! any more.");
+  if (!card && b.event_id) return no(404, "That event isn't on any more.");
+  if (!card && b.film_slug) return no(404, "That film isn't showing any more.");
 
   let replyTo: number | null = null;
   if (b.reply_to) {

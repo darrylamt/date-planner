@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Logo } from "@/components/Logo";
+import { ROOM_PEOPLE, ROOM_QUESTIONS, ROOMS_PER_PLAN, roomsLive } from "@/lib/rooms";
 
 // Rebuilt hourly, so a seasonal logo (see Logo) arrives and leaves on its dates.
 export const revalidate = 3600;
@@ -9,11 +10,13 @@ export const metadata = {
   description: "The short version of what Duro promises and what it does not.",
 };
 
-const UPDATED = "21 September 2026";
+const UPDATED = "27 December 2026";
 const CONTACT = "support@duroplans.com";
 
 /** Terms of use. Linked from the App Store listing and from Profile. */
 export default function TermsPage() {
+  // The group plan is described once it can be bought (ROOMS_LIVE, read when the site is built).
+  const groupPlan = roomsLive();
   return (
     <main className="mx-auto w-full max-w-[720px] px-6 py-12">
       <Logo size={26} href="/" />
@@ -23,8 +26,8 @@ export default function TermsPage() {
 
       <Section title="What Duro does">
         <p>
-          It plans an evening out in Accra from venues in our catalogue, and
-          tells you what it should cost. It is a suggestion, not a booking.
+          It plans outings and trips in Ghana from places in our catalogue, and
+          tells you what they should cost. A plan is a suggestion, not a booking.
         </p>
       </Section>
 
@@ -76,15 +79,15 @@ export default function TermsPage() {
       */}
       <Section title="Duro Pro">
         <p>
-          Planning is free and stays free. The questionnaire, the plans it
-          builds, saving and sharing them cost nothing and are not part of any
-          subscription.
+          Planning an outing is free and stays free. The questionnaire, the
+          plans it builds, saving and sharing them cost nothing and are not part
+          of any subscription.
         </p>
         <p>
-          <strong>Duro Pro</strong> is an auto-renewable subscription that adds
-          the assistant: the chat that plans with you and answers questions
-          about the catalogue. It runs for <strong>one month</strong> and renews
-          monthly.
+          <strong>Duro Pro</strong> is an auto-renewable subscription. It gives
+          you more of the assistant, the chat that plans with you and answers
+          questions about the catalogue, and as many trips and starred places as
+          you like. It runs for <strong>one month</strong> and renews monthly.
         </p>
         <p>
           {/*
@@ -107,24 +110,45 @@ export default function TermsPage() {
         </p>
       </Section>
 
+      {/* The same four facts guideline 3.1.2 asks of every subscription: what it is, how long, the price, what you get. */}
+      {groupPlan ? (
+        <Section title="The Duro group plan">
+          <p>
+            <strong>The Duro group plan</strong> is an auto-renewable
+            subscription that one person takes out for their groups. It covers up
+            to {ROOMS_PER_PLAN} groups of up to {ROOM_PEOPLE} people, and{" "}
+            {ROOM_QUESTIONS} questions to Duro a month between them. Everybody else joins and takes part for free. It
+            runs for <strong>one month</strong> and renews monthly, and the price
+            is shown in your own currency before you buy.
+          </p>
+          <p>
+            It is separate from Duro Pro: neither one includes the other. If it
+            ends, its groups can still be read, and anybody in one can take over
+            paying so that people can write again.
+          </p>
+        </Section>
+      ) : null}
+
       <Section title="Billing, renewal and cancelling">
         <p>
-          Payment is charged to your Apple ID when you confirm the purchase. The
-          subscription renews automatically unless auto-renew is turned off at
+          Payment is charged to your Apple ID, or to your Google Play account on
+          Android, when you confirm the purchase. A subscription renews automatically unless auto-renew is turned off at
           least
           <strong> 24 hours before the end of the current period</strong>, and
           your account is charged for the renewal within the 24 hours before
           that period ends.
         </p>
         <p>
-          You can manage the subscription or turn off auto-renew in your Apple
-          ID settings, under <strong>Settings, your name, Subscriptions</strong>
-          . There is a link straight to it from <strong>Duro Pro</strong> in
-          the app.
+          You can manage a subscription or turn off auto-renew on an iPhone
+          under <strong>Settings, your name, Subscriptions</strong>, and on
+          Android in the Play Store app under your profile, then{" "}
+          <strong>Payments &amp; subscriptions</strong>. There is a link straight
+          to it in the app, on the screen that shows what you pay for.
         </p>
         <p>
           Cancelling stops the next charge. It does not refund the period you
-          are already in, and Pro keeps working until that period ends.
+          are already in, and what you paid for keeps working until that period
+          ends.
         </p>
         <p>
           {/*
@@ -132,10 +156,16 @@ export default function TermsPage() {
             the subscription, which lives with Apple, and somebody who assumes it
             does will be charged again next month and be right to be annoyed.
           */}
-          Refunds are handled by Apple rather than by us, through
-          reportaproblem.apple.com. Deleting your Duro account does not cancel
-          the subscription, because the subscription is held by Apple and not by
-          us. Cancel it first, then delete the account.
+          Refunds are handled by the store rather than by us: Apple through
+          reportaproblem.apple.com, Google through the Play Store. Deleting your
+          Duro account does not cancel a subscription, because the store holds
+          it and not us. Cancel it first, then delete the account.
+        </p>
+        {/* No link and no price: this page opens from the iPhone app, which may not send anybody to pay elsewhere. */}
+        <p>
+          If you subscribed on our website instead, Paystack takes the payment
+          and the subscription renews in the same way. You cancel it from the page
+          you subscribed on, signed in, so do that before deleting your account.
         </p>
       </Section>
 
@@ -160,6 +190,33 @@ export default function TermsPage() {
           reviews again. Every report is read by a person, usually within a
           day. To raise anything about a review, write to the contact address
           below. Venues can report reviews of their place in the same way.
+        </p>
+      </Section>
+
+      {/* What Agreement.tsx says before somebody starts or joins one, in full. Guideline 1.2: no tolerance, a filter, reporting, blocking, and a day to act. */}
+      <Section title="Groups">
+        <p>
+          A group is a private conversation of up to {ROOM_PEOPLE} people who
+          talk, vote and plan in one place. Anybody with its invite link can join, so send the
+          link only to people you want there. Whoever runs the group can remove
+          somebody, and the old link stops working when they do.
+        </p>
+        <p>
+          There is no tolerance in groups for threats, hate, harassment, or
+          sexual content about anyone under 18, nor for scams, spam, or passing on
+          somebody&apos;s private details. What you send is your responsibility.
+          Some words are refused before they are sent.
+        </p>
+        <p>
+          Press and hold a message to report it, or tap a person in the
+          group&apos;s details to block them. A message that two people report is
+          hidden until we have looked at it. A person on our team reads every
+          report within a day, takes down what breaks these rules, and removes or
+          closes the account of whoever sent it.
+        </p>
+        <p>
+          Writing @Duro asks an AI. Its answers are suggestions and it can be
+          wrong, so ring a place ahead when it matters.
         </p>
       </Section>
 

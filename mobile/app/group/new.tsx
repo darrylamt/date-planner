@@ -87,7 +87,7 @@ export default function NewGroup() {
                 </Pressable>
               ) : null}
             </View>
-            <DayCalendar value={day ?? todayIso()} min={todayIso()} onChange={setDay} />
+            <DayCalendar value={day} min={todayIso()} onChange={setDay} />
           </View>
         ) : null}
 

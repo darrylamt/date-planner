@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { createFreshServiceClient } from "@/lib/supabase/server";
 import { allow, rateKey } from "@/lib/rateLimit";
 import { ROOMS_PER_PLAN, accountOf, firstName, groupPlanOf, newRoomCode, no, roomsLive, signInFirst, yes } from "@/lib/rooms";
@@ -33,7 +34,7 @@ interface Listed {
 }
 
 /** The last thing said, in one line, as the list shows it. */
-function preview(r: Listed, me: string): string {
+function preview(r: Listed, me: string, sent: Map<string, string>): string {
   if (!r.last_kind) return "Nobody has said anything yet";
   if (r.last_status === "removed") return "A message was taken away";
   if (r.last_status === "held") return "A message is being checked";
@@ -43,17 +44,40 @@ function preview(r: Listed, me: string): string {
   if (r.last_kind === "system") return said;
   if (r.last_kind === "poll") return `${who} asked: ${said}`;
   if (r.last_kind === "plan") return `${who} ${r.last_user ? "shared" : "made"} a plan: ${said}`;
-  return `${who}: ${said}`;
+  return said ? `${who}: ${said}` : `${who} sent ${sent.get(r.id) ?? "something to look at"}`;
+}
+
+/** A place, event or film sent without a word leaves nothing to preview, so it is looked up by name. */
+async function sentWithoutWords(db: SupabaseClient, rooms: Listed[]): Promise<Map<string, string>> {
+  const quiet = rooms.filter((r) => r.last_kind === "text" && r.last_status === "visible" && !r.last_body?.trim());
+  if (!quiet.length) return new Map();
+  const { data } = await db
+    .from("room_messages")
+    .select("room_id, user_id, meta")
+    .in("room_id", quiet.map((r) => r.id))
+    .eq("kind", "text")
+    .eq("status", "visible")
+    .eq("body", "")
+    .order("id", { ascending: false })
+    .limit(200);
+  const names = new Map<string, string>();
+  for (const m of (data ?? []) as { room_id: string; user_id: string | null; meta: { cards?: { title?: string }[] } }[]) {
+    const title = m.meta.cards?.[0]?.title;
+    if (title && !names.has(m.room_id) && quiet.some((r) => r.id === m.room_id && r.last_user === m.user_id)) names.set(m.room_id, title);
+  }
+  return names;
 }
 
 export async function GET(req: Request) {
   const me = await accountOf(req);
-  if (!me) return signInFirst();
+  // Without an account there is one thing to know: whether groups are open, so that Home can offer them.
+  if (!me) return yes({ open: roomsLive(), plan: null, rooms: [] });
   const db = createFreshServiceClient();
   const [{ data, error }, plan] = await Promise.all([db.rpc("rooms_for", { p_user: me }), groupPlanOf(db, me)]);
   // Before 0123 has run there is nothing to list, and nothing to say about it.
   if (error) return yes({ open: false, rooms: [], plan });
   const rooms = (data ?? []) as Listed[];
+  const sent = await sentWithoutWords(db, rooms);
   return yes({
     // Whether the app shows groups at all (roomsLive). A plan or a place in a group is a way in before then.
     open: roomsLive() || plan.active || rooms.length > 0,
@@ -71,7 +95,7 @@ export async function GET(req: Request) {
       pays: r.i_pay,
       people: r.members,
       unread: r.unread,
-      last: preview(r, me),
+      last: preview(r, me, sent),
     })),
   });
 }

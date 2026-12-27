@@ -7,10 +7,10 @@ import type { Person } from "../../lib/rooms";
 /** Muted enough to sit beside a photo, and all dark enough for white letters. */
 const HUES = ["#B4536B", "#4A5B9E", "#A06B14", "#0F766E", "#7E4E92", "#4C7A56", "#AD5B3B", "#556570"];
 
-/** The same colour for the same person or group, everywhere it appears. */
+/** The same colour for the same person or group, everywhere it appears. From the start of its id, which is all an invitation is told of a group's (/api/rooms/join). */
 export function hueOf(id: string): string {
   let n = 0;
-  for (let i = 0; i < id.length; i += 1) n = (n * 31 + id.charCodeAt(i)) >>> 0;
+  for (let i = 0; i < Math.min(id.length, 8); i += 1) n = (n * 31 + id.charCodeAt(i)) >>> 0;
   return HUES[n % HUES.length];
 }
 

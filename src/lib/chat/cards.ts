@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ChatCard, EventRow, Venue } from "../types";
 import { isActivity } from "../eventKind";
+import { cinemaShort, stillToCome } from "../films";
 import { listShowtimes } from "../movies";
 import { tidyName } from "../nudges";
 import { fold } from "../fold";
@@ -307,7 +308,7 @@ export async function buildCards(db: SupabaseClient, picked: Candidate[]): Promi
 }
 
 /*
- * The same cards, for one place or one event somebody sends to a group
+ * The same cards, for one place, event or film somebody sends to a group
  * (0123). Looked up by id and priced here, so what a card says is what the
  * catalogue says, whatever the phone sent.
  */
@@ -342,5 +343,42 @@ export async function cardForEvent(db: SupabaseClient, id: string): Promise<Chat
     date: e.event_date,
     start,
     link: e.booking_url ?? null,
+  };
+}
+
+/**
+ * A film still showing. Its times are left to its page: they change every
+ * Friday, and a card in a chat is read for days.
+ */
+export async function cardForFilm(db: SupabaseClient, slug: string): Promise<ChatCard | null> {
+  const { data } = await db
+    .from("cinema_showtimes")
+    .select("title, poster_url, film_url, runtime_mins, genres, cinema_name, venue_id, show_date, show_time")
+    .eq("is_active", true)
+    .eq("film_slug", slug)
+    .gte("show_date", new Date().toISOString().slice(0, 10))
+    .order("show_date")
+    .order("show_time")
+    .limit(200);
+  type Row = { title: string; poster_url: string | null; film_url: string | null; runtime_mins: number | null; genres: string[] | null; cinema_name: string; venue_id: string | null; show_date: string; show_time: string };
+  const showings = stillToCome(((data ?? []) as Row[]).map((r) => ({ ...r, date: r.show_date, time: r.show_time.slice(0, 5) })));
+  const next = showings[0];
+  if (!next) return null;
+  const cinemas = [...new Set(showings.map((r) => cinemaShort(r.cinema_name)))].sort();
+  const mins = showings.find((r) => r.runtime_mins)?.runtime_mins ?? null;
+  const long = mins ? [Math.floor(mins / 60) ? `${Math.floor(mins / 60)}h` : null, mins % 60 ? `${mins % 60}m` : null].filter(Boolean).join(" ") : null;
+  return {
+    kind: "film",
+    title: next.title.trim(),
+    subtitle: `Silverbird, ${cinemas.join(" and ")}`,
+    detail: [long, (showings.find((r) => r.genres?.length)?.genres ?? []).slice(0, 2).join(", ")].filter(Boolean).join(" · ") || null,
+    image_url: showings.find((r) => r.poster_url)?.poster_url ?? null,
+    venue_id: next.venue_id,
+    film_slug: slug,
+    lat: null,
+    lng: null,
+    date: next.date,
+    start: next.time,
+    link: next.film_url,
   };
 }

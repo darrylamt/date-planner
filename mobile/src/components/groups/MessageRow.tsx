@@ -4,7 +4,7 @@ import * as Haptics from "expo-haptics";
 import { Text } from "../Text";
 import { Symbol } from "../Symbol";
 import { Rise } from "../motion";
-import { ChatCards } from "../chat/ChatCards";
+import { ChatCards, SentCard } from "../chat/ChatCards";
 import { ChatText } from "../chat/ChatText";
 import { FACE, TypingBubble } from "../chat/Typing";
 import { DurobotOrb } from "../redesign/DurobotOrb";
@@ -13,7 +13,7 @@ import { PollCard } from "./PollCard";
 import { GroupPlanCard } from "./GroupPlanCard";
 import { HAIRLINE, radius, space } from "../../theme";
 import { useTheme } from "../../lib/useTheme";
-import { firstName, type Person, type RoomMessage } from "../../lib/rooms";
+import { byDuro, firstName, type Person, type RoomMessage } from "../../lib/rooms";
 import { inBrief, waitingFor, type Outgoing } from "../../lib/roomLive";
 
 const R = 20;
@@ -26,8 +26,7 @@ const clock = (iso: string) => new Date(iso).toLocaleTimeString("en-GB", { hour:
 /** Whether two messages belong to one run: the same person, close together, on the same day. */
 export function sameRun(a: RoomMessage | undefined, b: RoomMessage | undefined): boolean {
   if (!a || !b || a.kind === "system" || b.kind === "system") return false;
-  if (a.kind !== b.kind && (a.kind === "duro" || b.kind === "duro")) return false;
-  if (a.user_id !== b.user_id) return false;
+  if (byDuro(a) !== byDuro(b) || a.user_id !== b.user_id) return false;
   const [x, y] = [Date.parse(a.created_at), Date.parse(b.created_at)];
   return Math.abs(x - y) < 5 * 60_000 && new Date(x).toDateString() === new Date(y).toDateString();
 }
@@ -143,7 +142,8 @@ export const MessageRow = memo(function MessageRow(props: RowProps) {
 
 function Row({ m, me, first, last, person, people, quoted, onLongPress, onQuote, onVote, onOpenPlan }: RowProps) {
   const c = useTheme();
-  const mine = m.user_id === me && m.kind !== "duro";
+  const duro = byDuro(m);
+  const mine = m.user_id === me && !duro;
   const long = () => {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     onLongPress(m);
@@ -160,10 +160,10 @@ function Row({ m, me, first, last, person, people, quoted, onLongPress, onQuote,
   if (m.kind === "duro" && m.status === "pending" && waitingFor(m)) return <TypingBubble status={m.meta.doing || "Thinking"} />;
 
   const hidden = m.status === "held" || m.status === "removed";
-  const from = m.kind === "duro" ? "Duro" : (person?.name ?? "Someone who left");
+  const from = duro ? "Duro" : (person?.name ?? "Someone who left");
   const quote = quoted ? (
     <Quote
-      name={quoted.kind === "duro" ? "Duro" : quoted.user_id === me ? "You" : (people[quoted.user_id ?? ""]?.name ?? "Someone")}
+      name={byDuro(quoted) ? "Duro" : quoted.user_id === me ? "You" : (people[quoted.user_id ?? ""]?.name ?? "Someone")}
       text={inBrief(quoted)}
       onTint={mine}
       onPress={() => onQuote(quoted.id)}
@@ -176,9 +176,8 @@ function Row({ m, me, first, last, person, people, quoted, onLongPress, onQuote,
     // Nothing of a held or removed message is drawn, only that there was one.
     const words =
       m.status === "removed"
-        ? mine
-          ? "You took this away"
-          : "This message was taken away"
+        ? // By them, by whoever runs the group, or by our team: it isn't said which, so neither is it here.
+          "This message was taken away"
         : m.status === "held"
           ? "Hidden while our team looks at it"
           : "Duro didn't finish answering. Ask again.";
@@ -192,7 +191,7 @@ function Row({ m, me, first, last, person, people, quoted, onLongPress, onQuote,
   } else if (m.kind === "poll") {
     content = <PollCard m={m} me={me} people={people} onVote={onVote ? (options) => onVote(m, options) : null} onLongPress={long} />;
   } else if (m.kind === "plan" && m.meta.plan) {
-    content = (
+    const card = (
       <GroupPlanCard
         plan={m.meta.plan}
         chosen={Boolean(m.meta.chosen)}
@@ -204,20 +203,42 @@ function Row({ m, me, first, last, person, people, quoted, onLongPress, onQuote,
         onLongPress={long}
       />
     );
+    // What Duro says with a plan it made ("about GHS 600 each; say if you'd like to start later") goes over it.
+    content = m.body ? (
+      <View style={{ gap: 3, alignSelf: "stretch", alignItems: "flex-start" }}>
+        <Bubble mine={false} first={first} last={false} onLongPress={long} label={`${from}, ${clock(m.created_at)}. ${m.body}`}>
+          <ChatText text={m.body} tone="label" selectable={false} />
+        </Bubble>
+        {card}
+      </View>
+    ) : (
+      card
+    );
   } else {
-    content = (
-      <Bubble mine={mine} first={first} last={last} onLongPress={long} label={`${mine ? "You" : from}, ${clock(m.created_at)}. ${inBrief(m)}`}>
-        {quote}
-        {m.kind === "duro" ? (
-          <ChatText text={m.body} tone={mine ? "onTint" : "label"} selectable={false} />
-        ) : m.body ? (
-          <Said text={m.body} tone={mine ? "onTint" : "label"} onLongPress={long} />
-        ) : null}
-      </Bubble>
+    // What somebody sent is the message itself, with or without words over it. What Duro names is a row under its answer.
+    const sent = m.kind === "text" ? m.meta.cards?.[0] : undefined;
+    const bubble =
+      m.body || quote || !sent ? (
+        <Bubble mine={mine} first={first} last={last && !sent} onLongPress={long} label={`${mine ? "You" : from}, ${clock(m.created_at)}. ${inBrief(m)}`}>
+          {quote}
+          {m.kind === "duro" ? (
+            <ChatText text={m.body} tone={mine ? "onTint" : "label"} selectable={false} />
+          ) : m.body ? (
+            <Said text={m.body} tone={mine ? "onTint" : "label"} onLongPress={long} />
+          ) : null}
+        </Bubble>
+      ) : null;
+    content = sent ? (
+      <View style={{ gap: 3, alignItems: mine ? "flex-end" : "flex-start" }}>
+        {bubble}
+        <SentCard card={sent} onLongPress={long} />
+      </View>
+    ) : (
+      bubble
     );
   }
 
-  const cards = !hidden && m.meta.cards?.length ? m.meta.cards : null;
+  const cards = !hidden && m.kind !== "text" && m.meta.cards?.length ? m.meta.cards : null;
   const wide = m.kind === "poll" || (m.kind === "plan" && m.meta.plan) ? undefined : "82%";
 
   return (
@@ -228,7 +249,7 @@ function Row({ m, me, first, last, person, people, quoted, onLongPress, onQuote,
         </Text>
       ) : null}
       <View style={{ flexDirection: "row", justifyContent: mine ? "flex-end" : "flex-start", alignItems: "flex-end", gap: space.sm }}>
-        {mine ? null : last ? m.kind === "duro" ? <DurobotOrb size={FACE} /> : <Face person={person} size={FACE} /> : <View style={{ width: FACE }} />}
+        {mine ? null : last ? duro ? <DurobotOrb size={FACE} /> : <Face person={person} size={FACE} /> : <View style={{ width: FACE }} />}
         <View style={{ flexShrink: 1, maxWidth: wide, width: wide ? undefined : "100%", alignItems: mine ? "flex-end" : "flex-start" }}>{content}</View>
       </View>
       {cards ? <ChatCards cards={cards} inset={mine ? 0 : FACE + space.sm} /> : null}
@@ -320,7 +341,7 @@ export const OutgoingRow = memo(function OutgoingRow({
         <Bubble mine first last onLongPress={undefined}>
           {quoted ? (
             <Quote
-              name={quoted.kind === "duro" ? "Duro" : quoted.user_id === me ? "You" : (people[quoted.user_id ?? ""]?.name ?? "Someone")}
+              name={byDuro(quoted) ? "Duro" : quoted.user_id === me ? "You" : (people[quoted.user_id ?? ""]?.name ?? "Someone")}
               text={inBrief(quoted)}
               onTint
             />
@@ -373,4 +394,4 @@ export function NewHere() {
 
 /** Whose words these are, for the bar over the composer while answering. */
 export const whoSaid = (m: RoomMessage, me: string, people: Record<string, Person>) =>
-  m.kind === "duro" ? "Duro" : m.user_id === me ? "yourself" : firstName(people[m.user_id ?? ""]?.name ?? "Someone");
+  byDuro(m) ? "Duro" : m.user_id === me ? "yourself" : firstName(people[m.user_id ?? ""]?.name ?? "Someone");

@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { Stack, router, type ErrorBoundaryProps } from "expo-router";
+import { Stack, router, usePathname, type ErrorBoundaryProps } from "expo-router";
 import { AppState, Pressable, Text, View } from "react-native";
 import { installCrashReporter, reportCrash } from "../src/lib/crashReport";
 import { clearDraft } from "../src/lib/draft";
@@ -121,6 +121,16 @@ export default function RootLayout() {
   );
 }
 
+/** The screen in front of somebody, for a tapped notification that would open it again. */
+let here = "";
+function Here() {
+  const path = usePathname();
+  useEffect(() => {
+    here = path;
+  }, [path]);
+  return null;
+}
+
 function RootShell() {
   const c = useTheme();
   const isDark = useIsDark();
@@ -186,6 +196,13 @@ function RootShell() {
         });
         return;
       }
+      /*
+       * Where they are already, as when a phone locks on a group's chat and the
+       * next message is tapped: a second copy on top would only be in the way
+       * of Back. From somewhere inside it, its details say, back to it.
+       */
+      if (!query && path === here) return;
+      if (!query && here.startsWith(`${path}/`)) return router.dismissTo(url as never);
       router.push(url as never);
     });
   }, []);
@@ -229,6 +246,7 @@ function RootShell() {
         {/* Emoji bursts thrown from buttons, over every screen. See Burst. */}
         <BurstProvider>
         <StatusBar style={isDark ? "light" : "dark"} />
+        <Here />
         <Stack
           screenOptions={{
             headerTintColor: c.accent,
@@ -276,6 +294,12 @@ function RootShell() {
           <Stack.Screen name="event/[id]" options={{ title: "" }} />
           <Stack.Screen name="film/[slug]" options={{ title: "" }} />
           <Stack.Screen name="events" options={{ title: "What's on" }} />
+          {/* Group chats (Dec 2026): the chat draws its own title, and /g/<code> is where an invite link lands. */}
+          <Stack.Screen name="group/new" options={{ title: "" }} />
+          <Stack.Screen name="group/[id]/index" options={{ title: "" }} />
+          <Stack.Screen name="group/[id]/about" options={{ title: "" }} />
+          <Stack.Screen name="group/[id]/plan" options={{ title: "" }} />
+          <Stack.Screen name="g/[code]" options={{ title: "" }} />
           {/* Full screen and gesture-locked: a half-swiped intro that lands
               back on an empty app is worse than no intro. */}
           <Stack.Screen

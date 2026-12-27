@@ -36,6 +36,7 @@ import { ProSheet } from "../../src/components/profile/ProSheet";
 import { SITE_URL } from "../../src/lib/site";
 import { ShowingHere } from "../../src/components/films/ShowingHere";
 import { shareLink } from "../../src/lib/share";
+import { useSendOrShare } from "../../src/components/groups/SendToGroupSheet";
 import { homeBackOption } from "../../src/components/HomeBack";
 
 // Links people see go to the site's own name (site.ts).
@@ -105,6 +106,7 @@ export default function VenuePage() {
   // Starred by this account (0103), and the Pro sheet when a free account is at its ten.
   const [starred, setStarred] = useState(false);
   const [proSheet, setProSheet] = useState(false);
+  const groups = useSendOrShare();
   // A free-licensed cover's author and licence, shown on the photo as the licence asks (0105).
   const [photoCredit, setPhotoCredit] = useState<string | null>(null);
   useEffect(() => {
@@ -311,7 +313,7 @@ export default function VenuePage() {
     });
   };
   // A link that shows the name and a picture to anybody, and the place itself only in the app (/v/<id>).
-  const share = () => void shareLink(`${venue.name} on Duro!`, `${WEB_URL}/v/${id}`);
+  const share = () => groups.offer({ kind: "venue", id, name: venue.name }, () => void shareLink(`${venue.name} on Duro!`, `${WEB_URL}/v/${id}`));
   /* Star and Share, small (owner: "not as that big circle"): on the photo's top corner, or in the bar with no photo. */
   const cornerIcons = (onPhoto: boolean) => (
     <View style={{ flexDirection: "row", gap: 8 }}>
@@ -758,6 +760,7 @@ export default function VenuePage() {
         onRecommend={item ? (on) => void recommend(item, on) : undefined}
       />
       <ProSheet visible={proSheet} onClose={() => setProSheet(false)} tier="free" onPurchased={() => (setProSheet(false), void checkPro())} />
+      {groups.sheet}
     </>
   );
 }

@@ -73,6 +73,9 @@ export interface RoomMessage {
   created_at: string;
 }
 
+/** Duro's own: an answer, or a plan it made. Nothing else is without a person, because an account that goes takes its words with it. */
+export const byDuro = (m: Pick<RoomMessage, "kind" | "user_id">) => m.kind === "duro" || (m.kind === "plan" && !m.user_id);
+
 export interface GroupPlan {
   active: boolean;
   until: string | null;
@@ -139,16 +142,17 @@ export type Answer<T> = ({ ok: true } & T) | Refused;
 
 const OFFLINE: Refused = { ok: false, status: 0, reason: "offline", message: "We couldn't reach Duro!. Check your connection and try again." };
 
-async function ask<T>(method: "GET" | "POST" | "DELETE", path: string, body?: unknown): Promise<Answer<T>> {
+/** `anyone`: may be asked without an account, as an invitation is. */
+async function ask<T>(method: "GET" | "POST" | "DELETE", path: string, body?: unknown, { anyone = false }: { anyone?: boolean } = {}): Promise<Answer<T>> {
   if (!BASE) return OFFLINE;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
   try {
     const token = (await supabase.auth.getSession()).data.session?.access_token;
-    if (!token) return { ok: false, status: 401, reason: "sign_in", message: "Sign in to use groups." };
+    if (!token && !anyone) return { ok: false, status: 401, reason: "sign_in", message: "Sign in to use groups." };
     const res = await fetch(`${BASE}/api/rooms${path}`, {
       method,
-      headers: { Authorization: `Bearer ${token}`, ...(body ? { "Content-Type": "application/json" } : {}) },
+      headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(body ? { "Content-Type": "application/json" } : {}) },
       ...(body ? { body: JSON.stringify(body) } : {}),
       signal: controller.signal,
     });
@@ -169,18 +173,21 @@ async function ask<T>(method: "GET" | "POST" | "DELETE", path: string, body?: un
 
 /* ── the groups somebody is in ────────────────────────────────────────── */
 
-export const fetchGroups = () => ask<{ open: boolean; plan: GroupPlan; rooms: ListedRoom[] }>("GET", "");
+/** Without an account the answer is only whether groups are open, so Home can show there is something to sign in for. */
+export const fetchGroups = () => ask<{ open: boolean; plan: GroupPlan | null; rooms: ListedRoom[] }>("GET", "", undefined, { anyone: true });
 
 export const startGroup = (g: { name: string; lifespan: Lifespan; event_date?: string | null }) => ask<{ id: string }>("POST", "", g);
 
 export interface Invitation {
-  group: { name: string; lifespan: Lifespan; event_date: string | null; people: number };
+  /** `mark`: what its colour is worked out from, the same as inside. */
+  group: { name: string; mark?: string; lifespan: Lifespan; event_date: string | null; people: number };
   /** In it already. */
   room: string | null;
   needsName: boolean;
   blocked: "archived" | "unpaid" | "full" | null;
 }
-export const fetchInvitation = (code: string) => ask<Invitation>("GET", `/join?code=${encodeURIComponent(code)}`);
+/** What a link leads to. Whoever holds it may see that before they sign in, or the link is a locked door with no sign on it. */
+export const fetchInvitation = (code: string) => ask<Invitation>("GET", `/join?code=${encodeURIComponent(code)}`, undefined, { anyone: true });
 export const joinGroup = (code: string, name?: string) => ask<{ id: string; joined: boolean }>("POST", "/join", { code, ...(name ? { name } : {}) });
 
 /* ── one group ────────────────────────────────────────────────────────── */
@@ -203,8 +210,10 @@ export interface Saying {
   client_id: string;
   body: string;
   reply_to?: number | null;
+  /** At most one of these: a place, an event or a film, sent as its card. */
   venue_id?: string;
   event_id?: string;
+  film_slug?: string;
 }
 export const say = (id: string, message: Saying) => ask<{ message: RoomMessage; pending: RoomMessage | null }>("POST", `/${id}/messages`, message);
 export const takeBack = (id: string, message: number) => ask<object>("DELETE", `/${id}/messages?message=${message}`);

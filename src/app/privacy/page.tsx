@@ -65,9 +65,10 @@ export default function PrivacyPage() {
           answers it gets wrong.
         </p>
         <p>
-          <strong>If you subscribe to Duro Pro:</strong> whether your
-          subscription is active and when it renews. Payment is handled entirely
-          by Apple; we never see your card.
+          <strong>If you subscribe to Duro Pro, or pay for a group:</strong>{" "}
+          whether your subscription is active and when it renews. Payment is
+          handled by the store you bought it from, or by Paystack if you paid
+          on our website; we never see your card.
         </p>
         <p>
           <strong>When you book, report or turn on notifications:</strong> a
@@ -158,6 +159,27 @@ export default function PrivacyPage() {
           totals. Whom you block is kept so their reviews stay hidden from you.
           Reports are read by the Duro team.
         </p>
+        {/* Groups (27 Dec 2026). Every line here is what the code does: src/lib/rooms.ts, roomDuro.ts and /admin/groups. */}
+        <p>
+          <strong>If you start or join a group:</strong> which groups you are
+          in, what you write there, the places and plans you send, your votes
+          and answers, how far you have read, and whether you turned that
+          group&apos;s notifications off. Everybody in the group sees your name,
+          your photo and what you send, and so does anybody who joins later,
+          because they can read back to the start. A plan you send is a copy,
+          without the name or tastes of whoever you first made it for. If you
+          pay for a group, nobody else in it is told that it is you.
+        </p>
+        <p>
+          The Duro team does not read group chats. When somebody reports a
+          message, the team sees that message, who wrote it and the reason
+          given, and nothing around it. Before a message is passed on, our
+          server checks it against a short list of slurs and threats. That is a
+          list of words, not an AI, and nothing is kept of what it stops. When
+          Duro looks for something in our catalogue and finds nothing, we keep
+          what it searched for and the area, so we know what to add, without
+          who asked or in which group.
+        </p>
         <p>
           <strong>To run the service:</strong> how many assistant messages each
           account has used this month, and how much each request to Anthropic
@@ -185,13 +207,45 @@ export default function PrivacyPage() {
           details are not sent.
         </p>
         <p>
-          Venue facts come from Google Places. Data is stored with Supabase,
-          subscriptions are managed through Apple and RevenueCat, and speaking
-          to Durobot is turned into text by Apple. Nobody else.
+          <strong>In a group</strong>, nothing goes to Anthropic until somebody
+          in it writes @Duro. Then it gets the question, the group&apos;s name
+          and day, the first names of the people in it, and what was said in the
+          two weeks before, up to 40 messages. You are told this before you
+          start or join a group.
+        </p>
+        {/*
+          Google and the rest, 27 Dec 2026. This said "Nobody else" and had
+          stopped being true: the plan check (planCheck.ts, 22 Oct) goes to
+          Google's Gemini, and hosting, notifications and the map's roads were
+          never named. Anything new that receives data belongs in this list.
+        */}
+        <p>
+          <strong>Google</strong> checks plans for us. Before you see a plan,
+          its Gemini AI model may read the occasion, how many people, the
+          budget, the mood, the day and times, and the places and dishes in it,
+          and say if something does not fit. It is never sent your name, who the
+          plan is for, or anything you wrote in your own words. It is
+          Google&apos;s free service, so Google may use what it is sent to
+          improve its products, and its reviewers may read it.
+        </p>
+        <p>
+          <strong>The companies that run parts of Duro for us.</strong> Our
+          server runs on Vercel, and data is stored with Supabase. Subscriptions
+          are managed through Apple, Google, RevenueCat and Paystack.
+          Notifications and app updates are delivered by Expo, and then by Apple
+          or Google; a notification carries the words you see in it, so one from
+          a group carries the start of the message. Speaking to Durobot is
+          turned into text by Apple. Venue facts come from Google Places, which
+          is told nothing about you. The road drawn between the stops of a plan
+          comes from the public OSRM route service, which the app sends the
+          places&apos; positions and nothing else. Nobody else.
         </p>
         <p>
           A plan you share is readable by anyone with the link. That is the point
-          of a share link, so only send it to people you mean to.
+          of a share link, so only send it to people you mean to. A plan sent to
+          a group opens only for the people in it. Anyone with a group&apos;s
+          invite link can see its name, its day and how many people are in it,
+          and can join.
         </p>
         <p>
           When somebody opens a shared plan, we count it, and whether they then
@@ -214,18 +268,22 @@ export default function PrivacyPage() {
         <p>
           Open the app, go to <strong>You</strong>, and choose{" "}
           <strong>Delete account</strong>. Your account, saved plans,
-          conversations, message counts and notification settings are removed
-          immediately. Records of how the app was used stay only against your
+          conversations, reviews, message counts and notification settings are
+          removed immediately, and so is everything you wrote, sent or voted on
+          in a group. Records of how the app was used stay only against your
           phone&apos;s random device identifier, no longer linked to you, and
           reinstalling the app gives the phone a new one. Reports you filed
           about venues stay, with your name detached, because a closed venue is
           still closed.
         </p>
         <p>
-          Deleting your account does not cancel a Duro Pro subscription, because
-          Apple or Google holds it rather than us. Cancel it first: on an iPhone,
-          in Settings, under your name, then Subscriptions; on Android, in the
-          Play Store app, under your profile, then Payments &amp; subscriptions.
+          Deleting your account does not cancel a subscription, to Duro Pro or
+          for a group, because Apple or Google holds it rather than us. Cancel it
+          first: on an iPhone, in Settings, under your name, then Subscriptions;
+          on Android, in the Play Store app, under your profile, then Payments
+          &amp; subscriptions. If you subscribed on our website, cancel it there
+          first, while you can still sign in. A group you were paying for stays
+          there for the others to read, and somebody else can take over paying.
         </p>
         <p>
           If you cannot get into the app, email{" "}
@@ -249,13 +307,16 @@ export default function PrivacyPage() {
         </p>
         <p>
           <strong>Why we may use it.</strong> Your account, saved plans,
-          conversations and subscription: to provide the service you asked for
-          (contract). Sending your words to Anthropic for the assistant and
+          conversations, groups and subscription: to provide the service you
+          asked for (contract). Sending your words to Anthropic for the assistant and
           plan descriptions: your consent, which you can withdraw under{" "}
           <strong>You</strong> at any time. The anonymous record of plan
           requests, counts of shared plans, and message and cost counts: our
           legitimate interest in running Duro fairly and deciding where to add
-          venues, using data that does not say who you are. Records of how the
+          venues, using data that does not say who you are. Checking group
+          messages against a list of words, acting on reports, and having plans
+          checked: our legitimate interest in keeping people safe and plans
+          sensible. Records of how the
           app is used and error reports: our legitimate interest in making the
           app work and better. Weekend ideas: your consent, given and withdrawn
           with the switch in the app.
@@ -263,7 +324,12 @@ export default function PrivacyPage() {
         <p>
           <strong>How long we keep it.</strong> Account data, plans and
           conversations until you delete your account, when they are removed
-          straight away. Location is not stored at all. The request records and
+          straight away. What you write in a group stays until you take it back,
+          delete your account, or the last person leaves and the group is
+          deleted. If you leave a group, what you wrote stays for the others, so
+          take it back first if you would rather it did not. The words of a
+          reported message are kept until the team has decided about it.
+          Location is not stored at all. The request records and
           share counts are kept, because they do not say who anyone is. Records
           of how the app is used and error reports are kept against the random
           device identifier. Reports about venues are kept with your name

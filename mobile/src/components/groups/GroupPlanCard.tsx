@@ -110,7 +110,7 @@ export function GroupPlanCard({
   const c = useTheme();
   const each = plan.people > 1 ? Math.round(plan.total / plan.people) : 0;
   return (
-    <View style={{ alignSelf: "stretch", maxWidth: 340, borderRadius: radius.card, overflow: "hidden", backgroundColor: c.backgroundElement, borderWidth: chosen ? 1.5 : HAIRLINE, borderColor: chosen ? c.accent : c.border }}>
+    <View style={{ width: "100%", maxWidth: 340, borderRadius: radius.card, overflow: "hidden", backgroundColor: c.backgroundElement, borderWidth: chosen ? 1.5 : HAIRLINE, borderColor: chosen ? c.accent : c.border }}>
       <Pressable
         onPress={() => {
           void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);

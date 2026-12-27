@@ -16,11 +16,12 @@ const DOT = 40;
  * in a solid circle and today ringed, instead of the phone's own calendar,
  * which looked like Settings and different again on Android.
  *
- * Days before `min` are faded and cannot be chosen.
+ * Days before `min` are faded and cannot be chosen. With no `value` nothing is
+ * filled in, so today never looks chosen when it is not.
  */
-export function DayCalendar({ value, min, onChange }: { value: string; min: string; onChange: (iso: string) => void }) {
+export function DayCalendar({ value, min, onChange }: { value: string | null; min: string; onChange: (iso: string) => void }) {
   const c = useTheme();
-  const shown = parseISO(value);
+  const shown = parseISO(value ?? min);
   const [year, setYear] = useState(shown.getFullYear());
   const [month, setMonth] = useState(shown.getMonth());
   const floor = parseISO(min);

@@ -13,6 +13,7 @@ import { bookingOf, eventPrice, eventTime, fetchEvent, type EventDetail } from "
 import { startNewPlan } from "../../src/lib/startPlan";
 import { SITE_URL } from "../../src/lib/site";
 import { shareLink } from "../../src/lib/share";
+import { useSendOrShare } from "../../src/components/groups/SendToGroupSheet";
 import { homeBackOption } from "../../src/components/HomeBack";
 import { TicketMark, ticketBrand } from "../../src/components/GaderinMark";
 
@@ -26,6 +27,7 @@ export default function EventPage() {
   const c = useTheme();
   const insets = useSafeAreaInsets();
   const [e, setE] = useState<EventDetail | null | undefined>(undefined);
+  const groups = useSendOrShare();
 
   useEffect(() => {
     let on = true;
@@ -149,11 +151,14 @@ export default function EventPage() {
               kind="plain"
               icon="square.and.arrow.up"
               // A link to the event on Duro!, not its ticket page (owner, 26 Nov 2026).
-              onPress={() => void shareLink(`${e.title}, ${longDate(e.event_date)}${time ? ` at ${time}` : ""}, on Duro!`, `${SITE_URL}/e/${e.id}`)}
+              onPress={() =>
+                groups.offer({ kind: "event", id: e.id, name: e.title }, () => void shareLink(`${e.title}, ${longDate(e.event_date)}${time ? ` at ${time}` : ""}, on Duro!`, `${SITE_URL}/e/${e.id}`))
+              }
             />
           </View>
         </View>
       </ScrollView>
+      {groups.sheet}
     </>
   );
 }

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, View } from "react-native";
 import * as Haptics from "expo-haptics";
 import { router } from "expo-router";
@@ -7,23 +7,52 @@ import { Text } from "../Text";
 import { Symbol } from "../Symbol";
 import { GroupMark } from "./Face";
 import { GUTTER, HAIRLINE, radius, space } from "../../theme";
-import { useTheme } from "../../lib/useTheme";
+import { useIsDark, useTheme } from "../../lib/useTheme";
+import { chooseAction } from "../../lib/actionSheet";
 import { NativeSheet } from "../native/NativeSheet";
 import { canWriteIn, useGroups } from "../../lib/groupList";
 import { newId, peopleCount, say, sharePlan, type ListedRoom } from "../../lib/rooms";
 import { addMessage } from "../../lib/roomLive";
 
-/** What is being sent to a group: a place, an event, or a saved plan. */
-export type Sending = { kind: "venue" | "event"; id: string; name: string } | { kind: "plan"; slug: string; name: string };
+/** What is being sent to a group: a place, an event, a film (by its slug), or a saved plan. */
+export type Sending = { kind: "venue" | "event" | "film"; id: string; name: string } | { kind: "plan"; slug: string; name: string };
 
-/** True when this person has a group they can write in, so "send to a group" is worth offering. */
-export function useHasGroups(): boolean {
+/** One action sheet has to be gone before anything else is presented, or iOS drops the second. */
+const BETWEEN_SHEETS = 380;
+
+/**
+ * The Share button of a place, an event, a film or a plan, for somebody who
+ * is in a group: it asks which first. Everybody else gets the share sheet
+ * straight away, as before, and never sees a word about groups.
+ *
+ * `sheet` goes at the end of the screen.
+ */
+export function useSendOrShare() {
   const { open, rooms } = useGroups();
-  return open && rooms.some(canWriteIn);
+  const dark = useIsDark();
+  const [sending, setSending] = useState<Sending | null>(null);
+  const hasGroup = open && rooms.some(canWriteIn);
+  const offer = useCallback(
+    (what: Sending, share: () => void) => {
+      if (!hasGroup) return share();
+      chooseAction({
+        title: what.name,
+        // The page behind a plan's link leaves the prices out (ItineraryView); a group plans with them.
+        message: what.kind === "plan" ? "A group sees the prices too. A link leaves them out." : undefined,
+        dark,
+        actions: [
+          { text: "Send to a group", onPress: () => void setTimeout(() => setSending(what), BETWEEN_SHEETS) },
+          { text: "Share a link", onPress: () => void setTimeout(share, BETWEEN_SHEETS) },
+        ],
+      });
+    },
+    [hasGroup, dark]
+  );
+  return { offer, sheet: <SendToGroupSheet sending={sending} onClose={() => setSending(null)} /> };
 }
 
 /** Which group to send it to. Every one they can write in, newest first as they come. */
-export function SendToGroupSheet({ sending, onClose }: { sending: Sending | null; onClose: () => void }) {
+function SendToGroupSheet({ sending, onClose }: { sending: Sending | null; onClose: () => void }) {
   const c = useTheme();
   const insets = useSafeAreaInsets();
   const { rooms } = useGroups();
@@ -37,7 +66,10 @@ export function SendToGroupSheet({ sending, onClose }: { sending: Sending | null
     void Haptics.selectionAsync();
     setBusy(room.id);
     setError(null);
-    const r = sending.kind === "plan" ? await sharePlan(room.id, sending.slug, newId()) : await say(room.id, { client_id: newId(), body: "", ...(sending.kind === "venue" ? { venue_id: sending.id } : { event_id: sending.id }) });
+    const r =
+      sending.kind === "plan"
+        ? await sharePlan(room.id, sending.slug, newId())
+        : await say(room.id, { client_id: newId(), body: "", [sending.kind === "venue" ? "venue_id" : sending.kind === "event" ? "event_id" : "film_slug"]: sending.id });
     setBusy(null);
     if (!r.ok) return setError(r.message);
     addMessage(room.id, r.message);

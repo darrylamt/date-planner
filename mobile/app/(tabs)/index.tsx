@@ -22,10 +22,14 @@ import { HeardFromCard } from "../../src/components/HeardFromCard";
 import { Body, Display, KenteBand, LookScreen } from "../../src/components/look";
 import { DurobotOrb } from "../../src/components/redesign/DurobotOrb";
 import { TripsHome } from "../../src/components/redesign/TripsHome";
+import { GroupsHome } from "../../src/components/groups/GroupsHome";
+import { useGroups } from "../../src/lib/groupList";
 import { FIREWORKS, GIFTS, useSeason, type SeasonDay } from "../../src/lib/season";
 import { CandyCaneBand, ChristmasCard, festiveInk, Snowfall } from "../../src/components/season/Christmas";
 import { useBurst } from "../../src/components/Burst";
 import { useShake } from "../../src/lib/shake";
+
+type Mode = "outings" | "trips" | "groups";
 
 /** Set once the first plan is saved; "How it works" is only for people who have not planned yet. */
 const FIRST_SAVE_KEY = "duro.firstSave.v1";
@@ -54,7 +58,11 @@ export default function Home() {
   const look = useLook();
   const c = look.colors;
   const insets = useSafeAreaInsets();
-  const [mode, setMode] = useState<"outings" | "trips">("outings");
+  const [picked, setMode] = useState<Mode>("outings");
+  // Groups are there for whoever they are open to, and nobody else sees the word (groupList.ts).
+  const { open: groupsOpen, rooms } = useGroups();
+  const mode: Mode = picked === "groups" && !groupsOpen ? "outings" : picked;
+  const unread = rooms.some((r) => r.unread > 0 && !r.muted && !r.archived);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [me, setMe] = useState<{ avatarUrl: string | null; initial: string } | null>(null);
   const [pro, setPro] = useState(false);
@@ -164,6 +172,14 @@ export default function Home() {
               ) : (
                 "Where to tonight?"
               )
+            ) : mode === "groups" ? (
+              christmas ? (
+                <>
+                  Who&apos;s <RNText style={{ color: ink.red }}>coming?</RNText>
+                </>
+              ) : (
+                "Who's coming?"
+              )
             ) : christmas ? (
               <>
                 Where are you <RNText style={{ color: ink.red }}>headed?</RNText>
@@ -173,11 +189,13 @@ export default function Home() {
             )}
           </Display>
 
-          <Segmented value={mode} onChange={setMode} />
+          <Segmented value={mode} onChange={setMode} groups={groupsOpen} unread={unread} />
 
           {mode === "trips" ? (
             // Trips: the researched places and the server's trip engine (TripsHome, /api/trip/generate).
             <TripsHome />
+          ) : mode === "groups" ? (
+            <GroupsHome />
           ) : (
             <>
               {/* In season the gingerbread card is the Plan a night card. */}
@@ -357,14 +375,15 @@ export default function Home() {
   );
 }
 
-function Segmented({ value, onChange }: { value: "outings" | "trips"; onChange: (v: "outings" | "trips") => void }) {
+function Segmented({ value, onChange, groups, unread }: { value: Mode; onChange: (v: Mode) => void; groups: boolean; unread: boolean }) {
   const look = useLook();
-  const option = (id: "outings" | "trips", label: string) => {
+  const option = (id: Mode, label: string, mark = false) => {
     const on = value === id;
     return (
       <Pressable
         key={id}
         accessibilityRole="button"
+        accessibilityLabel={mark ? `${label}, new messages` : label}
         accessibilityState={{ selected: on }}
         onPress={() => {
           void Haptics.selectionAsync();
@@ -374,13 +393,17 @@ function Segmented({ value, onChange }: { value: "outings" | "trips"; onChange: 
           height: 34,
           paddingHorizontal: 18,
           borderRadius: 17,
-          justifyContent: "center",
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 6,
           backgroundColor: on ? look.third : "transparent",
         }}
       >
         <Body size={14} weight={on ? "700" : "600"} color={on ? look.onThird : look.colors.text}>
           {label}
         </Body>
+        {/* Something has been said that they have not seen; the count is on the group itself. */}
+        {mark ? <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: on ? look.onThird : look.colors.accent }} /> : null}
       </Pressable>
     );
   };
@@ -388,6 +411,7 @@ function Segmented({ value, onChange }: { value: "outings" | "trips"; onChange: 
     <View style={{ flexDirection: "row", alignSelf: "flex-start", padding: 3, borderRadius: 20, borderWidth: 1, borderColor: look.tileEdge }}>
       {option("outings", "Outings")}
       {option("trips", "Trips")}
+      {groups ? option("groups", "Groups", unread) : null}
     </View>
   );
 }

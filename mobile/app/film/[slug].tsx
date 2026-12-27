@@ -18,6 +18,7 @@ import { useLook } from "../../src/lib/appearance";
 import { time12 } from "../../src/lib/format";
 import { startNewPlan } from "../../src/lib/startPlan";
 import { shareLink } from "../../src/lib/share";
+import { useSendOrShare } from "../../src/components/groups/SendToGroupSheet";
 import { SITE_URL } from "../../src/lib/site";
 import { dayName, likelyShowing, outingRound, runtime, shortTime, useFilms, type FilmShowing } from "../../src/lib/films";
 
@@ -38,6 +39,7 @@ export default function FilmPage() {
   const { width } = useWindowDimensions();
   const { on, failed, retry } = useFilms();
   const film = on?.films.find((f) => f.slug === slug) ?? null;
+  const groups = useSendOrShare();
 
   // The showing they tapped; until then, the one most people would want.
   const [tapped, setTapped] = useState<string | null>(null);
@@ -103,7 +105,8 @@ export default function FilmPage() {
     const { start, hours } = outingRound(film, picked, cinema?.lead_mins);
     void startNewPlan(undefined, "film", { date: picked.date, start, hours, film: film.slug, showing: picked.id });
   };
-  const share = () => void shareLink(`${film.title}, at the cinema in Accra, on Duro!`, `${SITE_URL}/film/${film.slug}`);
+  const share = () =>
+    groups.offer({ kind: "film", id: film.slug, name: film.title }, () => void shareLink(`${film.title}, at the cinema in Accra, on Duro!`, `${SITE_URL}/film/${film.slug}`));
 
   const facts = [
     ...(runtime(film.mins) ? [{ icon: "clock" as const, text: runtime(film.mins)! }] : []),
@@ -287,6 +290,7 @@ export default function FilmPage() {
           {film.url ? <Button title="Book seats" kind="gray" onPress={() => void Linking.openURL(film.url!)} style={{ flex: 1 }} /> : null}
         </View>
       </ActionBar>
+      {groups.sheet}
     </View>
   );
 }

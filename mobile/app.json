@@ -66,11 +66,13 @@
             { "scheme": "https", "host": "www.duroplans.com", "pathPrefix": "/place/" },
             { "scheme": "https", "host": "www.duroplans.com", "pathPrefix": "/guide/" },
             { "scheme": "https", "host": "www.duroplans.com", "pathPrefix": "/film/" },
+            { "scheme": "https", "host": "www.duroplans.com", "pathPrefix": "/g/" },
             { "scheme": "https", "host": "duroplans.com", "pathPrefix": "/v/" },
             { "scheme": "https", "host": "duroplans.com", "pathPrefix": "/e/" },
             { "scheme": "https", "host": "duroplans.com", "pathPrefix": "/place/" },
             { "scheme": "https", "host": "duroplans.com", "pathPrefix": "/guide/" },
-            { "scheme": "https", "host": "duroplans.com", "pathPrefix": "/film/" }
+            { "scheme": "https", "host": "duroplans.com", "pathPrefix": "/film/" },
+            { "scheme": "https", "host": "duroplans.com", "pathPrefix": "/g/" }
           ],
           "category": ["BROWSABLE", "DEFAULT"]
         }

@@ -34,7 +34,8 @@ export async function GET(req: Request) {
   ]);
   const people = count ?? 0;
   return yes({
-    group: { name: room.name, lifespan: room.lifespan, event_date: room.event_date, people },
+    // The start of its id, which opens nothing: the app gives the group its colour from it.
+    group: { name: room.name, mark: room.id.slice(0, 8), lifespan: room.lifespan, event_date: room.event_date, people },
     // In it already: the app opens it instead of asking.
     room: mine ? room.id : null,
     signedIn: Boolean(me),
