@@ -73,13 +73,15 @@ export function ProSheet({
       return;
     }
     setBusy(true);
-    const found = await restore();
+    // Three answers, all of them words: read as yes or no, every one of them was "Restored." until 27 Dec 2026.
+    const result = await restore();
     setBusy(false);
-    if (found) {
+    if (result === "restored") {
       setNote("Restored.");
       onPurchased();
     } else {
-      setNote(`No subscription found on this ${STORE_ACCOUNT}.`);
+      // This page is only for somebody who has Pro: theirs came another way, and stays.
+      setNote(result === "nothing" ? `No subscription found on this ${STORE_ACCOUNT}. You still have Duro Pro.` : "Could not reach the store just now.");
     }
   }
 
