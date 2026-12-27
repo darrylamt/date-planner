@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { requireStaff } from "@/lib/adminAuth";
 
 /**
@@ -15,6 +16,15 @@ const bodySchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("unlink"), slug: z.string().min(1).max(200) }),
   z.object({ action: z.literal("dismiss"), slug: z.string().min(1).max(200), dismissed: z.boolean() }),
 ]);
+
+/** Its dates to come change now, not at 3am: a wrong venue, or something not for Duro, should not be planned tonight. */
+async function datesOf(db: SupabaseClient, slug: string, change: { is_active: false } | { venue_id: string; area_id: string }) {
+  await db
+    .from("events")
+    .update(change)
+    .like("external_key", `gaderin:${slug.replace(/[%_\\]/g, "\\$&")}:%`)
+    .gte("event_date", new Date().toISOString().slice(0, 10));
+}
 
 export async function POST(req: Request) {
   const parsed = bodySchema.safeParse(await req.json().catch(() => null));
@@ -64,6 +74,7 @@ export async function POST(req: Request) {
       .update({ venue_id: venue.id, area_id: venue.area_id, dismissed: false })
       .eq("slug", body.slug);
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    await datesOf(supabase, body.slug, { venue_id: venue.id, area_id: venue.area_id });
     await log(venue.id, { linked_to: venue.id, ...(venue.is_active ? {} : { switched_venue_on: true }) });
     return NextResponse.json({ ok: true });
   }
@@ -71,18 +82,14 @@ export async function POST(req: Request) {
   if (body.action === "unlink") {
     const { error } = await supabase.from("gaderin_activities").update({ venue_id: null }).eq("slug", body.slug);
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-    // Its future dates come off now, not at 3am: a wrong venue should not be planned tonight.
-    await supabase
-      .from("events")
-      .update({ is_active: false })
-      .like("external_key", `gaderin:${body.slug}:%`)
-      .gte("event_date", new Date().toISOString().slice(0, 10));
+    await datesOf(supabase, body.slug, { is_active: false });
     await log(null, { unlinked: true });
     return NextResponse.json({ ok: true });
   }
 
   const { error } = await supabase.from("gaderin_activities").update({ dismissed: body.dismissed }).eq("slug", body.slug);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (body.dismissed) await datesOf(supabase, body.slug, { is_active: false });
   await log(null, { dismissed: body.dismissed });
   return NextResponse.json({ ok: true });
 }

@@ -1044,6 +1044,8 @@ a.adm-row > svg:last-child { color: var(--a-muted); }
 .admin button:disabled,
 .admin .btn:disabled,
 .admin .btn2:disabled { opacity: 0.5; cursor: not-allowed; }
+/* Nothing to do yet: quiet, or twenty of them down a list look like twenty things to press. */
+.admin .btn:disabled:not([data-busy]) { background: #efeae4 !important; color: #857b73 !important; box-shadow: none; opacity: 1; }
 .admin button:focus-visible,
 .admin a:focus-visible,
 .admin [role="button"]:focus-visible {
@@ -1164,6 +1166,16 @@ a.adm-row > svg:last-child { color: var(--a-muted); }
 
 /* Where a file goes in. */
 .adm-drop { border: 1.5px dashed #d9d4ce; border-radius: 14px; background: #fdfcfa; padding: 16px; }
+
+/* What a box offers as you type in it. */
+.adm-pop { position: absolute; z-index: 25; top: calc(100% + 5px); left: 0; right: 0; min-width: 260px; max-height: 340px; overflow: auto; border: 1px solid var(--a-line); border-radius: 12px; background: var(--a-surface); box-shadow: var(--a-shadow-lg); padding: 5px; }
+.adm-pop-line { display: flex; width: 100%; flex-direction: column; border-radius: 8px; padding: 6px 10px; font-size: 14px; line-height: 1.35; text-align: left; }
+.adm-pop-line:hover,
+.adm-pop-line[aria-selected="true"] { background: var(--a-sunken); }
+.adm-pop-line:disabled { opacity: 0.55; }
+.adm-pop-say { padding: 7px 10px; color: var(--a-muted); font-size: 13px; }
+.adm-pop-last { display: flex; width: 100%; align-items: center; gap: 7px; border-radius: 8px; padding: 9px 10px; color: var(--a-accent); font-size: 13.5px; font-weight: 600; text-align: left; }
+.adm-pop-last:hover { background: var(--a-sunken); }
 
 /* A picture, or the place for one. */
 .adm-thumb { display: flex; width: 116px; height: 86px; flex-shrink: 0; flex-direction: column; align-items: center; justify-content: center; gap: 5px; overflow: hidden; border: 1px solid var(--a-line); border-radius: 11px; background: var(--a-sunken); color: var(--a-muted); font-size: 12.5px; font-weight: 600; }

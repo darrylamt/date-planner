@@ -94,11 +94,11 @@ export function forgetCounts() {
   }
 }
 
-// ── Venue names, for the search ─────────────────────────────────────────
+// ── Venue names, for the search and for choosing a venue ────────────────
 
 let names: Promise<PaletteVenue[]> | null = null;
 
-/** Every venue's name, asked for once, when the search is first opened. */
+/** Every venue's name, asked for once, when the search or a venue box is first opened. */
 export function venueNames(): Promise<PaletteVenue[]> {
   names ??= fetch("/api/admin/venue-names", { headers: QUIET })
     .then((r) => (r.ok ? r.json() : Promise.reject(new Error("not allowed"))))
@@ -107,6 +107,11 @@ export function venueNames(): Promise<PaletteVenue[]> {
       return [];
     });
   return names;
+}
+
+/** One just added from Google, so every other box finds it too. */
+export function addVenueName(v: PaletteVenue) {
+  names = venueNames().then((all) => (all.some((x) => x.id === v.id) ? all : [...all, v]));
 }
 
 // ── Where the last click is going ───────────────────────────────────────

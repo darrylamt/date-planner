@@ -7,25 +7,22 @@ import type { LoggedStop } from "@/lib/mealChecks";
 
 export const dynamic = "force-dynamic";
 
-type EventLine = {
+type Row = {
   id: string;
   title: string;
   event_date: string;
   start_time: string | null;
   venue_id: string | null;
-  area_id: string | null;
   cost_ghs: number | null;
   is_activity: boolean | null;
-  image_url: string | null;
-  source_url: string | null;
-  booking_url: string | null;
-  organiser_name: string | null;
+  external_key: string | null;
+  areas: { name: string } | null;
+  venues: (StatusVenue & { name: string; area_id: string; areas: { name: string } | null }) | null;
 };
 
 /**
- * Events without plans (owner, 18 Dec 2026): the month's events no plan can
- * include, each with why and the fix, and the ones plans could include but
- * none has yet.
+ * The month's events no plan can include, each with its fix, and the ones
+ * plans could include but none has yet (owner, 18 Dec 2026).
  *
  * "In a plan" is counted from what plans were made, not saved: plan_demand
  * logs every plan's stops (0097), and an event's stop carries the event's
@@ -37,26 +34,21 @@ export default async function EventsWithoutPlansPage() {
   const today = new Date().toISOString().slice(0, 10);
   const until = new Date(Date.now() + EVENT_PLAN_DAYS * 86400000).toISOString().slice(0, 10);
 
-  const [events, venues, { data: areas }, stats, logged] = await Promise.all([
-    fetchAllRows<EventLine>((a, b) =>
-      db
-        .from("events")
-        .select("id, title, event_date, start_time, venue_id, area_id, cost_ghs, is_activity, image_url, source_url, booking_url, organiser_name")
-        .eq("is_active", true)
-        .gte("event_date", today)
-        .lte("event_date", until)
-        .order("event_date")
-        .order("id")
-        .range(a, b)
+  const [events, stats, logged] = await Promise.all([
+    fetchAllRows<Row>(
+      (a, b) =>
+        db
+          .from("events")
+          .select(
+            "id, title, event_date, start_time, venue_id, cost_ghs, is_activity, external_key, areas(name), venues(id, name, area_id, type, is_active, is_free, business_status, avg_cost_per_person_ghs, price_source, entry_fee_ghs, menu_shared_from, areas(name))"
+          )
+          .eq("is_active", true)
+          .gte("event_date", today)
+          .lte("event_date", until)
+          .order("event_date")
+          .order("id")
+          .range(a, b) as never
     ),
-    fetchAllRows<StatusVenue & { name: string; area_id: string }>((a, b) =>
-      db
-        .from("venues")
-        .select("id, name, area_id, type, is_active, is_free, business_status, avg_cost_per_person_ghs, price_source, entry_fee_ghs, menu_shared_from")
-        .order("id")
-        .range(a, b)
-    ),
-    db.from("areas").select("id, name"),
     menuStats(),
     fetchAllRows<{ plan_date: string; orders: LoggedStop[] | null }>((a, b) =>
       db
@@ -70,9 +62,6 @@ export default async function EventsWithoutPlansPage() {
         .range(a, b)
     ).catch(() => [] as { plan_date: string; orders: LoggedStop[] | null }[]),
   ]);
-
-  const venueById = new Map(venues.map((v) => [v.id, v]));
-  const areaName = new Map((areas ?? []).map((a: { id: string; name: string }) => [a.id, a.name]));
   const hasMenu = (id: string) => (stats.get(id)?.items ?? 0) > 0;
 
   // Plans that used each event: its date, its venue, its title.
@@ -84,50 +73,39 @@ export default async function EventsWithoutPlansPage() {
       used.set(k, (used.get(k) ?? 0) + 1);
     }
 
+  // A line for each event, whatever number of dates it runs on: a fix goes to all of them.
   const repeating = repeatingKeys(events);
-  const rows: UnplannedRow[] = events
-    .map((e) => {
-      const venue = e.venue_id ? venueById.get(e.venue_id) : undefined;
-      const reason = eventPlanReason(e, venue, hasMenu);
-      return {
-        id: e.id,
-        title: e.title,
-        date: e.event_date,
-        time: e.start_time ? e.start_time.slice(0, 5) : null,
-        venueId: venue?.id ?? null,
-        venueName: venue?.name ?? null,
-        area: (venue ? areaName.get(venue.area_id) : e.area_id ? areaName.get(e.area_id) : undefined) ?? null,
-        cost: e.cost_ghs == null ? null : Number(e.cost_ghs),
-        reason,
-        repeating: repeating.has(repeatKey(e)),
-        activity: Boolean(e.is_activity),
-        plans: e.venue_id ? (used.get(`${e.event_date}|${e.venue_id}|${e.title.trim().toLowerCase()}`) ?? 0) : 0,
-        image: e.image_url,
-        link: e.source_url || e.booking_url,
-        organiser: e.organiser_name,
-      };
-    })
-    /*
-     * Repeating events only when something needs fixing: Gaderin lists
-     * thirty-odd standing activities a day, and every one would be "in no
-     * plan yet" every day.
-     */
-    .filter((r) => r.reason !== "ok" || !r.repeating);
+  const lines = new Map<string, UnplannedRow>();
+  for (const e of events) {
+    const reason = eventPlanReason(e, e.venues, hasMenu);
+    // Repeating ones only when something is wrong: Gaderin lists thirty-odd
+    // standing activities a day, and each would be "in no plan yet" every day.
+    if (reason === "ok" && repeating.has(repeatKey(e))) continue;
+    const plans = e.venue_id ? (used.get(`${e.event_date}|${e.venue_id}|${e.title.trim().toLowerCase()}`) ?? 0) : 0;
+    const key = `${repeatKey(e)}|${reason}|${plans > 0}`;
+    const line = lines.get(key);
+    if (line) {
+      line.more += 1;
+      line.plans += plans;
+      continue;
+    }
+    const v = e.venues;
+    const [source, ...slug] = (e.external_key ?? "").split(":");
+    lines.set(key, {
+      id: e.id,
+      title: e.title,
+      date: e.event_date,
+      time: e.start_time?.slice(0, 5) ?? null,
+      more: 0,
+      venue: v ? { id: v.id, name: v.name, area: v.areas?.name ?? null, area_id: v.area_id } : null,
+      area: v?.areas?.name ?? e.areas?.name ?? null,
+      cost: e.cost_ghs == null ? null : Number(e.cost_ghs),
+      reason,
+      activity: Boolean(e.is_activity),
+      plans,
+      gaderin: source === "gaderin" ? slug.slice(0, -1).join(":") : null,
+    });
+  }
 
-  const venueList = venues
-    .filter((v) => v.is_active && v.type !== "stay")
-    .map((v) => ({ id: v.id, name: v.name, area_id: v.area_id }))
-    .sort((a, b) => a.name.localeCompare(b.name));
-
-  return (
-    <div>
-      <h1 className="font-display text-[24px] font-bold">Events without plans</h1>
-      <p className="mt-1 max-w-[720px] text-[14px] text-mutedbrown">
-        The next {EVENT_PLAN_DAYS} days. First the events no plan can include, with what to fix; then the ones plans could
-        include but none has yet, counted from every plan made for that day ({logged.length} so far, the team&apos;s left
-        out). Repeating events only show here when they need a fix.
-      </p>
-      <EventsWithoutPlans rows={rows} venues={venueList} areaNames={Object.fromEntries(areaName)} />
-    </div>
-  );
+  return <EventsWithoutPlans rows={[...lines.values()]} />;
 }

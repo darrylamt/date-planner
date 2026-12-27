@@ -10,7 +10,7 @@ import { PlacesLookup } from "@/components/admin/PlacesLookup";
 import { bandFromPriceLevel, cityOf, matchArea, neighbourhoodOf, venueTypeFromPlace } from "@/lib/places";
 import type { AreaForMatch, AreaMatch, PlaceDetails } from "@/lib/places";
 import { AdminIcon } from "./AdminIcon";
-import { Field, FieldGroup } from "./Field";
+import { Choices, Field, FieldGroup, Tick } from "./Field";
 import { HoursEditor } from "./HoursEditor";
 import { SaveBar } from "./SaveBar";
 import { cameFrom, useUnsaved } from "./adminLive";
@@ -988,29 +988,6 @@ export function VenueForm({
       </SaveBar>
 
       {toast && <Toast message={toast} />}
-    </div>
-  );
-}
-
-/** A box to tick, the height of the fields beside it. */
-function Tick({ checked, onChange, children }: { checked: boolean; onChange: (on: boolean) => void; children: React.ReactNode }) {
-  return (
-    <label className="flex min-h-[38px] w-fit cursor-pointer items-center gap-2.5 text-[14px]">
-      <input type="checkbox" className="h-[17px] w-[17px]" checked={checked} onChange={(e) => onChange(e.target.checked)} />
-      {children}
-    </label>
-  );
-}
-
-/** Any of a few, pressed on and off. */
-function Choices({ options, on, onToggle }: { options: { id: string; label: string }[]; on: string[]; onToggle: (id: string) => void }) {
-  return (
-    <div className="adm-pills">
-      {options.map((o) => (
-        <button key={o.id} type="button" className="adm-pill" aria-pressed={on.includes(o.id)} onClick={() => onToggle(o.id)}>
-          {o.label}
-        </button>
-      ))}
     </div>
   );
 }

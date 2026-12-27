@@ -37,11 +37,11 @@ export function AdminHead({ access }: { access: Access }) {
   const place = placeOf(at, sections);
   const page = place?.page;
 
-  // On a phone the tabs run off the side: bring the one in use into view.
+  // On a phone the tabs run off the side: bring the one in use into view, and again once the numbers have widened them.
   useEffect(() => {
     const el = strip.current?.querySelector<HTMLElement>('[aria-current="page"]');
     if (el && strip.current) strip.current.scrollTo({ left: el.offsetLeft - strip.current.clientWidth / 2 + el.clientWidth / 2 });
-  }, [page?.href]);
+  }, [page?.href, counts]);
 
   if (!place || !page) return null;
   const tabs = tabsOf(place.section);

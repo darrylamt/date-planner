@@ -1,92 +1,68 @@
 import { adminDataClient } from "@/lib/adminAuth";
-import { fetchAllRows } from "@/lib/fetchAll";
 import { GaderinActivities, type GaderinRow } from "@/components/admin/GaderinActivities";
+import { dayLabel } from "@/components/admin/eventWords";
+import { gaderinStillOn } from "@/lib/gaderinOn";
+import { fetchAllRows } from "@/lib/fetchAll";
 
 export const dynamic = "force-dynamic";
 
-const DAYS: Record<string, string> = {
-  monday: "Mon",
-  tuesday: "Tue",
-  wednesday: "Wed",
-  thursday: "Thu",
-  friday: "Fri",
-  saturday: "Sat",
-  sunday: "Sun",
+type Row = {
+  slug: string;
+  url: string;
+  title: string | null;
+  host_name: string | null;
+  location: string | null;
+  price_ghs: number | null;
+  image_url: string | null;
+  dismissed: boolean | null;
+  is_recurring: boolean;
+  recurrence: { day: string }[] | null;
+  event_date: string | null;
+  start_time: string | null;
+  scraped_at: string;
+  venues: { id: string; name: string; area_id: string; areas: { name: string } | null } | null;
 };
 
-/** "Weekly, Mon, Tue, Thu" or "Sat 11 Oct 2026", as Gaderin holds it. */
-function whenOf(a: { is_recurring: boolean; recurrence: { day: string }[] | null; event_date: string | null; start_time: string | null }): string {
+const WEEK = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+/** "Every Mon, Thu", "Every day" or "Sat 2 Jan, 19:00". */
+function whenOf(a: Row): string {
   if (a.is_recurring && a.recurrence?.length) {
-    return `Weekly, ${a.recurrence.map((r) => DAYS[r.day?.toLowerCase()] ?? r.day).join(", ")}`;
+    const on = WEEK.filter((d) => a.recurrence!.some((r) => (r.day ?? "").toLowerCase().startsWith(d.toLowerCase())));
+    return on.length === 7 ? "Every day" : `Every ${on.join(", ")}`;
   }
-  if (!a.event_date) return "No date";
-  const d = new Date(`${a.event_date}T12:00:00Z`);
-  const past = a.event_date < new Date().toISOString().slice(0, 10);
-  return `${d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })}${a.start_time ? ` ${a.start_time}` : ""}${past ? " (past)" : ""}`;
+  return a.event_date ? [dayLabel(a.event_date), a.start_time?.slice(0, 5)].filter(Boolean).join(", ") : "";
 }
 
-/**
- * Activities read from Gaderin each night (scripts/scrape-gaderin.ts) that
- * still need a Duro venue, and the ones that have one.
- */
+/** What thegaderin.com has on that is still to come, read each night (scripts/scrape-gaderin.ts). */
 export default async function AdminGaderinPage() {
-  const supabase = await adminDataClient(["events"]);
-
-  const [activities, venues] = await Promise.all([
-    fetchAllRows<any>((from, to) =>
-      supabase
-        .from("gaderin_activities")
-        .select("slug,url,title,host_name,location,category,price_ghs,image_url,venue_id,dismissed,is_recurring,recurrence,event_date,start_time,scraped_at")
-        .eq("is_active", true)
-        .order("title")
-        .range(from, to)
+  const db = await adminDataClient(["events"]);
+  const [activities, { data: last }] = await Promise.all([
+    fetchAllRows<Row>(
+      (from, to) =>
+        db
+          .from("gaderin_activities")
+          .select("slug, url, title, host_name, location, price_ghs, image_url, dismissed, is_recurring, recurrence, event_date, start_time, venues(id, name, area_id, areas(name))")
+          .eq("is_active", true)
+          .or(gaderinStillOn())
+          .order("event_date", { nullsFirst: false })
+          .order("slug")
+          .range(from, to) as never
     ),
-    /*
-     * Switched-off places too, marked: most were switched off for having no
-     * price of their own, and a Gaderin event brings its own. Permanently
-     * closed ones stay out; there is no door to send anybody to.
-     */
-    fetchAllRows<any>((from, to) =>
-      supabase.from("venues").select("id,name,is_active,business_status,areas(name)").order("name").range(from, to)
-    ),
+    db.from("gaderin_activities").select("scraped_at").order("scraped_at", { ascending: false }).limit(1).maybeSingle(),
   ]);
 
-  const linkable = venues.filter((v: any) => v.business_status !== "CLOSED_PERMANENTLY");
-  const venueName = new Map(venues.map((v: any) => [v.id, v.name as string]));
-  const rows: GaderinRow[] = activities.map((a: any) => ({
+  const rows: GaderinRow[] = activities.map((a) => ({
     slug: a.slug,
     url: a.url,
     title: a.title ?? a.slug,
     host: a.host_name,
     location: a.location,
-    category: a.category,
     price: a.price_ghs == null ? null : Number(a.price_ghs),
     when: whenOf(a),
     image: a.image_url,
-    venueId: a.venue_id,
-    venueName: a.venue_id ? venueName.get(a.venue_id) ?? "A venue no longer listed" : null,
+    venue: a.venues ? { id: a.venues.id, name: a.venues.name, area: a.venues.areas?.name ?? null, area_id: a.venues.area_id } : null,
     dismissed: Boolean(a.dismissed),
   }));
-  const lastRun = activities.reduce((m: string, a: any) => (a.scraped_at > m ? a.scraped_at : m), "");
-
-  return (
-    <div>
-      <h1 className="font-display text-[24px] font-bold">Gaderin</h1>
-      <p className="mt-1 max-w-[720px] text-[14px] text-mutedbrown">
-        Activities read from thegaderin.com every night at 03:00. Ones placed at a Duro venue become dated events the
-        planner can use, booked on Gaderin: the next two weeks of a weekly one, or the date of a one-off. Link the rest
-        to the venue they happen at, or set them aside when Duro cannot use them. Links show up as events after the
-        next nightly run. A switched-off place can be linked too, and linking switches it back on: the event is its
-        price, so without one of its own it still only appears in plans through its events.
-        {lastRun ? ` Last read ${new Date(lastRun).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" })} (Accra).` : " Not read yet."}
-      </p>
-      <GaderinActivities
-        rows={rows}
-        venues={linkable.map((v: any) => ({
-          id: v.id,
-          label: `${v.name}${v.areas?.name ? ` (${v.areas.name})` : ""}${v.is_active ? "" : " (switched off)"}`,
-        }))}
-      />
-    </div>
-  );
+  return <GaderinActivities rows={rows} lastRead={(last as { scraped_at: string } | null)?.scraped_at ?? null} />;
 }

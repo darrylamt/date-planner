@@ -10,7 +10,10 @@ export interface PaletteVenue {
   id: string;
   name: string;
   area: string | null;
+  area_id: string;
   active: boolean;
+  /** A place to stay: for trips, never where an event is. */
+  stay?: true;
 }
 
 type Item = { key: string; section: string; label: string; sub?: string; icon: IconName; href: string; haystack: string };

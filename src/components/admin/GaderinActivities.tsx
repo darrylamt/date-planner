@@ -1,11 +1,16 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { safeHref } from "@/lib/safeHref";
-import { Pager, SearchBox, usePagedRows } from "./TableControls";
 import { fold } from "@/lib/fold";
-import { PlaceAdder } from "./PlaceAdder";
+import { safeHref } from "@/lib/safeHref";
+import { AdminIcon } from "./AdminIcon";
+import { ago } from "./Card";
+import { Pills, useParam } from "./Pills";
+import { Pager, SearchBox, usePagedRows } from "./TableControls";
+import { VenueBox, type Place } from "./VenueBox";
+import { ticketLabel } from "./eventWords";
+import { Bar, Empty } from "./ui";
 
 export interface GaderinRow {
   slug: string;
@@ -13,224 +18,129 @@ export interface GaderinRow {
   title: string;
   host: string | null;
   location: string | null;
-  category: string | null;
   price: number | null;
   when: string;
   image: string | null;
-  venueId: string | null;
-  venueName: string | null;
+  venue: Place | null;
   dismissed: boolean;
 }
 
-export interface VenueChoice {
-  id: string;
-  label: string;
+const FILTERS: { id: string; label: string; empty: string; test: (r: GaderinRow) => boolean }[] = [
+  { id: "waiting", label: "Needs a venue", empty: "Every one has its venue.", test: (r) => !r.dismissed && !r.venue },
+  { id: "linked", label: "Linked", empty: "None yet.", test: (r) => !r.dismissed && Boolean(r.venue) },
+  { id: "dismissed", label: "Not for Duro!", empty: "None.", test: (r) => r.dismissed },
+];
+
+/** Gaderin's activities, each put at its venue by hand where the nightly read could not tell. */
+export function GaderinActivities({ rows, lastRead }: { rows: GaderinRow[]; lastRead: string | null }) {
+  const [picked, pick] = useParam("show", "waiting");
+  /** Opened from one event's page: only that one. */
+  const [one, setOne] = useParam("one", "");
+  const filter = FILTERS.find((f) => f.id === picked) ?? FILTERS[0];
+  const single = one ? rows.find((r) => r.slug === one) : undefined;
+  const list = usePagedRows(single ? [single] : rows.filter(filter.test), (r, n) => [r.title, r.host, r.location, r.venue?.name].some((s) => fold(s ?? "").includes(n)), undefined, filter.id);
+
+  return (
+    <>
+      <Bar
+        end={
+          lastRead ? (
+            <span className="text-[13px] text-mutedbrown" suppressHydrationWarning>
+              Last read {ago(lastRead)}
+            </span>
+          ) : null
+        }
+      >
+        {single ? (
+          <button type="button" className="adm-pill" aria-pressed="true" aria-label={`Only ${single.title}. Show the rest`} onClick={() => setOne("")}>
+            {single.title} <AdminIcon name="x" size={14} />
+          </button>
+        ) : (
+          <>
+            <SearchBox value={list.query} onChange={list.setQuery} placeholder="Activity, host or place" />
+            <Pills
+              options={FILTERS.map((f) => ({ id: f.id, label: f.label, n: rows.filter(f.test).length }))}
+              current={filter.id}
+              onPick={(id) => {
+                pick(id);
+                list.goTo(0);
+              }}
+            />
+          </>
+        )}
+      </Bar>
+      {list.total ? (
+        <div className="adm-list !overflow-visible">
+          {list.pageRows.map((r) => (
+            <Activity key={`${r.slug} ${r.venue?.id ?? ""} ${r.dismissed}`} row={r} />
+          ))}
+        </div>
+      ) : (
+        <Empty icon={list.query ? "search" : "check"}>{list.query ? `Nothing here matches “${list.query}”.` : filter.empty}</Empty>
+      )}
+      <Pager {...list.pager} unit={list.total === 1 ? "activity" : "activities"} />
+    </>
+  );
 }
 
-type Tab = "waiting" | "linked" | "dismissed";
-
-/**
- * Gaderin's activities, placed at Duro venues by hand where the scraper could
- * not tell. A linked activity becomes dated events at the next daily run;
- * one Duro cannot use (another town, a place we do not list) is set aside so
- * the queue holds only what is worth an admin's minute.
- */
-export function GaderinActivities({ rows, venues }: { rows: GaderinRow[]; venues: VenueChoice[] }) {
+function Activity({ row: r }: { row: GaderinRow }) {
   const router = useRouter();
-  const [tab, setTab] = useState<Tab>("waiting");
-  const [picked, setPicked] = useState<Record<string, string>>({});
-  const [busy, setBusy] = useState<string | null>(null);
+  const [venue, setVenue] = useState(r.venue);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const byLabel = useMemo(() => new Map(venues.map((v) => [v.label.toLowerCase(), v.id])), [venues]);
-  const inTab = rows.filter((r) =>
-    tab === "dismissed" ? r.dismissed : tab === "linked" ? !r.dismissed && r.venueId : !r.dismissed && !r.venueId
-  );
-  const paged = usePagedRows(inTab, (r, n) =>
-    [r.title, r.host, r.location, r.category, r.venueName].some((s) => fold(s ?? "").includes(n))
-  );
-  const counts = {
-    waiting: rows.filter((r) => !r.dismissed && !r.venueId).length,
-    linked: rows.filter((r) => !r.dismissed && r.venueId).length,
-    dismissed: rows.filter((r) => r.dismissed).length,
-  };
-
-  async function act(body: Record<string, unknown>, slug: string) {
-    setBusy(slug);
+  async function act(body: Record<string, unknown>) {
+    setBusy(true);
     setError(null);
-    const res = await fetch("/api/admin/gaderin", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
-    setBusy(null);
-    if (!res.ok) {
-      setError(((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? "That did not save.");
-      return;
-    }
-    router.refresh();
-  }
-
-  function link(row: GaderinRow) {
-    const id = byLabel.get((picked[row.slug] ?? "").toLowerCase());
-    if (!id) {
-      setError("Pick a venue from the list first.");
-      return;
-    }
-    void act({ action: "link", slug: row.slug, venueId: id }, row.slug);
+    const res = await fetch("/api/admin/gaderin", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body, slug: r.slug }) }).catch(() => null);
+    setBusy(false);
+    if (res?.ok) router.refresh();
+    else setError(((await res?.json().catch(() => null)) as { error?: string } | null)?.error ?? "That didn't save.");
   }
 
   return (
-    <div className="mt-6">
-      {error && <div className="why mb-4 not-italic text-staletext">{error}</div>}
-
-      <div className="flex flex-wrap gap-2">
-        {(
-          [
-            ["waiting", "Needs a venue"],
-            ["linked", "Linked"],
-            ["dismissed", "Not for Duro"],
-          ] as [Tab, string][]
-        ).map(([id, label]) => (
-          <button
-            key={id}
-            type="button"
-            onClick={() => setTab(id)}
-            className={`rounded-full px-3.5 py-1.5 text-[13px] font-semibold ring-1 ${
-              tab === id ? "bg-flame text-blush ring-flame" : "ring-black/10 hover:ring-flame"
-            }`}
-          >
-            {label} <span className="opacity-70">{counts[id]}</span>
-          </button>
-        ))}
-      </div>
-
-      <div className="card mt-4 px-5 py-5">
-        <SearchBox value={paged.query} onChange={paged.setQuery} placeholder="Search title, host, place or category" />
-
-        {/* One list of venues for every row's picker: typing filters it, and only a real name links. */}
-        <datalist id="duro-venues">
-          {venues.map((v) => (
-            <option key={v.id} value={v.label} />
-          ))}
-        </datalist>
-
-        <div className="mt-4 overflow-x-auto">
-          <table className="tbl w-full border-collapse">
-            <thead>
-              <tr>
-                <th>Activity</th>
-                <th>Where Gaderin says</th>
-                <th>When</th>
-                <th>{tab === "linked" ? "Venue" : "Place it at"}</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {paged.pageRows.map((r) => (
-                <tr key={r.slug}>
-                  <td className="min-w-[260px]">
-                    <div className="flex gap-3">
-                      {r.image ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img src={r.image} alt="" className="h-12 w-12 shrink-0 rounded-lg object-cover" />
-                      ) : null}
-                      <div>
-                        <a href={safeHref(r.url)} target="_blank" rel="noreferrer" className="font-bold hover:underline">
-                          {r.title}
-                        </a>
-                        <div className="text-[13px] text-mutedbrown">
-                          {[r.category, r.price != null ? `GHS ${r.price}` : null, r.host ? `by ${r.host}` : null]
-                            .filter(Boolean)
-                            .join(" · ")}
-                        </div>
-                      </div>
-                    </div>
-                  </td>
-                  <td className="text-[14px]">{r.location ?? "—"}</td>
-                  <td className="text-[13px] text-mutedbrown">{r.when}</td>
-                  <td className="min-w-[220px]">
-                    {tab === "linked" ? (
-                      <span className="text-[14px] font-semibold">{r.venueName}</span>
-                    ) : tab === "waiting" ? (
-                      <div>
-                        <input
-                          list="duro-venues"
-                          className="inp h-10 w-full text-[14px]"
-                          placeholder="Type a venue name"
-                          value={picked[r.slug] ?? ""}
-                          onChange={(e) => setPicked((p) => ({ ...p, [r.slug]: e.target.value }))}
-                        />
-                        {/*
-                          Added from here, not on another page (owner, 8 Dec 2026): found on
-                          Google, made a venue (unpriced until it has a menu) and linked at once.
-                        */}
-                        <PlaceAdder
-                          label="Not listed? Add it from Google"
-                          initialQuery={[r.location ?? r.host, "Ghana"].filter(Boolean).join(" ")}
-                          onAdded={(v) => void act({ action: "link", slug: r.slug, venueId: v.id }, r.slug)}
-                        />
-                      </div>
-                    ) : (
-                      <span className="text-[13px] text-mutedbrown">Set aside</span>
-                    )}
-                  </td>
-                  <td className="whitespace-nowrap text-right">
-                    {tab === "waiting" ? (
-                      <>
-                        <button
-                          type="button"
-                          className="btn btnsm px-4"
-                          disabled={busy === r.slug}
-                          onClick={() => link(r)}
-                        >
-                          Link
-                        </button>
-                        <button
-                          type="button"
-                          className="ml-2 text-[13px] font-semibold text-mutedbrown underline"
-                          disabled={busy === r.slug}
-                          onClick={() => void act({ action: "dismiss", slug: r.slug, dismissed: true }, r.slug)}
-                        >
-                          Not for Duro
-                        </button>
-                      </>
-                    ) : tab === "linked" ? (
-                      <button
-                        type="button"
-                        className="text-[13px] font-semibold text-mutedbrown underline"
-                        disabled={busy === r.slug}
-                        onClick={() => void act({ action: "unlink", slug: r.slug }, r.slug)}
-                      >
-                        Unlink
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        className="text-[13px] font-semibold text-flame underline"
-                        disabled={busy === r.slug}
-                        onClick={() => void act({ action: "dismiss", slug: r.slug, dismissed: false }, r.slug)}
-                      >
-                        Bring back
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+    <div className="adm-line flex flex-wrap items-center gap-x-4 gap-y-3 px-3.5 py-3">
+      <div className="flex min-w-[240px] flex-1 items-center gap-3">
+        {r.image ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={r.image} alt="" loading="lazy" className="h-12 w-12 shrink-0 rounded-lg object-cover" />
+        ) : null}
+        <div className="min-w-0">
+          <a href={safeHref(r.url)} target="_blank" rel="noreferrer" className="font-semibold leading-snug hover:underline">
+            {r.title}
+          </a>
+          <div className="mt-0.5 text-[13px] text-mutedbrown">{[r.when, ticketLabel(r.price), r.host ? `By ${r.host}` : null].filter(Boolean).join(" · ")}</div>
+          {r.location ? <div className="text-[13px] text-mutedbrown">At {r.location}</div> : null}
         </div>
-
-        <Pager
-          page={paged.page}
-          pageCount={paged.pageCount}
-          start={paged.start}
-          count={paged.pageRows.length}
-          total={paged.total}
-          unit="activities"
-          onGoTo={paged.goTo}
-        />
       </div>
+      {r.dismissed ? (
+        <button type="button" className="btn2 btnsm" disabled={busy} onClick={() => void act({ action: "dismiss", dismissed: false })}>
+          Bring it back
+        </button>
+      ) : (
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+          <div className="w-full sm:w-[270px]">
+            <VenueBox value={venue} onChange={setVenue} start={r.location ?? r.host ?? ""} near="Ghana" label={`Venue for ${r.title}`} keep={Boolean(r.venue)} />
+          </div>
+          {!r.venue || (venue && venue.id !== r.venue.id) ? (
+            <button type="button" className="btn btnsm" disabled={busy || !venue} onClick={() => venue && void act({ action: "link", venueId: venue.id })}>
+              {r.venue ? "Move it" : "Link"}
+            </button>
+          ) : (
+            <button type="button" className="btn2 btnsm" disabled={busy} onClick={() => void act({ action: "unlink" })}>
+              Unlink
+            </button>
+          )}
+          <button type="button" className="adm-quiet" disabled={busy} onClick={() => void act({ action: "dismiss", dismissed: true })}>
+            Not for Duro!
+          </button>
+        </div>
+      )}
+      {error ? (
+        <p className="basis-full text-[13.5px] font-semibold text-staletext" role="alert">
+          {error}
+        </p>
+      ) : null}
     </div>
   );
 }

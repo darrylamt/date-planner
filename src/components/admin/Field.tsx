@@ -52,3 +52,26 @@ export function FieldGroup({ title, help, children, end }: { title?: string; hel
     </section>
   );
 }
+
+/** A box to tick, the height of the fields beside it. */
+export function Tick({ checked, onChange, children }: { checked: boolean; onChange: (on: boolean) => void; children: ReactNode }) {
+  return (
+    <label className="flex min-h-[38px] w-fit cursor-pointer items-center gap-2.5 text-[14px]">
+      <input type="checkbox" className="h-[17px] w-[17px]" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      {children}
+    </label>
+  );
+}
+
+/** Any of a few, pressed on and off. */
+export function Choices({ options, on, onToggle }: { options: { id: string; label: string }[]; on: string[]; onToggle: (id: string) => void }) {
+  return (
+    <div className="adm-pills">
+      {options.map((o) => (
+        <button key={o.id} type="button" className="adm-pill" aria-pressed={on.includes(o.id)} onClick={() => onToggle(o.id)}>
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}

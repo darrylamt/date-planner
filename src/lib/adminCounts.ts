@@ -2,6 +2,7 @@ import { waitingOnPrice } from "./budget";
 import { EVENT_PLAN_DAYS, EVENT_PLAN_REASONS, eventPlanReason } from "./eventPlanStatus";
 import { fetchAllRows } from "./fetchAll";
 import { createFreshServiceClient } from "./supabase/server";
+import { gaderinStillOn } from "./gaderinOn";
 import { menuStats } from "./menuStats";
 
 /**
@@ -125,7 +126,7 @@ async function count(): Promise<AdminCounts> {
       venuesWhere().eq("is_active", true).is("google_place_id", null),
       db.from("venue_reports").select("id", only).eq("status", "open"),
       db.from("issue_reports").select("id", only).eq("status", "open"),
-      db.from("gaderin_activities").select("slug", only).eq("is_active", true).eq("dismissed", false).is("venue_id", null),
+      db.from("gaderin_activities").select("slug", only).eq("is_active", true).eq("dismissed", false).is("venue_id", null).or(gaderinStillOn(today)),
       db.from("vendor_applications").select("id", only).eq("status", "new"),
       db.from("ticket_listings").select("id", only).eq("status", "new").gte("starts_at", now.toISOString()),
       // The same rule as the list (adminInbox.ts): held, or reported at all.

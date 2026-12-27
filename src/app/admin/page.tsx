@@ -50,7 +50,7 @@ export default async function AdminTodayPage({ searchParams }: { searchParams: {
           <Link href="/admin/venues/new" prefetch={false} className="btn2">
             <AdminIcon name="plus" size={15} /> Add a venue
           </Link>
-          <Link href="/admin/events?add=1" prefetch={false} className="btn2">
+          <Link href="/admin/events/new" prefetch={false} className="btn2">
             <AdminIcon name="plus" size={15} /> Add an event
           </Link>
         </div>

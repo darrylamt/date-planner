@@ -23,27 +23,27 @@ export type EventPlanReason = "no_venue" | "venue_closed" | "venue_stay" | "no_p
 export const EVENT_PLAN_REASONS: Record<EventPlanReason, { label: string; detail: string; blocks: boolean }> = {
   no_venue: {
     label: "No venue",
-    detail: "The planner only places events at a venue in the catalogue. Choose it below.",
+    detail: "Plans only use an event at a venue we have. Choose it here, or find it on Google.",
     blocks: true,
   },
   venue_closed: {
     label: "Venue switched off",
-    detail: "Its venue is switched off, so no plan sees it. Check the venue is still open.",
+    detail: "No plan sees a venue that is switched off. Check it is still open, or choose where the event is really on.",
     blocks: true,
   },
   venue_stay: {
     label: "At a place to stay",
-    detail: "Hotels and guesthouses are for Trips, never an outing stop. Move it to the venue the night is really at.",
+    detail: "Hotels and guesthouses are only for trips. Choose the venue the event is really at.",
     blocks: true,
   },
   no_price: {
     label: "No price",
-    detail: "No ticket price, and its venue has no menu to price the stop from. Add the ticket price.",
+    detail: "It has no ticket price, and its venue has no menu to go by.",
     blocks: true,
   },
   no_ticket: {
     label: "No ticket price",
-    detail: "Plans can use it, priced from the venue's menu only, but a night of events leaves it out. Add the ticket price.",
+    detail: "Plans can use it, going by the venue's menu, but a night of events leaves it out.",
     blocks: false,
   },
   ok: { label: "Can go into plans", detail: "", blocks: false },

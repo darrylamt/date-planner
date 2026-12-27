@@ -229,6 +229,7 @@ export const ADMIN_SECTIONS: AdminSection[] = [
         roles: ["events"],
         help: "The next 30 days: first the events no plan can use and what to fix, then the ones no plan has used yet.",
       },
+      { href: "/admin/events/new", label: "Add an event", icon: "plus", keywords: "new create poster flyer", roles: ["events"], button: true },
     ],
   },
   {
