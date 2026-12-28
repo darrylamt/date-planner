@@ -37,6 +37,7 @@ import { useIsDark, useTheme } from "../src/lib/useTheme";
 import { AppearanceProvider } from "../src/lib/appearance";
 import { askNotificationsOnOpen } from "../src/lib/nudges";
 import { BurstProvider } from "../src/components/Burst";
+import { PopRoot } from "../src/components/Pop";
 import { SeasonProvider } from "../src/lib/season";
 import { SeasonSnow } from "../src/components/season/Christmas";
 import {
@@ -245,6 +246,8 @@ function RootShell() {
       <SafeAreaProvider>
         {/* Emoji bursts thrown from buttons, over every screen. See Burst. */}
         <BurstProvider>
+        {/* Menus, questions and news, over every screen in the app's own look. See lib/pop.ts. */}
+        <PopRoot>
         <StatusBar style={isDark ? "light" : "dark"} />
         <Here />
         <Stack
@@ -309,6 +312,7 @@ function RootShell() {
         </Stack>
         {/* At Christmas, a light snow over every screen (owner, 9 Dec). */}
         <SeasonSnow />
+        </PopRoot>
         </BurstProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>

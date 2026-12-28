@@ -10,7 +10,7 @@ import { Button } from "../../src/components/Button";
 import { Group, Row } from "../../src/components/List";
 import { draftFromPlan } from "../../src/lib/repeatPlan";
 import { startNewPlan } from "../../src/lib/startPlan";
-import { chooseAction } from "../../src/lib/actionSheet";
+import { chooseAction } from "../../src/lib/pop";
 import { Symbol } from "../../src/components/Symbol";
 import { SpeechBubble } from "../../src/components/SpeechBubble";
 import { OccasionMark } from "../../src/components/OccasionMark";
@@ -102,6 +102,7 @@ export default function Plans() {
       actions: [
         {
           text: "Delete plan",
+          icon: "trash",
           destructive: true,
           onPress: async () => {
             setPlans((cur) => (cur ?? []).filter((p) => p.id !== plan.id));

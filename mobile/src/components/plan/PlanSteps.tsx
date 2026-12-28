@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import { Alert, View } from "react-native";
+import { View } from "react-native";
 import { currentPlace, locationAvailable } from "../../lib/location";
+import { notice } from "../../lib/pop";
 import { Text } from "../Text";
 import { Group, Row } from "../List";
 import { Chip } from "../Chip";
@@ -247,11 +248,11 @@ export function PlanSteps({
                 if (inputs.near) return update({ near: undefined, areaNames: [] });
                 const at = await currentPlace();
                 if (at === "denied") {
-                  Alert.alert("Location is off", "Turn on location for Duro in Settings to plan near you, or pick an area.");
+                  notice("Location is off", "Turn on location for Duro in Settings to plan near you, or pick an area.");
                   return;
                 }
                 if (at === "unavailable") {
-                  Alert.alert("Could not find you", "Pick an area instead, or try again in a moment.");
+                  notice("Could not find you", "Pick an area instead, or try again in a moment.");
                   return;
                 }
                 update({ near: at, surpriseMe: false, areaIds: [], areaNames: ["near you"] });

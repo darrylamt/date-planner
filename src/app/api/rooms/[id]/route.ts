@@ -10,6 +10,7 @@ import {
   ROOM_QUESTIONS,
   accountOf,
   blockedBy,
+  calledRoom,
   groupPlanOf,
   newRoomCode,
   no,
@@ -188,7 +189,7 @@ export async function POST(req: Request, { params }: { params: { id: string } })
       // The last one out takes the group with them, and then there is nobody to tell.
       const { data: left } = await db.from("rooms").select("payer_id, room_members(user_id, role)").eq("id", room.id).maybeSingle();
       if (left) {
-        await note(db, room.id, `${called} left`, "left", [me]);
+        await note(db, room.id, `${called} left ${calledRoom(room)}`, "left", [me]);
         if (seat.role === "owner") {
           const owner = (left as unknown as { room_members: { user_id: string; role: Role }[] }).room_members.find((m) => m.role === "owner");
           if (owner) await note(db, room.id, `${(await peopleOf(db, [owner.user_id])).get(owner.user_id)?.name ?? "Someone"} runs the group now`, "owner", [owner.user_id]);

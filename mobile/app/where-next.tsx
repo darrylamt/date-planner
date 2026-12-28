@@ -16,7 +16,7 @@ import { MeshBackground } from "../src/components/native/MeshBackground";
 import { GUTTER, radius, space, Spacing } from "../src/theme";
 import { useIsDark, useTheme } from "../src/lib/useTheme";
 import { swiftMods, swiftUI } from "../src/lib/swiftUI";
-import { chooseAction } from "../src/lib/actionSheet";
+import { chooseAction } from "../src/lib/pop";
 import { currentPlace, locationAvailable } from "../src/lib/location";
 import { shakeAvailable, useShake } from "../src/lib/shake";
 import { fetchAreas } from "../src/lib/data";
@@ -159,7 +159,7 @@ export default function WhereNext() {
       chooseAction({
         title: "Where from?",
         actions: [
-          ...(locationAvailable() ? [{ text: "Near me", onPress: () => resolve({ kind: "me" as const }) }] : []),
+          ...(locationAvailable() ? [{ text: "Near me", icon: "location.fill" as const, onPress: () => resolve({ kind: "me" as const }) }] : []),
           ...list.map((a) => ({ text: a.name, onPress: () => resolve({ kind: "area" as const, id: a.id, name: a.name }) })),
         ],
       })

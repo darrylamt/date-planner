@@ -14,6 +14,7 @@ import { PaySafely } from "../../src/components/PaySafely";
 import { ItemSheet, availability } from "../../src/components/venue/ItemSheet";
 import { GUTTER, HAIRLINE, radius, space } from "../../src/theme";
 import { useTheme } from "../../src/lib/useTheme";
+import { notice } from "../../src/lib/pop";
 import { ghs, instagramUrl, uberRideLink } from "../../src/lib/format";
 import { priceLine, useFacts } from "../../src/lib/venueFacts";
 import { OCCASIONS } from "../../src/lib/planConstants";
@@ -203,7 +204,7 @@ export default function VenuePage() {
     const result = await setRecommendation(target.id, id, on);
     if (result === "counted") return apply(true, 1);
     if (result === "favourite") {
-      Alert.alert(
+      notice(
         "Saved to your favourites",
         "Recommendations count toward the public number once you have planned a visit here, so the number only reflects people who went. Plan a visit, then recommend it after."
       );
@@ -213,12 +214,12 @@ export default function VenuePage() {
     // Put back what was there.
     apply(on ? null : wasCounted, on ? 0 : wasCounted ? 1 : 0);
     if (result === "account") {
-      Alert.alert("Sign in to recommend", "Recommendations come from accounts, one each, so the counts stay honest.", [
+      notice("Sign in to recommend", "Recommendations come from accounts, one each, so the counts stay honest.", [
         { text: "Not now", style: "cancel" },
         { text: "Sign in", onPress: () => router.push("/login") },
       ]);
     } else {
-      Alert.alert("Could not save that", "Try again in a moment.");
+      notice("Could not save that", "Try again in a moment.");
     }
   }
 
@@ -309,7 +310,7 @@ export default function VenuePage() {
       setStarred(!next);
       if (r === "signed_out") router.push("/login");
       else if (r === "limit") setProSheet(true);
-      else Alert.alert("That didn't save", "Check your connection and try again.");
+      else notice("That didn't save", "Check your connection and try again.");
     });
   };
   // A link that shows the name and a picture to anybody, and the place itself only in the app (/v/<id>).

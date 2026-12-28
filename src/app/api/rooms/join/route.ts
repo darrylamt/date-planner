@@ -2,7 +2,7 @@ import { z } from "zod";
 import { createFreshServiceClient } from "@/lib/supabase/server";
 import { allow, clientIp, rateKey } from "@/lib/rateLimit";
 import { background } from "@/lib/background";
-import { ROOM_CODE, accountOf, firstName, no, note, peopleOf, signInFirst, tellRoom, yes, type RoomRow } from "@/lib/rooms";
+import { ROOM_CODE, accountOf, calledRoom, firstName, no, note, peopleOf, signInFirst, tellRoom, yes, type RoomRow } from "@/lib/rooms";
 import { stoppedFor } from "@/lib/screenWords";
 
 /*
@@ -82,12 +82,16 @@ export async function POST(req: Request) {
   if (row.outcome === "already") return yes({ id: row.room, joined: false });
   if (row.outcome !== "joined") return no(row.outcome === "no_room" ? 404 : 409, WHY[row.outcome] ?? WHY.no_room, row.outcome);
 
-  const { data: room } = await db.from("rooms").select("id, name").eq("id", row.room!).maybeSingle();
-  await note(db, row.room!, `${called} joined`, "joined", [me]);
+  const [{ data: joined }, { count }] = await Promise.all([
+    db.from("rooms").select("id, name").eq("id", row.room!).maybeSingle(),
+    db.from("room_members").select("user_id", { count: "exact", head: true }).eq("room_id", row.room!),
+  ]);
+  const room = (joined as { id: string; name: string | null } | null) ?? { id: row.room!, name: null };
+  await note(db, room.id, `${called} joined ${calledRoom(room)}`, "joined", [me]);
   await background(async () => {
     const who = firstName((await peopleOf(db, [me])).get(me)?.name ?? called);
     // Whoever made the group is waiting for this; to everybody else it is a line in the chat.
-    await tellRoom(db, room as { id: string; name: string | null }, me, `${who} joined`, "owner");
+    await tellRoom(db, room, me, count && count > 1 ? `That makes ${count} of you. Say hello.` : "Say hello.", "owner", `${who} joined ${calledRoom(room)}`);
   });
   return yes({ id: row.room, joined: true });
 }

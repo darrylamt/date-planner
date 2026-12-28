@@ -1,6 +1,5 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import {
-  Alert,
   InteractionManager,
   Linking,
   Platform,
@@ -44,7 +43,7 @@ import { fetchAllowance } from "../../lib/chat";
 import { ProSheet } from "../profile/ProSheet";
 import { planEmailHtml, planMailto } from "../../lib/planEmail";
 import { nativeOptional } from "../../lib/nativeOptional";
-import { chooseAction } from "../../lib/actionSheet";
+import { notice } from "../../lib/pop";
 import { canFollow, follow, followingSlug, refreshLiveActivity, unfollow } from "../../lib/liveActivity";
 import { whenWord, whereTheNightIs } from "../../lib/nightClock";
 import { shakeAvailable, useShake } from "../../lib/shake";
@@ -688,7 +687,7 @@ export function ItineraryView({
     }
 
     if (status !== "granted") {
-      Alert.alert(
+      notice(
         "Calendar access needed",
         (canAskAgain
           ? "Duro needs permission to add your plan to your calendar."

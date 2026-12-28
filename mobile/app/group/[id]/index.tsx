@@ -19,9 +19,9 @@ import { GroupPlanSheet } from "../../../src/components/groups/GroupPlanSheet";
 import { homeBackOption } from "../../../src/components/HomeBack";
 import { FestivePattern } from "../../../src/components/season/Christmas";
 import { GUTTER, HAIRLINE, space } from "../../../src/theme";
-import { useIsDark, useTheme } from "../../../src/lib/useTheme";
+import { useTheme } from "../../../src/lib/useTheme";
 import { useSeason } from "../../../src/lib/season";
-import { chooseAction } from "../../../src/lib/actionSheet";
+import { chooseAction } from "../../../src/lib/pop";
 import { copyText } from "../../../src/lib/clipboard";
 import { getAiConsent, setAiConsent } from "../../../src/lib/aiConsent";
 import { shareLink } from "../../../src/lib/share";
@@ -45,6 +45,7 @@ import {
   blockPerson,
   forgetUnsent,
   holdMessage,
+  inBrief,
   justArrived,
   loadOlder,
   markRead,
@@ -59,9 +60,6 @@ import {
 import { plainText } from "../../../src/components/chat/ChatText";
 
 type Item = { key: string; kind: "message"; m: RoomMessage; i: number } | { key: string; kind: "out"; out: Outgoing };
-
-/** Two action sheets one after the other need a beat between them, or iOS drops the second. */
-const BETWEEN_SHEETS = 380;
 
 const REASONS = ["Threats or abuse", "Hate or discrimination", "Sexual content", "Spam or a scam", "Something else"];
 
@@ -78,7 +76,6 @@ const dayOf = (iso: string) => new Date(iso).toDateString();
 export default function GroupChat() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const c = useTheme();
-  const dark = useIsDark();
   const insets = useSafeAreaInsets();
   const { season } = useSeason();
   const room = useRoom(id);
@@ -188,50 +185,40 @@ export default function GroupChat() {
   }, []);
 
   const report = useCallback(
-    (m: RoomMessage) => {
-      setTimeout(
-        () =>
-          chooseAction({
-            title: "What's wrong with it?",
-            message: "The Duro! team looks at every report within a day.",
-            dark,
-            actions: REASONS.map((reason) => ({
-              text: reason,
-              onPress: () => {
-                setToast("Sending your report…");
-                void (async () => {
-                  const r = await reportMessage(id, m.id, reason);
-                  setToast(r.message);
-                  if (!r.ok) return;
-                  if (r.hidden) holdMessage(id, m.id);
-                  const author = byDuro(m) ? null : m.user_id;
-                  if (!author) return;
-                  const name = firstName(known[author]?.name ?? "them");
-                  setTimeout(
-                    () =>
-                      chooseAction({
-                        title: `Block ${name} too?`,
-                        message: "You won't see what they write in any group, or their reviews. They aren't told.",
-                        dark,
-                        cancel: "Not now",
-                        actions: [
-                          {
-                            text: `Block ${name}`,
-                            destructive: true,
-                            onPress: () => void blockPerson(id, author, true).then((b) => setToast(b.ok ? `${name} is blocked. You can undo it in the group's details.` : b.message)),
-                          },
-                        ],
-                      }),
-                    BETWEEN_SHEETS
-                  );
-                })();
-              },
-            })),
-          }),
-        BETWEEN_SHEETS
-      );
-    },
-    [dark, id, known]
+    (m: RoomMessage) =>
+      chooseAction({
+        title: "What's wrong with it?",
+        message: "The Duro! team looks at every report within a day.",
+        actions: REASONS.map((reason) => ({
+          text: reason,
+          onPress: () => {
+            setToast("Sending your report…");
+            void (async () => {
+              const r = await reportMessage(id, m.id, reason);
+              setToast(r.message);
+              if (!r.ok) return;
+              if (r.hidden) holdMessage(id, m.id);
+              const author = byDuro(m) ? null : m.user_id;
+              if (!author) return;
+              const name = firstName(known[author]?.name ?? "them");
+              chooseAction({
+                title: `Block ${name} too?`,
+                message: "You won't see what they write in any group, or their reviews. They aren't told.",
+                who: known[author],
+                cancel: "Not now",
+                actions: [
+                  {
+                    text: `Block ${name}`,
+                    destructive: true,
+                    onPress: () => void blockPerson(id, author, true).then((b) => setToast(b.ok ? `${name} is blocked. You can undo it in the group's details.` : b.message)),
+                  },
+                ],
+              });
+            })();
+          },
+        })),
+      }),
+    [id, known]
   );
 
   const menu = useCallback(
@@ -240,11 +227,12 @@ export default function GroupChat() {
       const visible = m.status === "visible";
       const text = plainText(m.body).trim();
       const actions = [
-        ...(visible && canWrite ? [{ text: "Reply", onPress: () => reply(m) }] : []),
+        ...(visible && canWrite ? [{ text: "Reply", icon: "arrowshape.turn.up.left.fill" as const, onPress: () => reply(m) }] : []),
         ...(visible && text
           ? [
               {
                 text: "Copy",
+                icon: "doc.on.doc" as const,
                 onPress: () => {
                   setToast(copyText(text) ? "Copied" : "That didn't copy.");
                 },
@@ -255,6 +243,8 @@ export default function GroupChat() {
           ? [
               {
                 text: "Close the poll",
+                sub: "Nobody can vote after this",
+                icon: "lock.fill" as const,
                 onPress: () =>
                   void closePoll(id, m.id).then((r) => {
                     if (r.ok) addMessage(id, r.message);
@@ -267,6 +257,7 @@ export default function GroupChat() {
           ? [
               {
                 text: m.meta.chosen ? "Un-settle this plan" : "Settle on this plan",
+                icon: m.meta.chosen ? ("arrow.uturn.backward" as const) : ("checkmark.circle.fill" as const),
                 onPress: () =>
                   void settleOn(id, m.meta.plan!.id, !m.meta.chosen).then((r) => {
                     if (!r.ok) return setToast(r.message);
@@ -276,11 +267,12 @@ export default function GroupChat() {
               },
             ]
           : []),
-        ...(!mine && m.status !== "removed" ? [{ text: "Report", onPress: () => report(m) }] : []),
+        ...(!mine && m.status !== "removed" ? [{ text: "Report", icon: "flag.fill" as const, onPress: () => report(m) }] : []),
         ...(m.status !== "removed" && (mine || canRun)
           ? [
               {
                 text: mine ? "Take it back" : "Take it away",
+                icon: "trash" as const,
                 destructive: true,
                 onPress: () =>
                   void removeMessage(id, m.id).then((r) => {
@@ -291,9 +283,10 @@ export default function GroupChat() {
           : []),
       ];
       if (!actions.length) return;
-      chooseAction({ title: mine ? "Your message" : byDuro(m) ? "Duro" : (known[m.user_id ?? ""]?.name ?? "Message"), dark, actions });
+      // From under the finger that held it, with the words it is about.
+      chooseAction({ title: mine ? "Your message" : byDuro(m) ? "Duro" : (known[m.user_id ?? ""]?.name ?? "Message"), message: visible ? inBrief(m) : undefined, from: "touch", actions });
     },
-    [canRun, canWrite, dark, id, known, me, reply, report]
+    [canRun, canWrite, id, known, me, reply, report]
   );
 
   const onVote = useCallback(

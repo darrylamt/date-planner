@@ -208,7 +208,7 @@ export const roomLink = (code: string) => `${SITE_URL}/g/${code}`;
 /* ── saying things ────────────────────────────────────────────────────── */
 
 /**
- * The group's own notes: "Kofi joined", "Ama named the group Lapaz Crew".
+ * The group's own notes: "Kofi joined Lapaz Crew", "Ama named the group Lapaz Crew".
  * They are also how every phone hears that something other than a message has
  * changed, so `event` says what, and the app reads the group again.
  *
@@ -220,8 +220,15 @@ export async function note(db: SupabaseClient, roomId: string, body: string, eve
   if (error) console.error("could not leave a note in a group", event, error.message);
 }
 
-/** Everybody's phone but the author's, those who muted the group, and those who blocked the author. `only`: just whoever runs it. */
-export async function tellRoom(db: SupabaseClient, room: { id: string; name: string | null }, from: string | null, body: string, only?: "owner"): Promise<void> {
+/** The group by its name, for a line about it: "Kofi joined Lapaz Crew" (owner, 28 Dec 2026). */
+export const calledRoom = (room: { name: string | null } | null | undefined) => room?.name?.trim() || "the group";
+
+/**
+ * Everybody's phone but the author's, those who muted the group, and those
+ * who blocked the author. `only`: just whoever runs it. `title` in place of
+ * the group's name, where the news names the group itself.
+ */
+export async function tellRoom(db: SupabaseClient, room: { id: string; name: string | null }, from: string | null, body: string, only?: "owner", title?: string): Promise<void> {
   const { data } = await db.from("room_members").select("user_id, role").eq("room_id", room.id).eq("muted", false);
   let ids = ((data ?? []) as { user_id: string; role: Role }[]).filter((m) => !only || m.role === only).map((m) => m.user_id).filter((id) => id !== from);
   if (!ids.length) return;
@@ -234,7 +241,7 @@ export async function tellRoom(db: SupabaseClient, room: { id: string; name: str
   const text = body.replace(/[*_]{1,2}/g, "").replace(/\s+/g, " ").trim();
   const messages: PushMessage[] = [...tokens.values()].flat().map((to) => ({
     to,
-    title: room.name ?? "Duro!",
+    title: title ?? room.name ?? "Duro!",
     body: text.length > 178 ? `${text.slice(0, 175)}…` : text,
     sound: "default",
     data: { url: `/group/${room.id}`, room: room.id },

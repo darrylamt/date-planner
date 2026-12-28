@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Keyboard, Platform, Pressable, TextInput, View } from "react-native";
+import { Animated, Keyboard, Platform, Pressable, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as Haptics from "expo-haptics";
 import { Text } from "../Text";
@@ -7,8 +7,7 @@ import { Symbol } from "../Symbol";
 import { DurobotOrb } from "../redesign/DurobotOrb";
 import { GUTTER, HAIRLINE, radius, space } from "../../theme";
 import { useTheme } from "../../lib/useTheme";
-import { chooseAction } from "../../lib/actionSheet";
-import { useIsDark } from "../../lib/useTheme";
+import { chooseAction, spotOf } from "../../lib/pop";
 import { ASKS_DURO, MESSAGE_MAX, type RoomMessage } from "../../lib/rooms";
 import { inBrief } from "../../lib/roomLive";
 
@@ -51,7 +50,6 @@ export function GroupComposer({
   inputRef: React.RefObject<TextInput | null>;
 }) {
   const c = useTheme();
-  const dark = useIsDark();
   const insets = useSafeAreaInsets();
   const [keyboard, setKeyboard] = useState(false);
   useEffect(() => {
@@ -76,16 +74,24 @@ export function GroupComposer({
     inputRef.current?.focus();
   }
 
+  const plus = useRef<View>(null);
+  const turn = useRef(new Animated.Value(0)).current;
+  const turned = (to: 0 | 1) => Animated.spring(turn, { toValue: to, useNativeDriver: false, speed: 24, bounciness: 8 }).start();
+
   function more() {
-    void Haptics.selectionAsync();
-    chooseAction({
-      title: "Add to the group",
-      dark,
-      actions: [
-        { text: "Ask Duro to plan it", onPress: onAskPlan },
-        { text: "Send a saved plan", onPress: onPlan },
-        { text: "Make a poll", onPress: onPoll },
-      ],
+    spotOf(plus, (from) => {
+      turned(1);
+      chooseAction({
+        title: "Add to the chat",
+        from,
+        // The plus is a cross for as long as the menu is up.
+        onClose: () => turned(0),
+        actions: [
+          { text: "Ask Duro to plan it", sub: "Say the day and the budget", art: <DurobotOrb size={24} />, onPress: onAskPlan },
+          { text: "Send a saved plan", sub: "For everybody to say who's in", icon: "bookmark.fill", onPress: onPlan },
+          { text: "Make a poll", sub: "Where to go, or which day", icon: "chart.bar.fill", onPress: onPoll },
+        ],
+      });
     });
   }
 
@@ -169,12 +175,16 @@ export function GroupComposer({
           }}
         >
           <Pressable
+            ref={plus}
+            collapsable={false}
             onPress={more}
             accessibilityRole="button"
             accessibilityLabel="Send a plan or make a poll"
             style={({ pressed }) => ({ width: 38, height: 38, borderRadius: 19, alignItems: "center", justifyContent: "center", backgroundColor: pressed ? c.backgroundSunken : "transparent" })}
           >
-            <Symbol name="plus" size={18} color={c.textSecondary} weight="semibold" />
+            <Animated.View style={{ transform: [{ rotate: turn.interpolate({ inputRange: [0, 1], outputRange: ["0deg", "45deg"] }) }] }}>
+              <Symbol name="plus" size={18} color={c.textSecondary} weight="semibold" />
+            </Animated.View>
           </Pressable>
           <TextInput
             ref={inputRef}

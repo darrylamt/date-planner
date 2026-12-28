@@ -1,7 +1,6 @@
 import { useCallback, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   Linking,
   Pressable,
   ScrollView,
@@ -34,7 +33,7 @@ import { isVisitor, setVisitor } from "../src/lib/visitor";
 import { ProSheet } from "../src/components/profile/ProSheet";
 import { fetchAllowance } from "../src/lib/chat";
 import { clearDraft, loadDraft } from "../src/lib/draft";
-import { chooseAction } from "../src/lib/actionSheet";
+import { chooseAction, notice } from "../src/lib/pop";
 import { resetOnboarding } from "../src/lib/onboarding";
 import {
   countSavedPlans,
@@ -157,21 +156,14 @@ export default function Profile() {
       actions: [
         {
           text: "Delete account",
+          icon: "trash",
           destructive: true,
-          /*
-           * The second question stays an alert: certainty is a yes or no,
-           * and it should look different from the first. A beat first, so
-           * it is not presented while the sheet is still leaving.
-           */
+          // Certainty is a second question, asked once the first has gone.
           onPress: () =>
-            setTimeout(
-              () =>
-                Alert.alert("Are you sure?", "There is no way back from this.", [
-                  { text: "Keep my account", style: "cancel" },
-                  { text: "Delete for good", style: "destructive", onPress: () => void runDelete() },
-                ]),
-              350
-            ),
+            notice("Are you sure?", "There is no way back from this.", [
+              { text: "Keep my account", style: "cancel" },
+              { text: "Delete for good", style: "destructive", onPress: () => void runDelete() },
+            ]),
         },
       ],
     });
@@ -182,7 +174,7 @@ export default function Profile() {
     try {
       const why = await deleteAccount();
       if (why) {
-        Alert.alert("Your account is still here", why);
+        notice("Your account is still here", why);
         return;
       }
       await clearDraft();
@@ -591,6 +583,7 @@ export default function Profile() {
               actions: [
                 {
                   text: "Clear plan",
+                  icon: "trash",
                   destructive: true,
                   onPress: async () => {
                     await clearDraft();
@@ -618,10 +611,11 @@ export default function Profile() {
               actions: [
                 {
                   text: "Reset",
+                  icon: "wand.and.stars",
                   destructive: true,
                   onPress: async () => {
                     const ok = await resetLearning();
-                    Alert.alert(
+                    notice(
                       ok ? "Done" : "That didn't go through",
                       ok ? "Your next plans start fresh." : "Check your connection and try again."
                     );

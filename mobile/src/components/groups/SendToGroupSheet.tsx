@@ -7,8 +7,8 @@ import { Text } from "../Text";
 import { Symbol } from "../Symbol";
 import { GroupMark } from "./Face";
 import { GUTTER, HAIRLINE, radius, space } from "../../theme";
-import { useIsDark, useTheme } from "../../lib/useTheme";
-import { chooseAction } from "../../lib/actionSheet";
+import { useTheme } from "../../lib/useTheme";
+import { chooseAction } from "../../lib/pop";
 import { NativeSheet } from "../native/NativeSheet";
 import { canWriteIn, useGroups } from "../../lib/groupList";
 import { newId, peopleCount, say, sharePlan, type ListedRoom } from "../../lib/rooms";
@@ -16,9 +16,6 @@ import { addMessage } from "../../lib/roomLive";
 
 /** What is being sent to a group: a place, an event, a film (by its slug), or a saved plan. */
 export type Sending = { kind: "venue" | "event" | "film"; id: string; name: string } | { kind: "plan"; slug: string; name: string };
-
-/** One action sheet has to be gone before anything else is presented, or iOS drops the second. */
-const BETWEEN_SHEETS = 380;
 
 /**
  * The Share button of a place, an event, a film or a plan, for somebody who
@@ -29,7 +26,6 @@ const BETWEEN_SHEETS = 380;
  */
 export function useSendOrShare() {
   const { open, rooms } = useGroups();
-  const dark = useIsDark();
   const [sending, setSending] = useState<Sending | null>(null);
   const hasGroup = open && rooms.some(canWriteIn);
   const offer = useCallback(
@@ -38,15 +34,14 @@ export function useSendOrShare() {
       chooseAction({
         title: what.name,
         // The page behind a plan's link leaves the prices out (ItineraryView); a group plans with them.
-        message: what.kind === "plan" ? "A group sees the prices too. A link leaves them out." : undefined,
-        dark,
+        from: "touch",
         actions: [
-          { text: "Send to a group", onPress: () => void setTimeout(() => setSending(what), BETWEEN_SHEETS) },
-          { text: "Share a link", onPress: () => void setTimeout(share, BETWEEN_SHEETS) },
+          { text: "Send to a group", sub: what.kind === "plan" ? "They see the prices too" : "It lands in the chat", icon: "bubble.left.and.bubble.right.fill", onPress: () => setSending(what) },
+          { text: "Share a link", sub: what.kind === "plan" ? "The page leaves the prices out" : "WhatsApp, or anywhere else", icon: "square.and.arrow.up", onPress: share },
         ],
       });
     },
-    [hasGroup, dark]
+    [hasGroup]
   );
   return { offer, sheet: <SendToGroupSheet sending={sending} onClose={() => setSending(null)} /> };
 }

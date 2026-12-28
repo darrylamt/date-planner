@@ -1,6 +1,6 @@
-import { Alert } from "react-native";
 import { router } from "expo-router";
 import { loadDraft } from "./draft";
+import { notice } from "./pop";
 import type { PlanEntry, PlanInputs } from "./types";
 
 /**
@@ -35,7 +35,7 @@ export async function startNewPlan(
   }
 
   // Replacing real work should never be silent.
-  Alert.alert(
+  notice(
     "Start a new plan?",
     draft?.itinerary
       ? "Your current plan will be replaced. Save or share it first if you want to keep it."

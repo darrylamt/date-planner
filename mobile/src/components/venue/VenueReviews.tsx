@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
-import { Alert, Pressable, View } from "react-native";
+import { Pressable, View } from "react-native";
 import { router } from "expo-router";
 import * as Haptics from "expo-haptics";
 import { Text } from "../Text";
 import { Symbol } from "../Symbol";
 import { Button } from "../Button";
 import { useTheme } from "../../lib/useTheme";
+import { chooseAction, notice } from "../../lib/pop";
 import { GUTTER, HAIRLINE, radius, space } from "../../theme";
 import { fetchVenueReviews, reviewAction, type VenueReview, type VenueReviews as Data } from "../../lib/api";
 import { ReviewSheet } from "./ReviewSheet";
@@ -31,7 +32,7 @@ export function VenueReviews({ venueId, venueName, signedIn }: { venueId: string
   useEffect(load, [load]);
 
   const needSignIn = () =>
-    Alert.alert("Sign in first", "Votes and reviews need an account, so each person counts once.", [
+    notice("Sign in first", "Votes and reviews need an account, so each person counts once.", [
       { text: "Not now", style: "cancel" },
       { text: "Sign in", onPress: () => router.push("/login") },
     ]);
@@ -40,7 +41,7 @@ export function VenueReviews({ venueId, venueName, signedIn }: { venueId: string
     if (!signedIn) return needSignIn();
     void Haptics.selectionAsync();
     const r = await reviewAction({ action: "vote", venueId, wouldReturn });
-    if (!r.ok) return Alert.alert("Not counted yet", r.message ?? "Try again in a moment.");
+    if (!r.ok) return notice("Not counted yet", r.message ?? "Try again in a moment.");
     setData((d) => (d ? { ...d, myVote: wouldReturn, score: r.score ?? d.score } : d));
   }
 
@@ -71,41 +72,47 @@ export function VenueReviews({ venueId, venueName, signedIn }: { venueId: string
 
   function more(rev: VenueReview) {
     if (rev.mine) {
-      Alert.alert("Your review", undefined, [
-        { text: "Edit", onPress: () => setWriting(true) },
-        {
-          text: "Delete",
-          style: "destructive",
-          onPress: () => void reviewAction({ action: "delete", reviewId: rev.id }).then(load),
-        },
-        { text: "Cancel", style: "cancel" },
-      ]);
+      chooseAction({
+        title: "Your review",
+        from: "touch",
+        actions: [
+          { text: "Edit", icon: "pencil", onPress: () => setWriting(true) },
+          { text: "Delete", icon: "trash", destructive: true, onPress: () => void reviewAction({ action: "delete", reviewId: rev.id }).then(load) },
+        ],
+      });
       return;
     }
     if (!signedIn) return needSignIn();
-    Alert.alert(`Review by ${rev.author}`, undefined, [
-      {
-        text: "Report it",
-        onPress: () =>
-          Alert.alert("What's wrong with it?", undefined, [
-            ...["Abuse or an attack", "Made-up or false", "Spam or advertising", "Not about this place"].map((reason) => ({
-              text: reason,
-              onPress: () => void reviewAction({ action: "report", reviewId: rev.id, reason }).then((r) => setNote(r.message ?? "Thanks. The team will look at it.")),
-            })),
-            { text: "Cancel", style: "cancel" as const },
-          ]),
-      },
-      {
-        text: `Block ${rev.author}`,
-        style: "destructive",
-        onPress: () =>
-          void reviewAction({ action: "block", reviewId: rev.id }).then((r) => {
-            setNote(r.message ?? "You won't see their reviews again.");
-            load();
-          }),
-      },
-      { text: "Cancel", style: "cancel" },
-    ]);
+    chooseAction({
+      title: `Review by ${rev.author}`,
+      from: "touch",
+      actions: [
+        {
+          text: "Report it",
+          sub: "The team reads every one",
+          icon: "flag.fill",
+          onPress: () =>
+            chooseAction({
+              title: "What's wrong with it?",
+              actions: ["Abuse or an attack", "Made-up or false", "Spam or advertising", "Not about this place"].map((reason) => ({
+                text: reason,
+                onPress: () => void reviewAction({ action: "report", reviewId: rev.id, reason }).then((r) => setNote(r.message ?? "Thanks. The team will look at it.")),
+              })),
+            }),
+        },
+        {
+          text: `Block ${rev.author}`,
+          sub: "You won't see their reviews",
+          icon: "hand.raised.fill",
+          destructive: true,
+          onPress: () =>
+            void reviewAction({ action: "block", reviewId: rev.id }).then((r) => {
+              setNote(r.message ?? "You won't see their reviews again.");
+              load();
+            }),
+        },
+      ],
+    });
   }
 
   const mine = data?.reviews.find((r) => r.mine) ?? null;

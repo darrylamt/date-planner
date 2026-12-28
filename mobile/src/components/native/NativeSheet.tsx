@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppearance } from "../../lib/appearance";
 import { useIsDark, useTheme } from "../../lib/useTheme";
 import { swiftMods, swiftUI } from "../../lib/swiftUI";
+import { PopLayer } from "../Pop";
 
 export type SheetDetent = "medium" | "large";
 
@@ -77,12 +78,17 @@ export function NativeSheet({
   const ui = swiftUI;
   const m = swiftMods;
   const fit = !detents || detents.length === 0;
+  // The app's own layer of popups is under the sheet, so what is asked while it is open is asked in it (lib/pop.ts).
+  const pops = visible ? <PopLayer inSheet /> : null;
 
   if (!ui || !m) {
     return (
       <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
         {/* A fitted sheet's content has no flex of its own; a tall one brings its own insets. */}
-        <View style={{ flex: 1, backgroundColor: c.background, paddingBottom: fit ? insets.bottom : 0 }}>{children}</View>
+        <View style={{ flex: 1, backgroundColor: c.background, paddingBottom: fit ? insets.bottom : 0 }}>
+          {children}
+          {pops}
+        </View>
       </Modal>
     );
   }
@@ -122,10 +128,16 @@ export function NativeSheet({
           <ui.RNHostView matchContents={fit}>
             {fit ? (
               /* Width from the window; height from the content, which is what matchContents measures. */
-              <View style={{ width, paddingTop: 16, paddingBottom: insets.bottom }}>{children}</View>
+              <View style={{ width, paddingTop: 16, paddingBottom: insets.bottom }}>
+                {children}
+                {pops}
+              </View>
             ) : (
               /* The sheet's height, filled: flexGrow with a zero basis, as the @expo/ui wrapper does. */
-              <View style={{ flexGrow: 1, height: 0, paddingTop: 10 }}>{children}</View>
+              <View style={{ flexGrow: 1, height: 0, paddingTop: 10 }}>
+                {children}
+                {pops}
+              </View>
             )}
           </ui.RNHostView>
         </ui.Group>

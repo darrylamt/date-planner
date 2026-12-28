@@ -1,6 +1,7 @@
-import { Alert, Linking } from "react-native";
+import { Linking } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { supabase } from "./supabase";
+import { notice } from "./pop";
 import { pushPermission, registerForPush } from "./push";
 
 /*
@@ -65,7 +66,7 @@ export async function askForNudgesOnce(): Promise<void> {
     if (current === null) return; // signed out, or the server is not ready for it
     await AsyncStorage.setItem(ASKED, "1");
     if (current) return;
-    Alert.alert(
+    notice(
       "Plans for Friday, every Thursday?",
       "On Thursday evenings, what's on in Accra that weekend, ready to plan in a tap. Now and then what's new on Duro, or a nudge if it's been a while. At most twice a week. You can turn this off in Profile.",
       [
@@ -74,7 +75,7 @@ export async function askForNudgesOnce(): Promise<void> {
           text: "Turn on",
           onPress: () =>
             void setNudges(true).then((r) => {
-              if (!r.ok && r.message) Alert.alert("Not turned on", r.message);
+              if (!r.ok && r.message) notice("Not turned on", r.message);
             }),
         },
       ]
@@ -110,7 +111,7 @@ export async function askNotificationsOnOpen(): Promise<void> {
     await AsyncStorage.setItem(ASKED_ON_OPEN, "1");
     if (perm.granted && on && (count ?? 0) > 0) return; // already set up
     const blocked = !perm.granted && !perm.canAskAgain;
-    Alert.alert(
+    notice(
       "Turn on notifications?",
       "A reminder before each plan, what's on in Accra every Thursday, and news from places you star. At most twice a week, and you can turn it off in Profile." +
         (blocked ? "\n\nNotifications are off for Duro on this phone, so this opens Settings: turn on Allow Notifications, then come back." : ""),
@@ -124,7 +125,7 @@ export async function askNotificationsOnOpen(): Promise<void> {
               return;
             }
             void setNudges(true).then((r) => {
-              if (!r.ok && r.message) Alert.alert("Not turned on", r.message);
+              if (!r.ok && r.message) notice("Not turned on", r.message);
             });
           },
         },

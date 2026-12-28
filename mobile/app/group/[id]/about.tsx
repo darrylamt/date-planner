@@ -1,4 +1,4 @@
-import { useCallback, useState, type ReactNode } from "react";
+import { useCallback, useRef, useState, type ReactNode } from "react";
 import { Pressable, ScrollView, TextInput, View } from "react-native";
 import { Stack, router, useLocalSearchParams } from "expo-router";
 import { Image } from "expo-image";
@@ -17,9 +17,9 @@ import { GroupPlanSheet } from "../../../src/components/groups/GroupPlanSheet";
 import { NoGroup } from "../../../src/components/groups/NoGroup";
 import { homeBackOption } from "../../../src/components/HomeBack";
 import { GUTTER, HAIRLINE, space, type as typeScale } from "../../../src/theme";
-import { useIsDark, useTheme } from "../../../src/lib/useTheme";
+import { useTheme } from "../../../src/lib/useTheme";
 import { useLook } from "../../../src/lib/appearance";
-import { chooseAction } from "../../../src/lib/actionSheet";
+import { chooseAction, spotOf, type PopAction, type Spot } from "../../../src/lib/pop";
 import { copyText } from "../../../src/lib/clipboard";
 import { shareLink } from "../../../src/lib/share";
 import { refreshGroups } from "../../../src/lib/groupList";
@@ -39,8 +39,6 @@ import {
   type SharedPlan,
 } from "../../../src/lib/rooms";
 
-/** Two action sheets one after the other need a beat between them, or iOS drops the second. */
-const BETWEEN_SHEETS = 380;
 const NAME_MAX = 50;
 const RANK: Record<Role, number> = { owner: 0, admin: 1, member: 2 };
 const ROLE: Record<Role, string | null> = { owner: "Runs the group", admin: "Helps run it", member: null };
@@ -64,7 +62,6 @@ export default function GroupAbout() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const c = useTheme();
   const look = useLook();
-  const dark = useIsDark();
   const insets = useSafeAreaInsets();
   const { details, known, status, why } = useRoom(id);
   const [naming, setNaming] = useState<string | null>(null);
@@ -113,7 +110,10 @@ export default function GroupAbout() {
     return true;
   }
 
-  const ask = (title: string, message: string, text: string, onPress: () => void, destructive = true) => chooseAction({ title, message, dark, actions: [{ text, destructive, onPress }] });
+  const ask = (title: string, message: string, text: string, onPress: () => void, look: Partial<PopAction> & { who?: Person } = {}) => {
+    const { who, ...rest } = look;
+    chooseAction({ title, message, who, actions: [{ text, destructive: true, onPress, ...rest }] });
+  };
 
   async function saveName() {
     const name = (naming ?? "").trim();
@@ -145,41 +145,56 @@ export default function GroupAbout() {
     setToast(!r.ok ? r.message : on ? `${firstName(who.name)} is blocked.` : `You can see what ${firstName(who.name)} writes again.`);
   }
 
-  /** What this person may do about that one. */
-  function about(p: Member) {
+  /** What this person may do about that one, from the three dots by their name. */
+  function about(p: Member, from: Spot | null) {
     const name = firstName(p.name);
     const isBlocked = blocked.includes(p.id);
-    const later = (...args: Parameters<typeof ask>) => setTimeout(() => ask(...args), BETWEEN_SHEETS);
     chooseAction({
       title: p.name,
-      message: ROLE[p.role] ?? undefined,
-      dark,
+      message: ROLE[p.role] ?? "In the group",
+      who: p,
+      from,
       actions: [
-        ...(owner && p.role === "member" ? [{ text: "Let them help run it", onPress: () => void person("admin", p, `${name} can help run the group now.`) }] : []),
-        ...(owner && p.role === "admin" ? [{ text: "Stop them helping to run it", onPress: () => void person("member", p, `${name} is a member again.`) }] : []),
+        ...(owner && p.role === "member"
+          ? [{ text: "Let them help run it", sub: "Settle plans, remove people", icon: "star.fill" as const, onPress: () => void person("admin", p, `${name} can help run the group now.`) }]
+          : []),
+        ...(owner && p.role === "admin"
+          ? [{ text: "Stop them helping", sub: "They stay in the group", icon: "person.fill" as const, onPress: () => void person("member", p, `${name} is a member again.`) }]
+          : []),
         ...(owner
           ? [
               {
                 text: "Hand them the group",
-                onPress: () => void later(`Hand the group to ${name}?`, "They run it from then on. You can still help run it.", `Hand it to ${name}`, () => void person("owner", p, `${name} runs the group now.`), false),
+                sub: "They run it instead of you",
+                icon: "crown.fill" as const,
+                onPress: () =>
+                  ask(`Hand the group to ${name}?`, "They run it from then on. You can still help run it.", `Hand it to ${name}`, () => void person("owner", p, `${name} runs the group now.`), { who: p, destructive: false }),
               },
             ]
           : []),
         isBlocked
-          ? { text: `Unblock ${name}`, onPress: () => void block(p, false) }
+          ? { text: `Unblock ${name}`, sub: "See what they write again", icon: "hand.raised.fill" as const, onPress: () => void block(p, false) }
           : {
               text: `Block ${name}`,
+              sub: "You stop seeing what they write",
+              icon: "hand.raised.fill" as const,
               destructive: true,
-              onPress: () =>
-                void later(`Block ${name}?`, "You won't see what they write in any group, or their reviews. They aren't told.", `Block ${name}`, () => void block(p, true)),
+              onPress: () => ask(`Block ${name}?`, "You won't see what they write in any group, or their reviews. They aren't told.", `Block ${name}`, () => void block(p, true), { who: p }),
             },
         ...(canRun && p.role !== "owner" && (owner || p.role === "member")
           ? [
               {
                 text: "Remove from the group",
+                icon: "person.crop.circle.badge.xmark" as const,
                 destructive: true,
                 onPress: () =>
-                  void later(`Remove ${name}?`, "What they wrote stays. The invite link changes, so the old one won't let them back in.", `Remove ${name}`, () => void person("remove", p, `${name} is out of the group, and the link has changed.`)),
+                  ask(
+                    `Remove ${name}?`,
+                    "What they wrote stays. The invite link changes, so the old one won't let them back in.",
+                    `Remove ${name}`,
+                    () => void person("remove", p, `${name} is out of the group, and the link has changed.`),
+                    { who: p }
+                  ),
               },
             ]
           : []),
@@ -294,7 +309,7 @@ export default function GroupAbout() {
               <Row
                 icon="bookmark"
                 title="Keep this group for good"
-                onPress={() => ask("Keep it for good?", "It won't archive itself any more. You can still archive it whenever you like.", "Keep it", () => void change({ action: "keep" }, "Kept for good."), false)}
+                onPress={() => ask("Keep it for good?", "It won't archive itself any more. You can still archive it whenever you like.", "Keep it", () => void change({ action: "keep" }, "Kept for good."), { icon: "bookmark.fill", destructive: false })}
               />
             ) : null}
           </Group>
@@ -302,7 +317,7 @@ export default function GroupAbout() {
 
         <Group header="People">
           {members.map((p) => (
-            <PersonRow key={p.id} person={p} you={p.id === me.id} role={ROLE[p.role]} blocked={blocked.includes(p.id)} onPress={p.id === me.id ? undefined : () => about(p)} />
+            <PersonRow key={p.id} person={p} you={p.id === me.id} role={ROLE[p.role]} blocked={blocked.includes(p.id)} onPress={p.id === me.id ? undefined : (from) => about(p, from)} />
           ))}
         </Group>
 
@@ -315,7 +330,15 @@ export default function GroupAbout() {
                 you={false}
                 role="Not in the group now"
                 blocked
-                onPress={() => chooseAction({ title: p.name, dark, actions: [{ text: `Unblock ${firstName(p.name)}`, onPress: () => void block(p, false) }] })}
+                onPress={(from) =>
+                  chooseAction({
+                    title: p.name,
+                    message: "Blocked",
+                    who: p,
+                    from,
+                    actions: [{ text: `Unblock ${firstName(p.name)}`, sub: "See what they write again", icon: "hand.raised.fill", onPress: () => void block(p, false) }],
+                  })
+                }
               />
             ))}
           </Group>
@@ -337,14 +360,14 @@ export default function GroupAbout() {
             <Row
               icon="link"
               title="Make a new invite link"
-              onPress={() => ask("Make a new link?", "The one people have now stops working. Whoever is in the group stays in it.", "Make a new link", () => void change({ action: "new_link" }, "New link made. The old one no longer works."), false)}
+              onPress={() => ask("Make a new link?", "The one people have now stops working. Whoever is in the group stays in it.", "Make a new link", () => void change({ action: "new_link" }, "New link made. The old one no longer works."), { icon: "link", destructive: false })}
             />
           ) : null}
           {canRun && !room.archived ? (
             <Row
               icon="archivebox.fill"
               title="Archive the group"
-              onPress={() => ask("Archive the group?", "Nobody can write in it, and all of it stays here to read. You can bring it back.", "Archive it", () => void change({ action: "archive" }, "Archived."), false)}
+              onPress={() => ask("Archive the group?", "Nobody can write in it, and all of it stays here to read. You can bring it back.", "Archive it", () => void change({ action: "archive" }, "Archived."), { icon: "archivebox.fill", destructive: false })}
             />
           ) : null}
           {canRun && room.archived ? <Row icon="arrow.uturn.backward" title="Bring the group back" onPress={() => void change({ action: "unarchive" }, "The group is back.")} /> : null}
@@ -416,11 +439,13 @@ function Line({ children, onPress, label }: { children: ReactNode; onPress?: () 
   );
 }
 
-function PersonRow({ person, you, role, blocked, onPress }: { person: Person; you: boolean; role: string | null; blocked: boolean; onPress?: () => void }) {
+function PersonRow({ person, you, role, blocked, onPress }: { person: Person; you: boolean; role: string | null; blocked: boolean; onPress?: (from: Spot | null) => void }) {
   const c = useTheme();
+  // The menu springs from the dots, wherever along the row the finger was.
+  const dots = useRef<View>(null);
   const sub = [blocked ? "Blocked" : null, role].filter(Boolean).join(" · ");
   return (
-    <Line onPress={onPress} label={[you ? `${person.name}, you` : person.name, sub].filter(Boolean).join(", ")}>
+    <Line onPress={onPress ? () => spotOf(dots, onPress) : undefined} label={[you ? `${person.name}, you` : person.name, sub].filter(Boolean).join(", ")}>
       <View style={{ opacity: blocked ? 0.5 : 1 }}>
         <Face person={person} size={40} />
       </View>
@@ -434,7 +459,11 @@ function PersonRow({ person, you, role, blocked, onPress }: { person: Person; yo
           </Text>
         ) : null}
       </View>
-      {onPress ? <Symbol name="ellipsis" size={16} color={c.textTertiary} /> : null}
+      {onPress ? (
+        <View ref={dots} collapsable={false}>
+          <Symbol name="ellipsis" size={16} color={c.textTertiary} />
+        </View>
+      ) : null}
     </Line>
   );
 }

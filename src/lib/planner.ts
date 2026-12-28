@@ -2127,6 +2127,9 @@ function planWith(
     menuByVenue.set(m.venue_id, list);
   });
   const isDessertAt = (venue: Venue, item: string) => isDessertLine(menuByVenue.get(venue.id) ?? [], item);
+  const menuLine = (venue: Venue, item: string) => (menuByVenue.get(venue.id) ?? []).find((m) => m.name === item);
+  // Wider than a dessert: a doughnut or a croissant is sweet too, whatever course the menu files it under.
+  const isSweet = (m: MenuItem) => m.category === "dessert" || m.dish_role === "dessert" || m.dish_role === "pastry" || SWEET_TYPES.has(m.dish_type ?? "");
   // A venue's menu as this plan may order from it: their drinking and what they do not eat.
   const venueMenu = (venue: Venue) => dietMenu(drinkable(menuByVenue.get(venue.id) ?? [], inputs.alcohol), inputs.diet);
 
@@ -3669,6 +3672,18 @@ function planWith(
      */
     // A declaration, like toStops: both sit after attempt's return and are only reached by hoisting.
     function headingFor(role: Role, i: number, venue: Venue, orders: ItineraryOrder[]): string {
+      /*
+       * A restaurant standing in for dessert, or for something to do, with no
+       * sweet of its own puts starters on the table instead. "DESSERT" over
+       * wings, a kebab and snails is what that read as (28 Dec 2026).
+       */
+      const stand = standIn(role, venue.type);
+      const read = stand === "dessert" || stand === "light" ? orders.flatMap((o) => menuLine(venue, o.item) ?? []) : [];
+      if (read.length && !read.some(isSweet)) {
+        const food = read.some((m) => m.category !== "drink" && m.dish_role !== "drink");
+        if (venue.type === "restaurant" && food) return "SMALL PLATES";
+        if (role === "dessert") return venue.type === "cafe" ? "COFFEE" : "DRINKS";
+      }
       if (
         ROLE_TYPES[role].includes(venue.type) ||
         (role === "meal" && FALLBACK_TYPES.meal.includes(venue.type)) ||

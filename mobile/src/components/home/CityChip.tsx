@@ -8,7 +8,7 @@ import { Symbol } from "../Symbol";
 import { radius, space, Spacing } from "../../theme";
 import { useIsDark, useTheme } from "../../lib/useTheme";
 import { swiftMods, swiftUI } from "../../lib/swiftUI";
-import { chooseAction } from "../../lib/actionSheet";
+import { chooseAction } from "../../lib/pop";
 import { locationAvailable } from "../../lib/location";
 import { fetchAreas } from "../../lib/data";
 
@@ -113,7 +113,8 @@ export function CityChip({ style }: { style?: StyleProp<ViewStyle> } = {}) {
             chooseAction({
               title: "Where are you?",
               message: "Where next and new plans start here.",
-              actions: options.map((name) => ({ text: name === label ? `${name} ✓` : name, onPress: () => pick(name) })),
+              from: "touch",
+              actions: options.map((name) => ({ text: name, chosen: name === label, onPress: () => pick(name) })),
             })
           }
           accessibilityRole="button"

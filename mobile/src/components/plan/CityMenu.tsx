@@ -7,7 +7,7 @@ import { Symbol } from "../Symbol";
 import { GUTTER, radius, space } from "../../theme";
 import { useIsDark, useTheme } from "../../lib/useTheme";
 import { swiftMods, swiftUI } from "../../lib/swiftUI";
-import { chooseAction } from "../../lib/actionSheet";
+import { chooseAction } from "../../lib/pop";
 
 const LAST_CITY = "duro.city.last";
 const GLASS = Platform.OS === "ios" && parseInt(String(Platform.Version), 10) >= 26;
@@ -96,7 +96,8 @@ export function CityMenu({
           onPress={() =>
             chooseAction({
               title: "Which city?",
-              actions: cities.map((name) => ({ text: name === city ? `${name} ✓` : name, onPress: () => pick(name) })),
+              from: "touch",
+              actions: cities.map((name) => ({ text: name, chosen: name === city, onPress: () => pick(name) })),
             })
           }
           accessibilityRole="button"

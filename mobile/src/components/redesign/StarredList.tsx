@@ -1,12 +1,12 @@
 import { useCallback, useState } from "react";
-import { Alert, Pressable, ScrollView, View } from "react-native";
+import { Pressable, ScrollView, View } from "react-native";
 import { router, useFocusEffect } from "expo-router";
 import { Image } from "expo-image";
 import * as Haptics from "expo-haptics";
 import { Symbol } from "../Symbol";
 import { GUTTER } from "../../theme";
 import { useLook } from "../../lib/appearance";
-import { chooseAction } from "../../lib/actionSheet";
+import { chooseAction, notice } from "../../lib/pop";
 import {
   FREE_STARS,
   deleteList,
@@ -75,18 +75,20 @@ export function StarredList({ pro, onPro }: { pro: boolean; onPro: () => void })
     const r = await setStarAlerts(next);
     if (!r.ok) {
       setAlerts(!next);
-      if (r.message) Alert.alert("Alerts", r.message);
+      if (r.message) notice("Alerts", r.message);
     }
   }
 
   function listMenu(l: StarList) {
     chooseAction({
       title: l.name,
-      dark: look.scheme === "dark",
+      from: "touch",
       actions: [
-        { text: "Rename", onPress: () => setSheet({ rename: l }) },
+        { text: "Rename", icon: "pencil", onPress: () => setSheet({ rename: l }) },
         {
           text: "Delete list",
+          sub: "The places stay starred",
+          icon: "trash",
           destructive: true,
           onPress: () => {
             // The places stay starred; only the list goes.
