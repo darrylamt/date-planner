@@ -1289,15 +1289,7 @@ textarea.s-input {
   }
 }
 
-/* A venue's own colours and letters on its page (lib/menuStyle.ts). */
-.s-own :where(.s-poster, .s-h1, .s-h2, .s-h3) {
-  font-stretch: 100%;
-  letter-spacing: -0.01em;
-  line-height: 1.04;
-}
-.s-own .s-h1 {
-  font-size: clamp(38px, 6vw, 72px);
-}
+/* A venue's own colours on its page (lib/menuStyle.ts). The lettering stays ours. */
 .s-own .s-btn:hover {
   opacity: 0.88;
 }

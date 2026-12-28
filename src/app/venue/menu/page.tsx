@@ -29,7 +29,7 @@ export default async function VenueMenuPage({ searchParams }: { searchParams: { 
       >
         <span>
           <span className="block text-[16px] font-bold">Menu page look</span>
-          <span className="block text-[14px] text-[var(--p-muted)]">Your logo, cover photo, colours and fonts on the menu page your QR stickers open.</span>
+          <span className="block text-[14px] text-[var(--p-muted)]">Your logo, cover photo and colours on the menu page your QR stickers open.</span>
         </span>
         <span aria-hidden="true" className="text-[22px] font-bold">›</span>
       </a>

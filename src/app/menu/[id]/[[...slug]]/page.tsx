@@ -15,7 +15,7 @@ import { appBanner, storeLink } from "@/lib/links";
 import { placeFacts } from "@/lib/listCache";
 import { MIN_ITEMS, brandOf, chainPath, ghs, loadChain, menuPath, menuUrl, monthYear, newest, slugify } from "@/lib/menuPage";
 import { SHEET_COLUMNS, dishName, linesOn, menuSheet, tabsOf, type SheetItem } from "@/lib/menuSheet";
-import { DEFAULT_STYLE, fontStack, fontsHref, palette, safeFont, validHex, type MenuStyle } from "@/lib/menuStyle";
+import { DEFAULT_STYLE, STYLE_COLUMNS, palette, validHex, type MenuStyle } from "@/lib/menuStyle";
 import { SHARE_IMAGE, SITE_URL } from "@/lib/site";
 import { createCatalogClient } from "@/lib/supabase/server";
 import { tidyName } from "@/lib/tidyName";
@@ -30,8 +30,9 @@ import { tidyName } from "@/lib/tidyName";
  * Set as a printed menu since 28 Dec 2026 (lib/menuSheet.ts): it was a grid
  * of cards, each with a drawing where a photo would be, and nobody has added
  * a photo of a dish yet. A venue that has chosen its own look (0111, owner 14
- * Nov: logo, cover, light or dark, accent, fonts) keeps it; one that hasn't
- * wears ours and follows the reader's phone.
+ * Nov: logo, cover, light or dark, accent) keeps it; one that hasn't wears
+ * ours and follows the reader's phone. The lettering is the same on all of
+ * them (owner, 28 Dec: "uniform is better").
  */
 export const revalidate = 86400;
 export const dynamicParams = true;
@@ -71,7 +72,7 @@ const load = cache(async (id: string) => {
   if (!v || !v.is_active || v.type === "stay") return null;
   const [menu, look, chain, facts] = await Promise.all([
     db.from("menu_items").select(SHEET_COLUMNS).eq("venue_id", v.menu_shared_from || v.id).gt("price_ghs", 0).order("category").order("price_ghs").limit(600),
-    db.from("venue_menu_style").select("logo_url, cover_url, theme, accent, heading_font, body_font").eq("venue_id", v.id).maybeSingle(),
+    db.from("venue_menu_style").select(STYLE_COLUMNS).eq("venue_id", v.id).maybeSingle(),
     // Other branches of the same brand: the page links to the brand's page (menuPage.ts, chains).
     loadChain(db, slugify(brandOf(v.name))).catch(() => null),
     placeFacts().catch(() => null),
@@ -84,8 +85,6 @@ const load = cache(async (id: string) => {
     cover_url: s.cover_url ?? null,
     theme: s.theme === "dark" ? "dark" : "light",
     accent: validHex(s.accent) ?? DEFAULT_STYLE.accent,
-    heading_font: safeFont(s.heading_font, DEFAULT_STYLE.heading_font),
-    body_font: safeFont(s.body_font, DEFAULT_STYLE.body_font),
   };
   return {
     v,
@@ -215,9 +214,6 @@ export default async function MenuPage({ params }: { params: { id: string; slug?
           "--edge": c.line,
           "--accent": c.accent,
           "--on-accent": c.onAccent,
-          "--poster": fontStack(style.heading_font),
-          "--font-sans": fontStack(style.body_font),
-          fontFamily: fontStack(style.body_font),
           colorScheme: style.theme,
         } as CSSProperties)
       : undefined;
@@ -241,8 +237,6 @@ export default async function MenuPage({ params }: { params: { id: string; slug?
         ) : undefined
       }
     >
-      {/* eslint-disable-next-line @next/next/no-page-custom-font */}
-      {style ? <link rel="stylesheet" href={fontsHref([style.heading_font, style.body_font])} /> : null}
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c") }} />
 
       <header className={`s-wrap s-spot${cover ? " s-spot-pic" : ""}`}>

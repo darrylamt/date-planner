@@ -1,6 +1,11 @@
 /*
- * A venue's menu page look (0111): fonts, colours, light or dark. Shared by
- * the public page, the venue portal and the admin.
+ * A venue's menu page look (0111): logo, cover, light or dark, an accent.
+ * Shared by the public page, the venue portal and the admin.
+ *
+ * The lettering is ours on every page (owner, 28 Dec 2026: "don't allow
+ * change of font for venue pages. uniform is better"). A venue could choose
+ * two fonts until then: heading_font and body_font are still columns of
+ * venue_menu_style, and nothing reads or writes them.
  */
 
 export type MenuStyle = {
@@ -8,54 +13,16 @@ export type MenuStyle = {
   cover_url: string | null;
   theme: "light" | "dark";
   accent: string;
-  heading_font: string;
-  body_font: string;
 };
+
+/** The columns of venue_menu_style behind it. */
+export const STYLE_COLUMNS = "logo_url, cover_url, theme, accent";
 
 export const DEFAULT_STYLE: MenuStyle = {
   logo_url: null,
   cover_url: null,
   theme: "light",
   accent: "#C2410C",
-  heading_font: "Fraunces",
-  body_font: "DM Sans",
-};
-
-/** Google Fonts a venue may choose, each with its weights. Kept short so every one looks good. */
-export const FONTS: { name: string; kind: "serif" | "sans" | "display" | "script"; weights: string }[] = [
-  { name: "Fraunces", kind: "serif", weights: "400;600;800" },
-  { name: "Playfair Display", kind: "serif", weights: "400;700;900" },
-  { name: "DM Serif Display", kind: "serif", weights: "400" },
-  { name: "Lora", kind: "serif", weights: "400;600;700" },
-  { name: "Archivo Black", kind: "display", weights: "400" },
-  { name: "Bebas Neue", kind: "display", weights: "400" },
-  { name: "Anton", kind: "display", weights: "400" },
-  { name: "Poppins", kind: "sans", weights: "400;600;800" },
-  { name: "Montserrat", kind: "sans", weights: "400;600;800" },
-  { name: "DM Sans", kind: "sans", weights: "400;500;700" },
-  { name: "Inter", kind: "sans", weights: "400;500;700" },
-  { name: "Nunito", kind: "sans", weights: "400;600;800" },
-  { name: "Work Sans", kind: "sans", weights: "400;500;700" },
-  { name: "Caveat", kind: "script", weights: "500;700" },
-  { name: "Pacifico", kind: "script", weights: "400" },
-];
-
-const known = new Set(FONTS.map((f) => f.name));
-export const safeFont = (name: string | null | undefined, fallback: string) => (name && known.has(name) ? name : fallback);
-
-/** One stylesheet link for the fonts a page uses. */
-export function fontsHref(names: string[]): string {
-  const fams = [...new Set(names)]
-    .map((n) => FONTS.find((f) => f.name === n))
-    .filter(Boolean)
-    .map((f) => `family=${encodeURIComponent(f!.name).replace(/%20/g, "+")}:wght@${f!.weights}`);
-  return `https://fonts.googleapis.com/css2?${fams.join("&")}&display=swap`;
-}
-
-export const fontStack = (name: string) => {
-  const f = FONTS.find((x) => x.name === name);
-  const tail = f?.kind === "serif" ? "Georgia, serif" : f?.kind === "script" ? "cursive" : "system-ui, sans-serif";
-  return `'${name}', ${tail}`;
 };
 
 /** Accent colours offered first; any other is a colour picker away. */

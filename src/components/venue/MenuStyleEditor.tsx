@@ -3,11 +3,16 @@
 import { useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { PosterUpload } from "@/components/planner/PosterUpload";
-import { ACCENTS, FONTS, fontStack, fontsHref, palette, type MenuStyle } from "@/lib/menuStyle";
+import { poster } from "@/components/site/fonts";
+import { ACCENTS, palette, type MenuStyle } from "@/lib/menuStyle";
+
+/** Our headline face, as the page sets it (.s-poster in components/site/site.css). */
+const HEADLINE = { fontFamily: "var(--font-poster), var(--font-sans), sans-serif", fontStretch: "75%", fontWeight: 800, letterSpacing: "-0.026em" } as const;
 
 /*
  * How a venue's public menu page looks (0111): logo, cover photo, light or
- * dark, accent colour, a heading font and a body font, with a live preview.
+ * dark and an accent colour, with a live preview. The lettering is ours on
+ * every page, so there is nothing to choose there (owner, 28 Dec 2026).
  * Used in the venue portal (Menu → Menu page look) and in the admin.
  */
 export function MenuStyleEditor({ venueId, venueName, initial, menuHref }: { venueId: string; venueName: string; initial: MenuStyle; menuHref: string }) {
@@ -29,8 +34,6 @@ export function MenuStyleEditor({ venueId, venueName, initial, menuHref }: { ven
         cover_url: s.cover_url || null,
         theme: s.theme,
         accent: s.accent.toUpperCase(),
-        heading_font: s.heading_font,
-        body_font: s.body_font,
         updated_at: new Date().toISOString(),
         updated_by: auth.user?.id ?? null,
       },
@@ -47,9 +50,6 @@ export function MenuStyleEditor({ venueId, venueName, initial, menuHref }: { ven
   const label = "text-[13px] font-bold uppercase tracking-[0.08em] text-[var(--p-muted)]";
   return (
     <div className="grid gap-6 lg:grid-cols-[1fr_380px]">
-      {/* eslint-disable-next-line @next/next/no-page-custom-font */}
-      <link rel="stylesheet" href={fontsHref(FONTS.map((f) => f.name))} />
-
       <div className="grid gap-6">
         <section className="pl-card grid gap-4 p-5">
           <div className={label}>Logo</div>
@@ -93,29 +93,6 @@ export function MenuStyleEditor({ venueId, venueName, initial, menuHref }: { ven
               Your own
             </label>
           </div>
-
-          <div className="grid gap-4 sm:grid-cols-2">
-            <label className="grid gap-1.5">
-              <span className={label}>Headings font</span>
-              <select value={s.heading_font} onChange={(e) => set("heading_font", e.target.value)} className="h-11 rounded-xl border border-[var(--p-line)] bg-white px-3 text-[15px]" style={{ fontFamily: fontStack(s.heading_font) }}>
-                {FONTS.map((f) => (
-                  <option key={f.name} value={f.name} style={{ fontFamily: fontStack(f.name) }}>
-                    {f.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="grid gap-1.5">
-              <span className={label}>Text font</span>
-              <select value={s.body_font} onChange={(e) => set("body_font", e.target.value)} className="h-11 rounded-xl border border-[var(--p-line)] bg-white px-3 text-[15px]" style={{ fontFamily: fontStack(s.body_font) }}>
-                {FONTS.filter((f) => f.kind === "sans" || f.kind === "serif").map((f) => (
-                  <option key={f.name} value={f.name} style={{ fontFamily: fontStack(f.name) }}>
-                    {f.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
         </section>
 
         <div className="flex flex-wrap items-center gap-3">
@@ -132,8 +109,8 @@ export function MenuStyleEditor({ venueId, venueName, initial, menuHref }: { ven
       {/* Live preview: the top of the page as a phone shows it (app/menu/[id]). */}
       <aside className="lg:sticky lg:top-24 lg:self-start">
         <div className={`${label} mb-2`}>Preview</div>
-        <div className="grid gap-4 overflow-hidden rounded-[24px] border border-[var(--p-line)] p-5" style={{ background: c.bg, color: c.ink, fontFamily: fontStack(s.body_font) }}>
-          <div className="flex items-center gap-2.5 text-[18px] font-extrabold leading-tight" style={{ fontFamily: fontStack(s.heading_font) }}>
+        <div className={`${poster.variable} grid gap-4 overflow-hidden rounded-[24px] border border-[var(--p-line)] p-5`} style={{ background: c.bg, color: c.ink }}>
+          <div className="flex items-center gap-2.5 text-[21px] leading-tight" style={HEADLINE}>
             {s.logo_url ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img src={s.logo_url} alt="" className="h-9 w-9 rounded-[10px] object-cover" />
@@ -144,7 +121,7 @@ export function MenuStyleEditor({ venueId, venueName, initial, menuHref }: { ven
             // eslint-disable-next-line @next/next/no-img-element
             <img src={s.cover_url} alt="" className="aspect-video w-full rounded-[22px] object-cover" />
           ) : null}
-          <div className="text-[34px] font-extrabold leading-[1.04]" style={{ fontFamily: fontStack(s.heading_font) }}>
+          <div className="text-[40px] leading-[0.96]" style={HEADLINE}>
             {venueName} menu
           </div>
           <div className="flex items-center gap-1 border-b pb-3 text-[15px] font-semibold" style={{ borderColor: c.line, color: c.muted }}>
@@ -154,7 +131,7 @@ export function MenuStyleEditor({ venueId, venueName, initial, menuHref }: { ven
             <span className="px-3 py-1.5">Sides</span>
             <span className="px-3 py-1.5">Drinks</span>
           </div>
-          <div className="text-[27px] font-extrabold leading-[1.04]" style={{ fontFamily: fontStack(s.heading_font) }}>
+          <div className="text-[30px] leading-none" style={HEADLINE}>
             Mains
           </div>
           {[

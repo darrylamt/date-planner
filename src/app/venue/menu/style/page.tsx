@@ -2,15 +2,15 @@ import { createClient } from "@/lib/supabase/server";
 import { venuePortal } from "@/lib/venuePortal";
 import { VenueShell } from "@/components/venue/VenueShell";
 import { MenuStyleEditor } from "@/components/venue/MenuStyleEditor";
-import { DEFAULT_STYLE, type MenuStyle } from "@/lib/menuStyle";
+import { DEFAULT_STYLE, STYLE_COLUMNS, type MenuStyle } from "@/lib/menuStyle";
 import { menuPath } from "@/lib/menuPage";
 
-/** Menu → Menu page look: the venue's logo, cover, colours and fonts on its public menu page (0111). */
+/** Menu → Menu page look: the venue's logo, cover and colours on its public menu page (0111). */
 export default async function VenueMenuStylePage({ searchParams }: { searchParams: { venue?: string } }) {
   const { session, venue, imageUrl } = await venuePortal(searchParams.venue);
   const db = createClient();
   const [{ data: st }, { data: row }] = await Promise.all([
-    db.from("venue_menu_style").select("logo_url, cover_url, theme, accent, heading_font, body_font").eq("venue_id", venue.id).maybeSingle(),
+    db.from("venue_menu_style").select(STYLE_COLUMNS).eq("venue_id", venue.id).maybeSingle(),
     db.from("venues").select("name, areas(name)").eq("id", venue.id).maybeSingle(),
   ]);
   const initial: MenuStyle = { ...DEFAULT_STYLE, ...((st ?? {}) as Partial<MenuStyle>) };
@@ -22,8 +22,8 @@ export default async function VenueMenuStylePage({ searchParams }: { searchParam
       <div className="pl-up mb-5">
         <h1 className="text-[30px] font-bold leading-tight md:text-[36px]">Menu page look</h1>
         <p className="mt-1 max-w-[640px] text-[15px] text-[var(--p-muted)]">
-          Your menu has its own page on duroplans.com, the one your table QR stickers open and Google shows. Choose your logo, cover photo,
-          colours and fonts. Dish photos you add in Menu stand above their part of it.
+          Your menu has its own page on duroplans.com, the one your table QR stickers open and Google shows. Choose your logo, cover photo
+          and colours. Dish photos you add in Menu stand above their part of it.
         </p>
       </div>
       <MenuStyleEditor venueId={venue.id} venueName={venue.name} initial={initial} menuHref={menuPath(venue.id, venue.name, area)} />
