@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Bricolage_Grotesque, Figtree, Roboto_Mono } from "next/font/google";
 import "./globals.css";
 import { ThemeSync } from "@/components/ThemeSync";
+import { SHARE_IMAGE, SITE_URL } from "@/lib/site";
 
 /**
  * One sans face across the whole product, web and iOS.
@@ -18,12 +19,17 @@ const sans = Figtree({
   display: "swap",
 });
 
-/** Headings, as in the app's redesign (owner, 15 Nov 2026). */
+/**
+ * Headings and figures in the admin and the portals. Fetched when a page uses
+ * them, not ahead of every page: the public site has a face of its own
+ * (components/site/fonts.ts) and downloaded these two for nothing.
+ */
 const display = Bricolage_Grotesque({
   subsets: ["latin"],
   weight: ["600", "700", "800"],
   variable: "--font-display",
   display: "swap",
+  preload: false,
 });
 
 const robotoMono = Roboto_Mono({
@@ -31,12 +37,16 @@ const robotoMono = Roboto_Mono({
   weight: ["400", "500", "700"],
   variable: "--font-roboto-mono",
   display: "swap",
+  preload: false,
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL(SITE_URL),
   title: "Duro! · Plan outings in Ghana",
   description:
     "Dates, birthdays, a night out with friends or a day on your own, planned stop by stop from real menus and real prices in Accra and Kumasi.",
+  openGraph: { siteName: "Duro!", type: "website", images: [SHARE_IMAGE] },
+  twitter: { card: "summary_large_image" },
 };
 
 export const viewport: Viewport = {

@@ -33,17 +33,23 @@ export function menuPath(id: string, name: string, area?: string | null): string
 
 export const menuUrl = (id: string, name: string, area?: string | null) => `${SITE_URL}${menuPath(id, name, area)}`;
 
-/** Venues whose menu is worth a page, with the counts that decide it. Read once a day for the sitemap. */
-export async function listedMenus(db: SupabaseClient): Promise<{ id: string; name: string; area: string | null; updated: string | null }[]> {
-  const venues: { id: string; name: string; type: string; menu_shared_from: string | null; areas: { name: string } | null }[] = [];
+/**
+ * Venues whose menu is worth a page, with the counts that decide it. Reads the
+ * whole menu table, so pages ask listCache.ts instead, which keeps the answer.
+ * A read that fails throws: a short list looks exactly like a true one.
+ */
+export async function listedMenus(db: SupabaseClient): Promise<{ id: string; name: string; area: string | null; city: string | null; updated: string | null }[]> {
+  const venues: { id: string; name: string; type: string; menu_shared_from: string | null; areas: { name: string; city: string | null } | null }[] = [];
   for (let from = 0; ; from += 1000) {
-    const { data } = await db.from("venues").select("id, name, type, menu_shared_from, areas(name)").eq("is_active", true).neq("type", "stay").order("id").range(from, from + 999);
+    const { data, error } = await db.from("venues").select("id, name, type, menu_shared_from, areas(name, city)").eq("is_active", true).neq("type", "stay").order("id").range(from, from + 999);
+    if (error) throw error;
     venues.push(...((data ?? []) as unknown as typeof venues));
     if ((data ?? []).length < 1000) break;
   }
   const counts = new Map<string, { n: number; updated: string | null }>();
   for (let from = 0; ; from += 1000) {
-    const { data } = await db.from("menu_items").select("venue_id, updated_at").gt("price_ghs", 0).order("id").range(from, from + 999);
+    const { data, error } = await db.from("menu_items").select("venue_id, updated_at").gt("price_ghs", 0).order("id").range(from, from + 999);
+    if (error) throw error;
     for (const r of (data ?? []) as { venue_id: string; updated_at: string | null }[]) {
       const c = counts.get(r.venue_id) ?? { n: 0, updated: null };
       c.n++;
@@ -55,7 +61,7 @@ export async function listedMenus(db: SupabaseClient): Promise<{ id: string; nam
   return venues
     .map((v) => ({ v, c: counts.get(v.menu_shared_from || v.id) }))
     .filter((x) => (x.c?.n ?? 0) >= MIN_ITEMS)
-    .map(({ v, c }) => ({ id: v.id, name: v.name, area: v.areas?.name ?? null, updated: c?.updated ?? null }));
+    .map(({ v, c }) => ({ id: v.id, name: v.name, area: v.areas?.name ?? null, city: v.areas?.city ?? null, updated: c?.updated ?? null }));
 }
 
 /*

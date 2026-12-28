@@ -9,7 +9,7 @@ import { useEffect, useRef, useState } from "react";
  * through the service, which refuses unlisted hosts with a broken image.
  */
 const RESIZABLE = /(^|\.)supabase\.co$|^images\.unsplash\.com$|^res\.cloudinary\.com$/i;
-const resizable = (src: string) => {
+export const resizable = (src: string) => {
   try {
     return RESIZABLE.test(new URL(src).hostname);
   } catch {

@@ -1,6 +1,7 @@
 import type { MetadataRoute } from "next";
 import { createCatalogClient } from "@/lib/supabase/server";
-import { chainPath, chainsOf, listedMenus, menuUrl } from "@/lib/menuPage";
+import { menusForPage } from "@/lib/listCache";
+import { chainPath, chainsOf, menuUrl } from "@/lib/menuPage";
 import { SITE_URL } from "@/lib/site";
 import { GUIDES } from "@/lib/guides";
 
@@ -9,7 +10,7 @@ export const revalidate = 86400;
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const db = createCatalogClient();
-  const menus = await listedMenus(db).catch(() => []);
+  const menus = await menusForPage();
   // The blog (0116): newest first, a thousand at most.
   const { data: posts } = await db.from("blog_posts").select("slug, published_at").eq("status", "published").order("published_at", { ascending: false }).limit(1000);
   return [

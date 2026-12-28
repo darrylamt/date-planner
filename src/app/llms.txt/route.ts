@@ -1,5 +1,5 @@
-import { createCatalogClient } from "@/lib/supabase/server";
-import { chainPath, chainsOf, listedMenus, menuUrl } from "@/lib/menuPage";
+import { menusForPage } from "@/lib/listCache";
+import { chainPath, chainsOf, menuUrl } from "@/lib/menuPage";
 import { tidyName } from "@/lib/nudges";
 import { APP_STORE_URL } from "@/lib/links";
 import { SITE_URL } from "@/lib/site";
@@ -13,7 +13,7 @@ import { GUIDES } from "@/lib/guides";
 export const revalidate = 86400;
 
 export async function GET() {
-  const menus = await listedMenus(createCatalogClient()).catch(() => []);
+  const menus = await menusForPage();
   const chains = chainsOf(menus);
   const byArea = new Map<string, typeof menus>();
   for (const m of menus) byArea.set(m.area ?? "Elsewhere", [...(byArea.get(m.area ?? "Elsewhere") ?? []), m]);

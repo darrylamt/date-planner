@@ -1,16 +1,22 @@
 import type { Metadata } from "next";
-import Link from "next/link";
-import { Logo } from "@/components/Logo";
-import { createCatalogClient } from "@/lib/supabase/server";
-import { chainPath, chainsOf, listedMenus, menuPath } from "@/lib/menuPage";
-import { tidyName } from "@/lib/nudges";
+import { MenuIndex, type MenuSection } from "@/components/site/MenuIndex";
+import { Site } from "@/components/site/Site";
+import { StoreBadge } from "@/components/site/StoreBadge";
+import { forPage, menusForPage, placeFacts } from "@/lib/listCache";
+import { storeLink } from "@/lib/links";
+import type { ListPrice } from "@/lib/listFacts";
+import { chainPath, chainsOf, menuPath, slugify } from "@/lib/menuPage";
 import { SITE_URL } from "@/lib/site";
+import { tidyName } from "@/lib/tidyName";
 
 /*
  * Every menu page, by area (owner's Search Console, 19 Nov 2026): nothing
  * on the site linked to the menu pages, so Google knew them only from the
  * sitemap and had 21 waiting. Linked from the home page and the blog, this
  * gives Google and people a way in to each. Rebuilt once a day.
+ *
+ * Set as a menu of the city itself: each place, dots, and what it costs a
+ * head, which is the same figure the app's own list and Durobot give.
  */
 export const revalidate = 86400;
 
@@ -20,67 +26,48 @@ export const metadata: Metadata = {
   alternates: { canonical: `${SITE_URL}/menus` },
 };
 
+/** What a head costs there: the figure on its own, 0 for free, nothing when we can't say. */
+const aHead = (p: ListPrice | undefined) => (!p ? null : "about" in p ? p.about : "entry" in p ? p.entry : "free" in p ? 0 : null);
+
+/** "Snowman - Osu" is only Snowman in the list of Osu. */
+function nameIn(raw: string, area: string | null, town: string | null): string {
+  const name = tidyName(raw);
+  const [, brand, branch] = name.match(/^(.+?)\s+[-–]\s+([^-–]+)$/) ?? [];
+  const said = (branch ?? "").toLowerCase();
+  return brand && [area, town].some((at) => at && at.toLowerCase().startsWith(said)) ? brand : name;
+}
+
 export default async function MenusPage() {
-  const menus = await listedMenus(createCatalogClient()).catch(() => []);
-  const byArea = new Map<string, typeof menus>();
+  const [menus, facts] = await Promise.all([menusForPage(), forPage(placeFacts(), null)]);
+  // Accra by its areas; every other town is one section, because most have a handful.
+  const by = new Map<string, MenuSection>();
   for (const m of menus) {
-    const a = m.area ?? "Elsewhere";
-    byArea.set(a, [...(byArea.get(a) ?? []), m]);
+    const town = m.city && m.city !== "Accra" ? m.city : null;
+    const name = town ?? m.area ?? "Elsewhere";
+    const s = by.get(name) ?? { id: slugify(name), name, places: [] };
+    s.places.push({ href: menuPath(m.id, m.name, m.area), name: nameIn(m.name, m.area, town), area: m.area ?? "", town: town ?? "", price: aHead(facts?.prices[m.id]), serves: facts?.menu[m.id] ?? "" });
+    by.set(name, s);
   }
-  const chains = chainsOf(menus);
-  const areas = [...byArea.entries()].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]));
+  const towns = new Set(menus.map((m) => m.city).filter((c) => c && c !== "Accra"));
+  const sections = [...by.values()].sort((a, b) => Number(towns.has(a.name)) - Number(towns.has(b.name)) || b.places.length - a.places.length || a.name.localeCompare(b.name));
+  for (const s of sections) s.places.sort((a, b) => a.name.localeCompare(b.name));
+  const chains = chainsOf(menus).map((g) => ({ href: chainPath(g.brand), name: g.brand, branches: g.branches.length }));
 
   return (
-    <main className="mx-auto w-full max-w-[860px] px-6 py-12">
-      <Logo size={26} href="/" />
-      <h1 className="mt-8 font-display text-[34px] font-bold leading-tight">Menus and prices in Accra</h1>
-      <p className="mt-2 text-body text-mutedbrown">
-        {menus.length} places, area by area. Each page has the full menu with prices, kept up to date. See also{" "}
-        <Link href="/blog" className="font-semibold text-flame">
-          where to go this week
-        </Link>
-        .
-      </p>
-      <nav className="mt-6 flex flex-wrap gap-2 text-[13px]">
-        {areas.map(([a, list]) => (
-          <a key={a} href={`#${encodeURIComponent(a)}`} className="rounded-full border border-line px-3 py-1 hover:bg-black/[0.03]">
-            {a} <span className="text-mutedbrown">{list.length}</span>
-          </a>
-        ))}
-      </nav>
-      {chains.length ? (
-        <section className="mt-8">
-          <h2 className="text-[20px] font-bold">Places with more than one branch</h2>
-          <ul className="mt-2 grid gap-x-6 gap-y-1.5 sm:grid-cols-2">
-            {chains.map((g) => (
-              <li key={g.slug}>
-                <Link href={chainPath(g.brand)} className="text-[15px] hover:text-flame hover:underline">
-                  {g.brand} menu
-                </Link>{" "}
-                <span className="text-[13px] text-mutedbrown">{g.branches.length} branches</span>
-              </li>
-            ))}
-          </ul>
+    <Site current="/menus" campaign="shared_place">
+      <div className="s-wrap">
+        <header className="s-top">
+          <h1 className="s-h1">Menus and prices in Accra</h1>
+          <p className="s-lede">
+            {menus.length ? `${menus.length} places with their whole menu, dish by dish` : "Places with their whole menu, dish by dish"}. The figure beside each is about what it costs a head, in cedis.
+          </p>
+        </header>
+        <MenuIndex sections={sections} chains={chains} />
+        <section className="s-sec s-end">
+          <h2 className="s-h2">Found one? Plan the evening round it</h2>
+          <StoreBadge href={storeLink("shared_place")} qr />
         </section>
-      ) : null}
-      <div className="mt-8 grid gap-8">
-        {areas.map(([a, list]) => (
-          <section key={a} id={encodeURIComponent(a)}>
-            <h2 className="text-[20px] font-bold">{a}</h2>
-            <ul className="mt-2 grid gap-x-6 gap-y-1.5 sm:grid-cols-2">
-              {list
-                .sort((x, y) => tidyName(x.name).localeCompare(tidyName(y.name)))
-                .map((m) => (
-                  <li key={m.id}>
-                    <Link href={menuPath(m.id, m.name, m.area)} className="text-[15px] hover:text-flame hover:underline">
-                      {tidyName(m.name)} menu
-                    </Link>
-                  </li>
-                ))}
-            </ul>
-          </section>
-        ))}
       </div>
-    </main>
+    </Site>
   );
 }
