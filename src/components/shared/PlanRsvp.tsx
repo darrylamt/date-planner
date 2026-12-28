@@ -1,8 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { confetti } from "@/components/fx/motion";
+import { StoreButton } from "@/components/StoreButton";
 import { storeLink } from "@/lib/links";
+import { PAPER } from "./PlanLive";
 
 /**
  * "Are you in?" on a shared plan (0107, owner 12 Nov 2026).
@@ -10,12 +12,12 @@ import { storeLink } from "@/lib/links";
  * In thirty days shared plans were opened 31 times and nobody did anything
  * next, because the page asked nothing of the person it was sent to. An
  * invitation is answered: one tap says yes, the planner's phone is told, and
- * the answer is the first reason this person has to want the app (their own
- * copy of the plan, with a reminder on the day).
+ * the answer is the first reason this person has to want the app.
  *
  * The answer is kept in this browser too, so coming back shows what they
  * said and lets them change it. Their name is optional and goes only to the
- * person who made the plan.
+ * person who made the plan. A message is asked for only when wanted: two empty
+ * boxes above the buttons made one tap look like a form.
  */
 const VISITOR = "duro.rsvp.visitor";
 const NAME = "duro.rsvp.name";
@@ -33,11 +35,12 @@ function visitorId(): string {
   }
 }
 
-export function PlanRsvp({ slug, colors, ink, day, reduced }: { slug: string; colors: [string, string]; ink: string; day: string; reduced: boolean }) {
-  const [c1, c2] = colors;
+export function PlanRsvp({ slug, day }: { slug: string; day: string }) {
+  const id = useId();
   const [answer, setAnswer] = useState<"in" | "cant" | null>(null);
   const [name, setName] = useState("");
   const [note, setNote] = useState("");
+  const [writing, setWriting] = useState(false);
   const [busy, setBusy] = useState<"in" | "cant" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [changing, setChanging] = useState(false);
@@ -64,7 +67,7 @@ export function PlanRsvp({ slug, colors, ink, day, reduced }: { slug: string; co
       });
       const json = (await res.json().catch(() => null)) as { ok?: boolean; message?: string } | null;
       if (!json?.ok) {
-        setError(json?.message ?? "That didn't send. Try again.");
+        setError(json?.message ?? "That didn’t send. Try again.");
         return;
       }
       setAnswer(next);
@@ -75,33 +78,25 @@ export function PlanRsvp({ slug, colors, ink, day, reduced }: { slug: string; co
       } catch {
         /* not remembered; the answer still went */
       }
-      if (next === "in" && !reduced) confetti([c1, c2, "#ffffff", "#FFD166"], "top");
+      if (next === "in" && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) confetti(PAPER, "top");
     } catch {
-      setError("That didn't send. Check your connection and try again.");
+      setError("That didn’t send. Check your connection and try again.");
     } finally {
       setBusy(null);
     }
   }
 
-  const field = "h-11 w-full rounded-xl border border-white/15 bg-white/[0.06] px-3.5 text-[15px] text-white placeholder:text-white/40 outline-none focus:border-white/40";
-
   if (answer && !changing) {
     return (
-      <div className="mt-6 max-w-[460px] rounded-[22px] border border-white/10 bg-white/[0.05] p-5">
-        <p className="text-[19px] font-extrabold leading-snug">{answer === "in" ? `You're in. See you ${day}.` : "Sorry you can't make it."}</p>
-        <p className="mt-1.5 text-[14.5px] text-white/65">
-          {answer === "in" ? "We've told the person who planned this." : "We've let the person who planned this know."}
-        </p>
+      <div className="s-rsvp" role="status">
+        <p className="s-poster s-rsvp-h">{answer === "in" ? `You’re in. See you ${day}.` : "Sorry you can’t make it."}</p>
+        <p className="s-soft">Whoever planned this has been told.</p>
         {answer === "in" ? (
-          <a
-            href={storeLink("shared_plan")}
-            className="mt-4 inline-flex h-11 items-center rounded-full px-5 text-[15px] font-bold"
-            style={{ background: `linear-gradient(90deg, ${c1}, ${c2})`, color: ink }}
-          >
-            Get Duro! to plan the next one
-          </a>
+          <StoreButton href={storeLink("shared_plan")} page="shared_plan" slug={slug} className="s-btn s-btn-wide">
+            Plan the next one in Duro!
+          </StoreButton>
         ) : null}
-        <button type="button" onClick={() => setChanging(true)} className="mt-3 block text-[13.5px] font-semibold text-white/55 underline-offset-2 hover:underline">
+        <button type="button" onClick={() => setChanging(true)} className="s-text-btn">
           Change my answer
         </button>
       </div>
@@ -109,37 +104,51 @@ export function PlanRsvp({ slug, colors, ink, day, reduced }: { slug: string; co
   }
 
   return (
-    <div className="mt-6 max-w-[460px] rounded-[22px] border border-white/10 bg-white/[0.05] p-5">
-      <p className="text-[19px] font-extrabold leading-snug">Are you in?</p>
-      <p className="mt-1 text-[14.5px] text-white/65">One tap tells the person who planned this.</p>
-      <div className="mt-4 grid gap-2.5">
-        <input value={name} onChange={(e) => setName(e.target.value.slice(0, 40))} placeholder="Your name (optional)" aria-label="Your name" autoComplete="given-name" className={field} />
-        <input value={note} onChange={(e) => setNote(e.target.value.slice(0, 200))} placeholder="Add a message (optional)" aria-label="A message" className={field} />
+    <form
+      className="s-rsvp"
+      onSubmit={(e) => {
+        // Return on a phone puts the keyboard away. It must not answer for them: only the two buttons do.
+        e.preventDefault();
+        (document.activeElement as HTMLElement | null)?.blur();
+      }}
+    >
+      <h2 className="s-poster s-rsvp-h">Are you in?</h2>
+      <div className="s-field">
+        <label htmlFor={`${id}name`}>Your name</label>
+        <input
+          id={`${id}name`}
+          value={name}
+          onChange={(e) => setName(e.target.value.slice(0, 40))}
+          placeholder="So they know it’s you"
+          autoComplete="given-name"
+          enterKeyHint="done"
+          className="s-input"
+        />
       </div>
-      <div className="mt-4 flex flex-wrap gap-2.5">
-        <button
-          type="button"
-          onClick={() => void send("in")}
-          disabled={busy != null}
-          className="h-12 flex-1 rounded-full px-6 text-[16px] font-extrabold transition-opacity disabled:opacity-60"
-          style={{ background: `linear-gradient(90deg, ${c1}, ${c2})`, color: ink }}
-        >
-          {busy === "in" ? "Sending…" : "I'm in"}
+      {writing ? (
+        <div className="s-field">
+          <label htmlFor={`${id}note`}>Your message</label>
+          <input id={`${id}note`} value={note} onChange={(e) => setNote(e.target.value.slice(0, 200))} placeholder="Running late, bringing a friend…" enterKeyHint="done" autoFocus className="s-input" />
+        </div>
+      ) : null}
+      <div className="s-rsvp-acts">
+        <button type="button" onClick={() => void send("in")} disabled={busy != null} className="s-btn s-btn-hot">
+          {busy === "in" ? "Sending…" : "I’m in"}
         </button>
-        <button
-          type="button"
-          onClick={() => void send("cant")}
-          disabled={busy != null}
-          className="h-12 rounded-full border border-white/20 px-5 text-[15px] font-bold text-white/85 transition-opacity disabled:opacity-60"
-        >
-          {busy === "cant" ? "Sending…" : "Can't make it"}
+        <button type="button" onClick={() => void send("cant")} disabled={busy != null} className="s-btn s-btn-line">
+          {busy === "cant" ? "Sending…" : "Can’t make it"}
         </button>
       </div>
       {error ? (
-        <p role="alert" className="mt-3 text-[14px] font-semibold text-[#FFB4A8]">
+        <p role="alert" className="s-say s-say-bad">
           {error}
         </p>
       ) : null}
-    </div>
+      {writing ? null : (
+        <button type="button" onClick={() => setWriting(true)} className="s-text-btn">
+          Add a message
+        </button>
+      )}
+    </form>
   );
 }

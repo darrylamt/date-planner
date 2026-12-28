@@ -16,7 +16,7 @@ export function StoreButton({
   children,
 }: {
   href: string;
-  page: "get" | "home" | "name_poll" | "split";
+  page: "get" | "home" | "name_poll" | "split" | "shared_plan";
   /** The shared plan that sent them here, when one did. */
   slug?: string;
   className?: string;

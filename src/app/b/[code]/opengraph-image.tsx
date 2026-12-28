@@ -1,105 +1,78 @@
 import { ImageResponse } from "next/og";
-import { ghs } from "@/lib/format";
+import { figure } from "@/components/site/Price";
 import { isMeName, readBill } from "@/lib/billLink";
-import { OG_WORDMARK } from "@/lib/brandImages";
+import { OG_WORDMARK, OG_WORDMARK_INK } from "@/lib/brandImages";
+import { PICTURE, pictureFaces, SKY_PAINT } from "@/lib/sharePicture";
+import { ellipsize, fitText } from "@/lib/textFit";
 
 export const alt = "A bill split on Duro!";
-export const size = { width: 1200, height: 630 };
+export const size = PICTURE;
 export const contentType = "image/png";
 
-async function font(weight: 600 | 800): Promise<ArrayBuffer | null> {
-  try {
-    const res = await fetch(`https://cdn.jsdelivr.net/fontsource/fonts/figtree@latest/latin-${weight}-normal.woff`);
-    return res.ok ? await res.arrayBuffer() : null;
-  } catch {
-    return null;
-  }
-}
-
 /**
- * What the bill looks like in the group chat before anybody taps: a receipt,
- * the total large, each person's share down the right, and who paid. The
- * preview is most of what a share is, so it says the useful thing on its own.
+ * What the bill looks like in the group chat before anybody taps: whose it
+ * is and who paid, and beside it each name with their share, as the page has
+ * them. The preview is most of what a share is, so it is of use on its own.
  */
 export default async function Image({ params }: { params: { code: string } }) {
   const bill = readBill(params.code);
-  const [semi, bold] = await Promise.all([font(600), font(800)]);
-  const fonts = [
-    ...(semi ? [{ name: "Figtree", data: semi, weight: 600 as const, style: "normal" as const }] : []),
-    ...(bold ? [{ name: "Figtree", data: bold, weight: 800 as const, style: "normal" as const }] : []),
-  ];
-  const family = fonts.length ? "Figtree" : "sans-serif";
-  const shown = (n: string) => (isMeName(n) ? "Sender" : n);
-  const rows = bill ? bill.p.slice(0, 6) : [];
+  const faces = await pictureFaces();
+  const night = SKY_PAINT.night;
+
+  if (!bill) {
+    return new ImageResponse(
+      (
+        <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", backgroundColor: night.to }}>
+          {/* eslint-disable-next-line @next/next/no-img-element, jsx-a11y/alt-text */}
+          <img src={OG_WORDMARK} width={420} height={153} />
+        </div>
+      ),
+      { ...size, fonts: faces.list }
+    );
+  }
+
+  const shown = (n: string) => (isMeName(n) ? "The sender" : n);
+  const title = fitText(bill.t || "The bill", { face: faces.poster, width: 500, max: 104, min: 54, lines: 3, balance: true });
+  // Seven lines fit beside the total. A bigger table says how many more there are.
+  const rows = bill.p.length > 7 ? bill.p.slice(0, 6) : bill.p;
+  const more = bill.p.length - rows.length;
+  const poster = { fontFamily: faces.posterFamily, fontWeight: 800 as const };
+  // The renderer has no dotted border, so the dots are full stops, cut off where the figure begins.
+  const dots = <div style={{ display: "flex", flex: 1, margin: "0 12px", overflow: "hidden", whiteSpace: "nowrap", letterSpacing: 4, color: "rgba(245,243,255,0.42)" }}>{".".repeat(60)}</div>;
 
   return new ImageResponse(
     (
-      <div
-        style={{
-          width: "100%",
-          height: "100%",
-          display: "flex",
-          padding: "56px 64px",
-          backgroundColor: "#140B0D",
-          backgroundImage: "radial-gradient(circle at 18% 22%, #E23D6D55, transparent 55%), radial-gradient(circle at 85% 90%, #E5B04E40, transparent 55%)",
-          color: "#F7E9F0",
-          fontFamily: family,
-        }}
-      >
-        <div style={{ display: "flex", flexDirection: "column", flex: 1, justifyContent: "space-between" }}>
+      <div style={{ width: "100%", height: "100%", display: "flex", backgroundColor: "#ffffff", color: "#0b0b0f", fontFamily: faces.textFamily, fontWeight: 700 }}>
+        <div style={{ display: "flex", flexDirection: "column", justifyContent: "space-between", width: 600, padding: "50px 40px 48px 60px" }}>
           {/* eslint-disable-next-line @next/next/no-img-element, jsx-a11y/alt-text */}
-          <img src={OG_WORDMARK} width={230} height={84} />
+          <img src={OG_WORDMARK_INK} width={150} height={55} />
           <div style={{ display: "flex", flexDirection: "column" }}>
-            <div style={{ fontSize: 30, fontWeight: 800, color: "#E5B04E", letterSpacing: 2 }}>🧾 THE BILL</div>
-            <div style={{ fontSize: 96, fontWeight: 800, lineHeight: 1.05, marginTop: 8 }}>{bill ? ghs(bill.c) : "Split it"}</div>
-            <div style={{ fontSize: 36, fontWeight: 600, color: "#D6AFC1", marginTop: 10 }}>
-              {bill ? `split ${bill.p.length} ways · ${shown(bill.p[bill.w][0])} paid` : "on Duro!"}
-            </div>
-          </div>
-          <div style={{ fontSize: 26, fontWeight: 600, color: "#A87E92" }}>Tap to see your share</div>
-        </div>
-
-        {bill ? (
-          <div
-            style={{
-              display: "flex",
-              flexDirection: "column",
-              width: 430,
-              marginLeft: 40,
-              padding: "26px 30px",
-              borderRadius: 32,
-              backgroundColor: "#FFF8F3",
-              color: "#1C1216",
-              justifyContent: "center",
-            }}
-          >
-            {rows.map(([name, share], i) => (
-              <div
-                key={i}
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  padding: "13px 0",
-                  borderBottom: i < rows.length - 1 ? "2px dashed #E9DFDA" : "none",
-                  fontSize: 32,
-                  fontWeight: i === bill.w ? 800 : 600,
-                }}
-              >
-                <span style={{ display: "flex" }}>
-                  {shown(name).slice(0, 14)}
-                  {i === bill.w ? <span style={{ marginLeft: 10, fontSize: 20, color: "#C92C58", alignSelf: "center" }}>PAID</span> : null}
-                </span>
-                <span>{ghs(share)}</span>
+            {title.lines.map((line) => (
+              <div key={line} style={{ display: "flex", ...poster, fontSize: title.size, lineHeight: 0.98, letterSpacing: -0.03 * title.size, whiteSpace: "nowrap" }}>
+                {line}
               </div>
             ))}
-            {bill.p.length > rows.length ? (
-              <div style={{ display: "flex", fontSize: 24, color: "#6A5A61", marginTop: 10 }}>and {bill.p.length - rows.length} more</div>
-            ) : null}
+            <div style={{ display: "flex", marginTop: 24, fontSize: 36, lineHeight: 1.3 }}>{ellipsize(`${shown(bill.p[bill.w][0])} paid.`, 36, faces.bold, 500)}</div>
+            <div style={{ display: "flex", fontSize: 36, lineHeight: 1.3 }}>Find your name.</div>
           </div>
-        ) : null}
+        </div>
+        <div style={{ display: "flex", flexDirection: "column", justifyContent: "center", width: 600, padding: "0 56px 0 48px", backgroundImage: `linear-gradient(180deg, ${night.from}, ${night.to})`, color: night.ink }}>
+          {rows.map(([name, share], i) => (
+            <div key={i} style={{ display: "flex", alignItems: "flex-end", marginBottom: 15, fontSize: 36, lineHeight: 1.2 }}>
+              <span>{ellipsize(shown(name), 36, faces.bold, 300)}</span>
+              {i === bill.w ? <span style={{ marginLeft: 12, marginBottom: 3, fontSize: 25, color: "#b4aec8" }}>paid</span> : null}
+              {dots}
+              <span>{figure(share)}</span>
+            </div>
+          ))}
+          {more ? <div style={{ display: "flex", marginBottom: 15, fontSize: 30, color: "#b4aec8" }}>and {more} more</div> : null}
+          <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "flex-end", marginTop: 14, ...poster, fontSize: 72, lineHeight: 1 }}>
+            <span style={{ marginBottom: 8, fontSize: 34, color: "#ffb547" }}>GHS</span>
+            <span style={{ marginLeft: 12, letterSpacing: -2, color: "#ffb547" }}>{figure(bill.c)}</span>
+          </div>
+        </div>
       </div>
     ),
-    { ...size, fonts }
+    { ...size, fonts: faces.list }
   );
 }

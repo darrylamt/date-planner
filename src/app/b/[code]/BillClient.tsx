@@ -1,30 +1,50 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { trackShare } from "@/lib/shareEvents";
 
 /** The page's one open, counted once, like a shared plan's. */
 export function BillView() {
-  useEffect(() => trackShare("view", "split"), []);
+  const counted = useRef(false);
+  useEffect(() => {
+    if (counted.current) return;
+    counted.current = true;
+    trackShare("view", "split");
+  }, []);
   return null;
 }
 
-/** The MoMo number, copyable in one tap so nobody retypes it wrong. */
+/** The MoMo number, large enough to read out, and copied in one tap so nobody retypes it wrong. */
 export function CopyNumber({ number }: { number: string }) {
-  const [copied, setCopied] = useState(false);
+  const [said, setSaid] = useState<"copied" | "no" | null>(null);
+  const digits = useRef<HTMLSpanElement>(null);
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(number.replace(/\s+/g, ""));
+      setSaid("copied");
+      setTimeout(() => setSaid(null), 2500);
+    } catch {
+      // An app's own browser may not allow it: mark the number instead, for a long press.
+      const range = document.createRange();
+      if (digits.current) range.selectNodeContents(digits.current);
+      window.getSelection()?.removeAllRanges();
+      window.getSelection()?.addRange(range);
+      setSaid("no");
+    }
+  }
   return (
-    <button
-      type="button"
-      onClick={() => {
-        void navigator.clipboard?.writeText(number.replace(/\s+/g, "")).then(() => {
-          setCopied(true);
-          setTimeout(() => setCopied(false), 2000);
-        });
-      }}
-      className="mt-3 flex w-full items-center justify-between rounded-[16px] border border-line bg-shell/70 px-4 py-3.5 text-left transition-colors hover:border-flame"
-    >
-      <span className="font-mono text-[20px] font-bold tracking-wide text-ink">{number}</span>
-      <span className="rounded-full bg-flame px-3 py-1 text-[13px] font-bold text-blush">{copied ? "Copied" : "Copy"}</span>
-    </button>
+    <>
+      <div className="s-momo">
+        <span ref={digits} className="s-poster">
+          {number}
+        </span>
+        <button type="button" onClick={() => void copy()} className="s-btn">
+          {said === "copied" ? "Copied" : "Copy"}
+        </button>
+      </div>
+      <p role="status" className="s-soft">
+        {said === "no" ? "Your browser won’t let us copy it. It’s marked: press and hold." : "By mobile money."}
+      </p>
+    </>
   );
 }

@@ -1,73 +1,87 @@
-import { Logo } from "@/components/Logo";
+import type { ReactNode } from "react";
+import { Pic } from "@/components/site/Pic";
+import { Site } from "@/components/site/Site";
+import { StoreBadge } from "@/components/site/StoreBadge";
 import { storeLink, type StoreCampaign } from "@/lib/links";
+import { SITE_URL } from "@/lib/site";
 
 /**
- * A place somebody shared from the app (owner, 3 Nov 2026: "users can only
- * view if they have the app"). The name, a picture and where it is, and
- * nothing more: the menu, prices, hours and the way there are in the app.
- * Open in Duro! hands the link to the app on a phone that has it; without
- * it, the App Store.
+ * Something somebody shared from the app: a place, an event, a film, a trip
+ * (owner, 3 Nov 2026: "users can only view if they have the app"). Its name, a
+ * picture, when and where, and nothing more: the menu, prices, hours and the
+ * way there are in the app.
+ *
+ * The App Store comes first. A web page can't tell whether a phone has Duro!,
+ * and without it Safari answers "Open it in Duro!" with an error; a phone that
+ * has it is offered it by Safari's own banner too (lib/links appBanner). On a
+ * computer, which has neither, the code carries this page to the phone.
  */
 export function AppOnly({
-  eyebrow,
   name,
-  where,
+  facts = [],
   image,
   poster = false,
   credit,
   appPath,
-  note,
+  path,
+  say,
   campaign = "shared_place",
 }: {
-  eyebrow: string;
   name: string;
-  where: string | null;
+  /** When and where, a line each. */
+  facts?: (string | null | undefined)[];
   image: string | null;
-  /** The picture is a film's poster: shown whole and upright, not cropped to a landscape. */
+  /** The picture is a poster: shown whole and upright, not cropped to a landscape. */
   poster?: boolean;
   credit?: string | null;
   /** The app's own path, opened as aduro://<path>. */
   appPath: string;
-  /** What the app has that this page does not; a venue's by default. */
-  note?: string;
+  /** This page's address on the site. */
+  path: string;
+  /** What the app has that this page does not. */
+  say: string;
   campaign?: StoreCampaign;
 }) {
   return (
-    <main className="mx-auto flex min-h-screen w-full max-w-[560px] flex-col">
-      <div className="px-6 pt-[22px]">
-        <Logo size={22} />
-      </div>
-
-      <div className="mt-6 px-6">
-        {image ? (
-          <div className={`overflow-hidden rounded-btn ${poster ? "w-[210px]" : ""}`}>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={image} alt="" className={`w-full object-cover ${poster ? "aspect-[2/3]" : "aspect-[4/3]"}`} />
+    <Site frame="quiet" action={null}>
+      <div className={`s-wrap s-spot s-only ${image ? "s-spot-pic" : ""} ${image && poster ? "s-only-poster" : ""}`}>
+        <div className="s-spot-say">
+          <h1 className="s-h1">{name}</h1>
+          <div>
+            {facts.filter(Boolean).map((f) => (
+              <p key={f} className="s-lede">
+                {f}
+              </p>
+            ))}
           </div>
+          <p className="s-only-say">{say}</p>
+          <GetOrOpen appPath={appPath} path={path} campaign={campaign} />
+        </div>
+        {image ? (
+          <figure>
+            {poster ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={image} alt={`Poster for ${name}`} />
+            ) : (
+              <Pic src={image} alt={name} sizes="(min-width: 900px) 46vw, 92vw" priority />
+            )}
+            {credit ? <figcaption className="s-note s-credit">{credit}</figcaption> : null}
+          </figure>
         ) : null}
-        {credit ? <div className="mt-1 text-[11px] text-mutedbrown">{credit}</div> : null}
-        <div className="mt-5 text-caption font-bold uppercase tracking-[0.1em] text-flame">{eyebrow}</div>
-        <h1 className="mt-2 font-display text-hero font-bold">{name}</h1>
-        {where ? <p className="mt-2 text-sub text-cocoa">{where}</p> : null}
-        <p className="mt-4 text-[15px] leading-normal text-mutedbrown">
-          {note ?? "Somebody sent you this from Duro!. The menu, prices, opening hours and how to get there are in the app."}
-        </p>
       </div>
+    </Site>
+  );
+}
 
-      <div className="mt-6 flex flex-col gap-3 px-6">
-        <a href={`aduro://${appPath}`} className="btn">
-          Open in Duro!
-        </a>
-        {/* noopener without noreferrer, so App Store Connect can see where installs came from. */}
-        <a href={storeLink(campaign)} target="_blank" rel="noopener" className="btn2">
-          Get the app
-        </a>
-        <p className="text-center text-caption text-mutedbrown">Free on the App Store, listed as Duro!. iPhone first.</p>
-      </div>
-
-      <div className="mt-auto px-6 pb-7 pt-10">
-        <div className="kente" />
-      </div>
-    </main>
+/** The App Store, and the app itself for a phone that has it. */
+export function GetOrOpen({ appPath, path, campaign, open = "Open it in Duro!", note = "Free, and on iPhone only for now." }: { appPath: string; path: string; campaign: StoreCampaign; open?: string; note?: ReactNode }) {
+  return (
+    <div className="s-only-acts">
+      <StoreBadge href={storeLink(campaign)} qr={`${SITE_URL}${path}`} />
+      <a href={`aduro://${appPath}`} className="s-btn s-btn-line s-only-app">
+        {open}
+      </a>
+      {note ? <p className="s-note">{note}</p> : null}
+    </div>
   );
 }
