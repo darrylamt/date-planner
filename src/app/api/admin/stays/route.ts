@@ -338,13 +338,20 @@ export async function POST(req: Request) {
     updated_by: gate.userId,
     updated_at: new Date().toISOString(),
   });
-  if (detailsError) return NextResponse.json({ error: detailsError.message }, { status: 500 });
+  /** Saved in part. A new one is taken away again, or saving once more would make a second. */
+  const partly = async (error: { message: string }) => {
+    if (!body.id) await db.from("venues").delete().eq("id", venueId);
+    return NextResponse.json({ error: error.message }, { status: 500 });
+  };
+  if (detailsError) return partly(detailsError);
 
   // Rooms: the list as sent. Rooms taken off it go; the rest are written in order.
-  const { data: had } = await db.from("stay_rooms").select("id").eq("venue_id", venueId);
+  const { data: had, error: unread } = await db.from("stay_rooms").select("id").eq("venue_id", venueId);
+  if (unread) return partly(unread);
   const keep = new Set(body.rooms.map((r) => r.id).filter(Boolean) as string[]);
   const gone = ((had ?? []) as { id: string }[]).map((r) => r.id).filter((id) => !keep.has(id));
-  if (gone.length) await db.from("stay_rooms").delete().in("id", gone);
+  const { error: stuck } = gone.length ? await db.from("stay_rooms").delete().in("id", gone) : { error: null };
+  if (stuck) return partly(stuck);
   const now = new Date().toISOString();
   // All at once: each says its own place in the list, and one after another a big hotel took seconds.
   const saved = await Promise.all(
@@ -354,7 +361,7 @@ export async function POST(req: Request) {
     })
   );
   const failed = saved.find((x) => x.error)?.error;
-  if (failed) return NextResponse.json({ error: failed.message }, { status: 500 });
+  if (failed) return partly(failed);
 
   if (!gate.isAdmin) {
     await db.from("staff_edits").insert({

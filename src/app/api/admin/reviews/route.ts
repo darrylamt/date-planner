@@ -20,6 +20,7 @@ export async function POST(req: Request) {
     .eq("id", id);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   // Either way the reports on it have been dealt with.
-  await db.from("review_reports").update({ resolved: true }).eq("review_id", id);
+  const { error: left } = await db.from("review_reports").update({ resolved: true }).eq("review_id", id);
+  if (left) return NextResponse.json({ error: "Done, but it's still on this list. Press it again." }, { status: 500 });
   return NextResponse.json({ ok: true });
 }

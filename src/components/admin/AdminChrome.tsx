@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { Logo } from "@/components/Logo";
@@ -36,6 +36,18 @@ export function AdminChrome({ email, access }: { email: string; access: Access }
 
   // Navigating closes the drawer, or the next page opens under it.
   useEffect(() => setDrawer(false), [pathname, going]);
+  // Open, the cursor is in it; shut, back on what opened it, unless the search box has it by then.
+  const closer = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!drawer) return;
+    const opener = document.activeElement;
+    const menu = closer.current?.closest(".adm-sidebar");
+    closer.current?.focus({ preventScroll: true });
+    return () => {
+      const now = document.activeElement;
+      if (opener instanceof HTMLElement && (now === document.body || menu?.contains(now))) opener.focus({ preventScroll: true });
+    };
+  }, [drawer]);
 
   // The browser's tab says which page it is, for anybody with six of them open.
   useEffect(() => {
@@ -96,12 +108,12 @@ export function AdminChrome({ email, access }: { email: string; access: Access }
         <div className="adm-brand">
           <Logo size={21} href="/admin" />
           {access.isAdmin ? null : <span className="adm-brand-tag">Team</span>}
-          <button type="button" className="adm-icon-btn adm-drawer-close ml-auto" onClick={() => setDrawer(false)} aria-label="Close the menu">
+          <button ref={closer} type="button" className="adm-icon-btn adm-drawer-close ml-auto" onClick={() => setDrawer(false)} aria-label="Close the menu">
             <AdminIcon name="x" size={18} />
           </button>
         </div>
 
-        <button type="button" className="adm-search" onClick={() => setPalette(true)}>
+        <button type="button" className="adm-search" onClick={() => (setDrawer(false), setPalette(true))}>
           <AdminIcon name="search" size={16} />
           <span>Search</span>
           <span className="adm-kbd">{mac ? "⌘K" : "Ctrl K"}</span>
@@ -109,7 +121,8 @@ export function AdminChrome({ email, access }: { email: string; access: Access }
 
         <nav className="adm-nav" aria-label="Sections">
           {sections.map((s) => (
-            <AdminLink key={s.id} href={tabsOf(s)[0].href} className="adm-link" aria-current={place?.section.id === s.id ? "page" : undefined}>
+            // Shut by the press as well: to the page you are on already, nothing else happens.
+            <AdminLink key={s.id} href={tabsOf(s)[0].href} className="adm-link" aria-current={place?.section.id === s.id ? "page" : undefined} onClick={() => setDrawer(false)}>
               <AdminIcon name={s.icon} size={18} />
               <span className="truncate">{s.label}</span>
               <Waiting s={s} />

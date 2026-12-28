@@ -106,7 +106,7 @@ export function HoursEditor({
   };
 
   return (
-    <div className="md:col-span-2">
+    <div className="min-w-0 md:col-span-2">
       <label className="flex w-fit cursor-pointer items-center gap-2.5 text-[14px]">
         <input type="checkbox" className="h-[17px] w-[17px]" checked={always} onChange={(e) => onChange(e.target.checked ? alwaysOpenPeriods() : null)} />
         Never closes, like a beach or a park
@@ -122,10 +122,10 @@ export function HoursEditor({
                 Closed
               </label>
               {d.closed ? null : (
-                <span className="flex items-center gap-2">
-                  <input type="time" className="inp !h-[34px] w-[132px]" aria-label={`${DAYS[day]}, opens`} value={d.open} disabled={d.split} onChange={(e) => setDay(day, { open: e.target.value })} />
+                <span className="flex min-w-0 max-w-full items-center gap-2">
+                  <input type="time" className="inp !h-[34px] w-[132px] min-w-0" aria-label={`${DAYS[day]}, opens`} value={d.open} disabled={d.split} onChange={(e) => setDay(day, { open: e.target.value })} />
                   <span className="text-[13px] text-mutedbrown">to</span>
-                  <input type="time" className="inp !h-[34px] w-[132px]" aria-label={`${DAYS[day]}, closes`} value={d.close} disabled={d.split} onChange={(e) => setDay(day, { close: e.target.value })} />
+                  <input type="time" className="inp !h-[34px] w-[132px] min-w-0" aria-label={`${DAYS[day]}, closes`} value={d.close} disabled={d.split} onChange={(e) => setDay(day, { close: e.target.value })} />
                 </span>
               )}
               {/* This grid holds one window a day, and flattening two would quietly lose the break. */}

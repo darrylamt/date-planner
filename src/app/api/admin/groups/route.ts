@@ -35,18 +35,21 @@ export async function POST(req: Request) {
   } else {
     const { error } = await db.rpc("room_remove_message", { p_message: id });
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-    await db.from("room_messages").update({ held_body: null }).eq("id", id);
+    const { error: kept } = await db.from("room_messages").update({ held_body: null }).eq("id", id);
+    if (kept) return NextResponse.json({ error: "The message is down, but the copy kept for the team isn't gone. Press it again." }, { status: 500 });
     if (action === "eject" && message.user_id) {
       const { data: seat } = await db.from("room_members").select("role").eq("room_id", message.room_id).eq("user_id", message.user_id).maybeSingle();
       if (seat) {
         const name = (await peopleOf(db, [message.user_id])).get(message.user_id)?.name ?? "Someone";
-        const { error: stayed } = await db.rpc("room_leave", { p_room: message.room_id, p_user: message.user_id });
+        // The new link before they go: once they are out, pressing this again would not come here.
+        const { error: oldLink } = await db.from("rooms").update({ code: newRoomCode() }).eq("id", message.room_id);
+        const { error: stayed } = oldLink ? { error: oldLink } : await db.rpc("room_leave", { p_room: message.room_id, p_user: message.user_id });
         if (stayed) return NextResponse.json({ error: "The message is down, but they are still in the group. Try that again." }, { status: 500 });
-        await db.from("rooms").update({ code: newRoomCode() }).eq("id", message.room_id);
         await note(db, message.room_id, `The Duro! team removed ${name} from the group`, "removed", [message.user_id]);
       }
     }
   }
-  await db.from("room_reports").update({ resolved: true }).eq("message_id", id);
+  const { error: left } = await db.from("room_reports").update({ resolved: true }).eq("message_id", id);
+  if (left) return NextResponse.json({ error: "Done, but it's still on this list. Press it again." }, { status: 500 });
   return NextResponse.json({ ok: true });
 }

@@ -35,8 +35,8 @@ export async function POST(req: Request) {
   if (!l) return NextResponse.json({ error: "That listing is gone." }, { status: 404 });
 
   if (b.action === "reject") {
-    await db.from("ticket_listings").update({ status: "rejected", reviewed_by: gate.userId, reviewed_at: new Date().toISOString() }).eq("id", b.id);
-    return NextResponse.json({ ok: true });
+    const { error } = await db.from("ticket_listings").update({ status: "rejected", reviewed_by: gate.userId, reviewed_at: new Date().toISOString() }).eq("id", b.id);
+    return error ? NextResponse.json({ error: "That didn't save. Try again." }, { status: 500 }) : NextResponse.json({ ok: true });
   }
 
   if (!l.starts_at) return NextResponse.json({ error: "This listing has no date." }, { status: 400 });
@@ -68,9 +68,11 @@ export async function POST(req: Request) {
   const { data: ev, error } = await db.from("events").upsert(row, { onConflict: "external_key" }).select("id").single();
   if (error || !ev) return NextResponse.json({ error: `The event didn't save: ${error?.message ?? "unknown"}` }, { status: 500 });
 
-  await db
+  const { error: left } = await db
     .from("ticket_listings")
     .update({ status: "approved", event_id: ev.id, reviewed_by: gate.userId, reviewed_at: new Date().toISOString(), price_ghs: b.price })
     .eq("id", b.id);
+  // Approving it again only updates its event.
+  if (left) return NextResponse.json({ error: "It's on Duro!, but still on this list. Approve it again." }, { status: 500 });
   return NextResponse.json({ ok: true, eventId: ev.id });
 }

@@ -596,10 +596,13 @@ body:has(.adm-root) { background: #f3f0eb; }
   .adm-sidebar {
     width: min(290px, 84vw);
     transform: translateX(-102%);
-    transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+    /* Shut, it is out of reach of Tab and of a screen reader too. */
+    visibility: hidden;
+    transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1), visibility 0s 0.22s;
     box-shadow: var(--a-shadow-lg);
   }
-  .adm-sidebar[data-open="true"] { transform: none; }
+  .adm-sidebar[data-open="true"] { transform: none; visibility: visible; transition-delay: 0s; }
+  .adm-kbd { display: none; }
   /* The phone says where you are in its top bar. */
   .adm-head-title { display: none !important; }
 }
@@ -746,6 +749,8 @@ body:has(.adm-root) { background: #f3f0eb; }
   inset: 0;
   z-index: 35;
   background: rgb(28 24 21 / 0.35);
+  /* A finger on it is not a finger on the page behind. */
+  touch-action: none;
   animation: adm-fade 0.18s ease-out both;
 }
 
@@ -828,7 +833,7 @@ body:has(.adm-root) { background: #f3f0eb; }
   white-space: normal;
   animation: adm-pop 0.14s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
-.adm-help-card[data-side="right"] { left: auto; right: -12px; }
+.adm-help-card[data-up] { top: auto; bottom: calc(100% + 8px); }
 
 /* What a page is worked with: its search and filters, then the thing to press. */
 .adm-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 16px; }

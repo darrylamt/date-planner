@@ -19,11 +19,12 @@ const bodySchema = z.discriminatedUnion("action", [
 
 /** Its dates to come change now, not at 3am: a wrong venue, or something not for Duro, should not be planned tonight. */
 async function datesOf(db: SupabaseClient, slug: string, change: { is_active: false } | { venue_id: string; area_id: string }) {
-  await db
+  const { error } = await db
     .from("events")
     .update(change)
     .like("external_key", `gaderin:${slug.replace(/[%_\\]/g, "\\$&")}:%`)
     .gte("event_date", new Date().toISOString().slice(0, 10));
+  return error ? NextResponse.json({ error: "Saved, but its dates to come didn't change with it. Press it again." }, { status: 500 }) : null;
 }
 
 export async function POST(req: Request) {
@@ -72,22 +73,22 @@ export async function POST(req: Request) {
       .update({ venue_id: venue.id, area_id: venue.area_id, dismissed: false })
       .eq("slug", body.slug);
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-    await datesOf(supabase, body.slug, { venue_id: venue.id, area_id: venue.area_id });
+    const behind = await datesOf(supabase, body.slug, { venue_id: venue.id, area_id: venue.area_id });
     await log(venue.id, { linked_to: venue.id, ...(venue.is_active ? {} : { switched_venue_on: true }) });
-    return NextResponse.json({ ok: true });
+    return behind ?? NextResponse.json({ ok: true });
   }
 
   if (body.action === "unlink") {
     const { error } = await supabase.from("gaderin_activities").update({ venue_id: null }).eq("slug", body.slug);
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-    await datesOf(supabase, body.slug, { is_active: false });
+    const behind = await datesOf(supabase, body.slug, { is_active: false });
     await log(null, { unlinked: true });
-    return NextResponse.json({ ok: true });
+    return behind ?? NextResponse.json({ ok: true });
   }
 
   const { error } = await supabase.from("gaderin_activities").update({ dismissed: body.dismissed }).eq("slug", body.slug);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  if (body.dismissed) await datesOf(supabase, body.slug, { is_active: false });
+  const behind = body.dismissed ? await datesOf(supabase, body.slug, { is_active: false }) : null;
   await log(null, { dismissed: body.dismissed });
-  return NextResponse.json({ ok: true });
+  return behind ?? NextResponse.json({ ok: true });
 }
