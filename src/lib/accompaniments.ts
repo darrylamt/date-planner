@@ -30,6 +30,8 @@ const LOCAL_STEW =
 const COMPLETE =
   /\b(noodles?|pasta|spaghetti|macaroni|couscous|burger|sandwich|wrap|pizza|salad|tacos?|shawarma|wings?|dip|choice of|side)\b/i;
 const EXTRA = /\b(extra|add[- ]?on|top ?up)\b/i;
+/** Which meat goes in, not which side comes with it: "Cashewnut Sauce", "choice of beef pork chicken or veg". */
+const PICK_A_MEAT = /\bchoice of (beef|pork|chicken|goat|lamb|mutton|fish|prawns?|shrimps?|seafood|veg(etables?|gies?)?)\b/i;
 
 /** A stew, soup or protein-in-sauce dish with nothing to eat it with. */
 export function needsBase(m: Pick<MenuItem, "name" | "notes" | "category">): boolean {
@@ -45,11 +47,12 @@ export function needsBase(m: Pick<MenuItem, "name" | "notes" | "category">): boo
    * A starch naming the stew is not its base: "Waakye Stew" is the stew you
    * pour on waakye, and still wants the waakye.
    */
-  const text = `${head} ${m.notes ?? ""}`.replace(/\b(waakye|rice|beans?)\s+(stew|sauce)\b/gi, "$2");
+  const text = `${head} ${m.notes ?? ""}`.replace(/\b(waakye|rice|beans?)\s+(stew|sauce)\b/gi, "$2").replace(PICK_A_MEAT, "$1");
   if (COMPLETE.test(text) || STARCH.test(text)) return false;
   if (LOCAL_STEW.test(head)) return true;
   // "Quarter Chicken Only", "Goat Only": the meat, sold without its plate.
   if (/\bonly\b/i.test(head) && PROTEIN.test(head)) return true;
+  if (PICK_A_MEAT.test(m.notes ?? "") && /\b(sauce|curry|gravy)\b/i.test(head)) return true;
   if (!/\bsauce\b/i.test(head) || !PROTEIN.test(head)) return false;
   /*
    * Which sauce dishes want rice. "Fish in Oyster Sauce", "Beef Sauce" and

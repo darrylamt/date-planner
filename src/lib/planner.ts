@@ -1040,6 +1040,37 @@ function addOnOnly(m: MenuItem): boolean {
   return /\badd[\s-]?ons?\b|not sold on its own|\bon top of\b|\bextra (token|game|round|life)\b|\btop[\s-]?up\b/.test(text);
 }
 
+/** Joining, not visiting: The Padel Club sells a year's membership beside its court hours. */
+const isMembership = (m: MenuItem) => /^(\w+ )?membership\b/i.test(m.name.trim());
+
+/** A lesson or a court priced for a number of people: "Play with a Coach 60 Min, 2 persons". */
+const forHowMany = (m: MenuItem) => Number(/\b(\d{1,2}) (?:persons?|people|players?)\b/i.exec(m.name)?.[1] ?? 0);
+
+/** How long a line buys, where its name says: "3 hours", "90 Min". 0 where it doesn't. */
+function minutesIn(m: MenuItem): number {
+  const t = /\b(\d+(?:\.\d+)?)\s*(hours?|hrs?|minutes?|mins?)\b/i.exec(m.name);
+  return t ? Number(t[1]) * (/^h/i.test(t[2]) ? 60 : 1) : 0;
+}
+
+/**
+ * The same thing to do, sold for another length or another number of people:
+ * "Court Booking 1 Hour" and "Court Booking 90 Minutes", "PC (V.I.P) - 3 hours"
+ * and "- 5 hours", "Karaoke, one singer" and "two singers". Read from the words
+ * before the first comma, bracket or dash, with the lengths taken out.
+ */
+function sameThing(a: MenuItem, b: MenuItem): boolean {
+  const words = (m: MenuItem) =>
+    m.name
+      .toLowerCase()
+      .split(/,|\(|:|\s[-–]\s/)[0]
+      .replace(/\b\d+(\.\d+)?\s*(hours?|hrs?|minutes?|mins?|persons?|people|players?)\b|\d+/g, " ")
+      .split(/[^a-z]+/)
+      .filter((w) => w.length > 1)
+      .map((w) => w.replace(/s$/, ""));
+  const [x, y] = [words(a), words(b)];
+  return x.every((w) => y.includes(w)) || y.every((w) => x.includes(w));
+}
+
 export function planOrders(
   venue: Venue,
   menu: MenuItem[],
@@ -1178,6 +1209,9 @@ export function planOrders(
      * adults was booked onto the under-12s one because it was cheaper.
      */
     if (!withChildren && childOnly(m)) return false;
+    if (isMembership(m)) return false;
+    // Two people take the lesson for two, not two lessons for one, where the list has both.
+    if (partySize > 1 && forHowMany(m) === 1 && menu.some((x) => forHowMany(x) > 1)) return false;
     const covers = Math.max(1, m.covers_people ?? 1);
     /*
      * A maximum of one on a per-person line is not a cap on the party: it is
@@ -1429,9 +1463,30 @@ export function planOrders(
      * extra token" says in its own notes it is not sold alone, and at GHS 10
      * it is what the cheap tier reached for first.
      */
+    /** The dearer of two lines, by what the whole party would pay where they do it together. */
+    let dearer = byPrice;
     if (category === "activity") {
       const standalone = all.filter((m) => !addOnOnly(m));
       if (standalone.length) all = standalone;
+      if (venue.type !== "wellness") {
+        // Nor five hours on a PC in a stop of an hour and a half, where an hour is sold too.
+        const inTime = all.filter((m) => minutesIn(m) <= durationMins);
+        if (inTime.length) all = inTime;
+        /*
+         * One court takes four people; four people are not sent to two lessons
+         * for two at the same hour, nor six to three of them. So of the lines
+         * that cover more than one, only those that need the fewest bookings
+         * stay, and what is compared is the bill: a court at GHS 450 is cheaper
+         * for four than two lessons at 400.
+         */
+        const covers = (m: MenuItem) => Math.max(1, m.covers_people ?? 1);
+        const bookings = (m: MenuItem) => Math.ceil(people / covers(m));
+        const fewest = Math.min(...all.filter((m) => covers(m) > 1).map(bookings));
+        all = all.filter((m) => covers(m) === 1 || bookings(m) === fewest);
+        const bill = (m: MenuItem) => Number(m.price_ghs) * bookings(m);
+        dearer = (a, b) => bill(a) - bill(b) || byPrice(a, b);
+        all = [...all].sort(dearer);
+      }
     }
 
     const wanted = wantedCuisines;
@@ -1473,7 +1528,7 @@ export function planOrders(
       if (!unliked) break;
       candidates = candidates.map((c, i) => (i === unliked[1] ? m : c));
     }
-    candidates = [...candidates].sort((a, b) => rec(b) - rec(a) || byPrice(a, b));
+    candidates = [...candidates].sort((a, b) => rec(b) - rec(a) || dearer(a, b));
 
     /*
      * Something to do is done together.
@@ -1486,10 +1541,18 @@ export function planOrders(
      * one, also for everybody. A line that covers several people (a lane, a
      * table) is bought once per that many. Not at a spa, where each person
      * has their own treatment and the spread is the point.
+     *
+     * The second is a different thing to do (28 Dec 2026): Arena 233 was
+     * booked for three hours on a PC and then five more, and a golf club for
+     * two rounds. The nearest in price where the four in reach are all alike,
+     * and none at a place that only does the one thing.
      */
     if (category === "activity" && venue.type !== "wellness") {
-      const n = tier === 2 && candidates.length > 1 ? 2 : 1;
-      return candidates.slice(0, n).map((m) => {
+      const first = candidates[0];
+      const other = (list: MenuItem[]) => list.find((m) => !sameThing(m, first));
+      const gap = (m: MenuItem) => Math.abs(Number(m.price_ghs) - Number(first.price_ghs));
+      const second = tier === 2 ? other(candidates) ?? other([...items].sort((a, b) => gap(a) - gap(b))) : undefined;
+      return [first, ...(second ? [second] : [])].map((m) => {
         const qty = Math.ceil(people / Math.max(1, m.covers_people ?? 1));
         return {
           item: m.name,
