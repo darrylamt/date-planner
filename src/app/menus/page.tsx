@@ -54,7 +54,7 @@ export default async function MenusPage() {
   const chains = chainsOf(menus).map((g) => ({ href: chainPath(g.brand), name: g.brand, branches: g.branches.length }));
 
   return (
-    <Site current="/menus" campaign="shared_place">
+    <Site current="/menus" campaign="menu_page">
       <div className="s-wrap">
         <header className="s-top">
           <h1 className="s-h1">Menus and prices in Accra</h1>
@@ -65,7 +65,7 @@ export default async function MenusPage() {
         <MenuIndex sections={sections} chains={chains} />
         <section className="s-sec s-end">
           <h2 className="s-h2">Found one? Plan the evening round it</h2>
-          <StoreBadge href={storeLink("shared_place")} qr />
+          <StoreBadge href={storeLink("menu_page")} qr />
         </section>
       </div>
     </Site>

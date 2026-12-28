@@ -109,7 +109,10 @@ export function MenuIndex({ sections, chains }: { sections: MenuSection[]; chain
                 {chains.map((c) => (
                   <li key={c.href}>
                     <Link href={c.href} prefetch={false} className="s-row s-place">
-                      <span className="s-list-name">{c.name}</span>
+                      <span className="s-list-name">
+                        {c.name}
+                        <span className="s-vh"> menu</span>
+                      </span>
                       <span className="s-dots" aria-hidden />
                       <span className="s-note">{c.branches} branches</span>
                     </Link>
@@ -129,7 +132,10 @@ function PlaceRow({ p, where = false }: { p: MenuPlace; where?: boolean }) {
     <li>
       <Link href={p.href} prefetch={false} className="s-row s-place">
         <span>
-          <span className="s-list-name">{p.name}</span>
+          <span className="s-list-name">
+            {p.name}
+            <span className="s-vh"> menu</span>
+          </span>
           {where && p.area ? <span className="s-note"> {p.area}</span> : null}
         </span>
         {p.price != null ? (

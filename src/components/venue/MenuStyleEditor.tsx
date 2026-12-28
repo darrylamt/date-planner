@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { PosterUpload } from "@/components/planner/PosterUpload";
-import { ACCENTS, FONTS, SILHOUETTE, fontStack, fontsHref, palette, type MenuStyle } from "@/lib/menuStyle";
+import { ACCENTS, FONTS, fontStack, fontsHref, palette, type MenuStyle } from "@/lib/menuStyle";
 
 /*
  * How a venue's public menu page looks (0111): logo, cover photo, light or
@@ -129,59 +129,52 @@ export function MenuStyleEditor({ venueId, venueName, initial, menuHref }: { ven
         </div>
       </div>
 
-      {/* Live preview */}
+      {/* Live preview: the top of the page as a phone shows it (app/menu/[id]). */}
       <aside className="lg:sticky lg:top-24 lg:self-start">
         <div className={`${label} mb-2`}>Preview</div>
-        <div className="overflow-hidden rounded-[24px] border border-[var(--p-line)]" style={{ background: c.bg, color: c.ink, fontFamily: fontStack(s.body_font) }}>
-          <div className="relative h-[140px]" style={{ background: s.cover_url ? undefined : `radial-gradient(120% 120% at 15% 0%, ${s.accent}55, transparent 60%)` }}>
-            {s.cover_url ? (
+        <div className="grid gap-4 overflow-hidden rounded-[24px] border border-[var(--p-line)] p-5" style={{ background: c.bg, color: c.ink, fontFamily: fontStack(s.body_font) }}>
+          <div className="flex items-center gap-2.5 text-[18px] font-extrabold leading-tight" style={{ fontFamily: fontStack(s.heading_font) }}>
+            {s.logo_url ? (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={s.cover_url} alt="" className="h-full w-full object-cover" />
+              <img src={s.logo_url} alt="" className="h-9 w-9 rounded-[10px] object-cover" />
             ) : null}
-            <div className="absolute inset-0" style={{ background: "linear-gradient(to top, rgba(0,0,0,0.7), transparent)" }} />
-            <div className="absolute bottom-3 left-3 flex items-end gap-2">
-              {s.logo_url ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={s.logo_url} alt="" className="h-10 w-10 rounded-xl border-2 border-white/80 object-cover" />
-              ) : null}
-              <div className="text-[24px] font-extrabold leading-none text-white" style={{ fontFamily: fontStack(s.heading_font) }}>
-                {venueName}
+            {venueName}
+          </div>
+          {s.cover_url ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={s.cover_url} alt="" className="aspect-video w-full rounded-[22px] object-cover" />
+          ) : null}
+          <div className="text-[34px] font-extrabold leading-[1.04]" style={{ fontFamily: fontStack(s.heading_font) }}>
+            {venueName} menu
+          </div>
+          <div className="flex items-center gap-1 border-b pb-3 text-[15px] font-semibold" style={{ borderColor: c.line, color: c.muted }}>
+            <span className="rounded-full px-3.5 py-1.5" style={{ background: c.ink, color: c.bg }}>
+              Mains
+            </span>
+            <span className="px-3 py-1.5">Sides</span>
+            <span className="px-3 py-1.5">Drinks</span>
+          </div>
+          <div className="text-[27px] font-extrabold leading-[1.04]" style={{ fontFamily: fontStack(s.heading_font) }}>
+            Mains
+          </div>
+          {[
+            { n: "Grilled tilapia", d: "With banku and pepper", p: "180" },
+            { n: "Jollof rice", d: "With chicken or beef", p: "120" },
+          ].map((x) => (
+            <div key={x.n}>
+              <div className="flex items-baseline gap-2 text-[16px] font-bold">
+                {x.n}
+                <span aria-hidden className="flex-1 -translate-y-1 border-b-2 border-dotted border-current opacity-40" />
+                {x.p}
+              </div>
+              <div className="text-[14px]" style={{ color: c.muted }}>
+                {x.d}
               </div>
             </div>
-          </div>
-          <div className="p-4">
-            <div className="text-[28px] font-extrabold" style={{ fontFamily: fontStack(s.heading_font) }}>
-              Menu
-            </div>
-            <div className="mt-2 flex gap-1.5">
-              {["Mains", "Drinks", "Desserts"].map((t) => (
-                <span key={t} className="rounded-full px-3 py-1 text-[12px] font-semibold" style={{ background: s.accent, color: "#fff" }}>
-                  {t}
-                </span>
-              ))}
-            </div>
-            <div className="mt-3 grid grid-cols-2 gap-2">
-              {[
-                { n: "Grilled tilapia", d: "With banku and pepper", p: "GH₵180", k: "main" },
-                { n: "Sobolo", d: "Hibiscus and ginger", p: "GH₵35", k: "drink" },
-              ].map((x) => (
-                <div key={x.n} className="rounded-2xl p-2" style={{ background: c.tint }}>
-                  <div className="flex aspect-square items-center justify-center rounded-xl" style={{ background: c.surface }}>
-                    <svg viewBox="0 0 64 64" className="h-1/2 w-1/2" aria-hidden="true">
-                      <path d={SILHOUETTE[x.k]} fill={`${s.accent}40`} fillRule="evenodd" />
-                    </svg>
-                  </div>
-                  <div className="px-1 pt-2 text-[13px] font-bold">{x.n}</div>
-                  <div className="px-1 text-[11px]" style={{ color: c.muted }}>
-                    {x.d}
-                  </div>
-                  <div className="px-1 pt-1 text-[14px] font-extrabold" style={{ color: s.accent }}>
-                    {x.p}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
+          ))}
+          <span className="rounded-full py-3 text-center text-[15px] font-bold" style={{ background: c.accent, color: c.onAccent }}>
+            Plan a night here
+          </span>
         </div>
       </aside>
     </div>

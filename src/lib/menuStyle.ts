@@ -1,7 +1,6 @@
 /*
- * A venue's menu page look (0111): fonts, colours, light or dark, and the
- * silhouettes shown for a dish with no photo. Shared by the public page, the
- * venue portal and the admin.
+ * A venue's menu page look (0111): fonts, colours, light or dark. Shared by
+ * the public page, the venue portal and the admin.
  */
 
 export type MenuStyle = {
@@ -70,7 +69,6 @@ export function palette(style: MenuStyle) {
   return {
     bg: light ? "#FAF6F1" : "#140D10",
     surface: light ? "#FFFFFF" : "#21161B",
-    tint: light ? `${style.accent}14` : `${style.accent}26`,
     ink: light ? "#24170F" : "#F6ECEF",
     muted: light ? "#7A6A5E" : "#B8A3AC",
     line: light ? "#EADFD3" : "#3A2A31",
@@ -78,16 +76,3 @@ export function palette(style: MenuStyle) {
     onAccent: "#FFFFFF",
   };
 }
-
-/**
- * A drawn silhouette for a dish with no photo: a plated main, a drink with a
- * straw, a dessert, a starter bowl. Single-colour SVG paths in a 64 x 64 box.
- */
-export const SILHOUETTE: Record<string, string> = {
-  main: "M8 40h48a2 2 0 0 1 0 4H8a2 2 0 0 1 0-4zm24-22c11 0 20 8 21 19H11c1-11 10-19 21-19zm-2-5h4a2 2 0 0 1 0 4h-4a2 2 0 0 1 0-4zM14 48h36l-3 4H17z",
-  drink: "M20 18h24l-3 36a3 3 0 0 1-3 3H26a3 3 0 0 1-3-3zm2 6 .6 6h18.8l.6-6zM37 6l2 1-4 12h-2z",
-  dessert: "M16 30c0-8 7-13 16-13s16 5 16 13zm-2 4h36l-4 18a3 3 0 0 1-3 2H21a3 3 0 0 1-3-2zm18-21a4 4 0 1 1 0-8 4 4 0 0 1 0 8z",
-  starter: "M10 30h44c0 12-10 20-22 20S10 42 10 30zm10-6c2-4 6-6 12-6s10 2 12 6zM24 52h16v3H24z",
-  activity: "M10 20h44v8a4 4 0 0 0 0 8v8H10v-8a4 4 0 0 0 0-8zm22 4v16",
-  other: "M8 40h48a2 2 0 0 1 0 4H8a2 2 0 0 1 0-4zm24-22c11 0 20 8 21 19H11c1-11 10-19 21-19z",
-};

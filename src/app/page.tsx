@@ -4,12 +4,12 @@ import { AuthErrorNotice } from "@/components/AuthErrorNotice";
 import { ReturnToApp } from "@/components/ReturnToApp";
 import { AppScreen } from "@/components/site/AppScreen";
 import { Evenings } from "@/components/site/Evenings";
+import { GuideBanner } from "@/components/site/GuideBanner";
 import { MenuSearch } from "@/components/site/MenuSearch";
 import { Pic } from "@/components/site/Pic";
 import { Fig } from "@/components/site/Price";
 import { Site } from "@/components/site/Site";
 import { StoreBadge } from "@/components/site/StoreBadge";
-import { FEATURED_GUIDE, guidePath } from "@/lib/guides";
 import { loadHome, type HomeEvent } from "@/lib/home";
 import { APP_STORE_URL, storeLink } from "@/lib/links";
 import { SITE_URL } from "@/lib/site";
@@ -174,7 +174,7 @@ export default async function LandingPage() {
                 </ul>
                 <p style={{ marginTop: 20 }}>
                   <Link href="/blog" prefetch={false} className="s-link">
-                    A new one every morning
+                    A new one most mornings
                   </Link>
                 </p>
               </section>
@@ -182,20 +182,7 @@ export default async function LandingPage() {
           </div>
         ) : null}
 
-        <section className="s-sec">
-          <Link href={guidePath(FEATURED_GUIDE)} prefetch={false} className="s-banner">
-            {/* A Wikimedia picture, credited below: its own server resizes it. */}
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={FEATURED_GUIDE.hero.uri} alt="" loading="lazy" style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }} />
-            <div>
-              <h2 className="s-h2">{FEATURED_GUIDE.title}</h2>
-              <p>{FEATURED_GUIDE.teaser}. The border, the market, the beach and what each part costs.</p>
-            </div>
-          </Link>
-          <p className="s-credit" style={{ marginTop: 8 }}>
-            {FEATURED_GUIDE.hero.credit}
-          </p>
-        </section>
+        <GuideBanner />
 
         <section className="s-sec" id="venues" style={{ scrollMarginTop: 0 }}>
           <div className="s-sec-top">

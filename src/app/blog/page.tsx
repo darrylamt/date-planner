@@ -1,68 +1,82 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Logo } from "@/components/Logo";
-import { createCatalogClient } from "@/lib/supabase/server";
-import { SITE_URL } from "@/lib/site";
+import { GuideBanner } from "@/components/site/GuideBanner";
+import { PostCards } from "@/components/site/PostCards";
+import { Site } from "@/components/site/Site";
+import { StoreBadge } from "@/components/site/StoreBadge";
+import { storeLink } from "@/lib/links";
+import { forPage, postList } from "@/lib/listCache";
+import { postDay, shelves, titleParts } from "@/lib/posts";
+import { SHARE_IMAGE, SITE_URL } from "@/lib/site";
 
 /*
- * The blog's front page (0116): the newest posts first. A new post appears
- * within the hour; the daily job writes one each morning (src/lib/blog.ts).
+ * The blog's front page (0116). The daily job writes one post a morning on a
+ * topic that comes round again (src/lib/blog.ts), so a plain list of them was
+ * the same few titles and the same few photographs, over and over. Now the
+ * newest of each stands with its picture, and every earlier issue is one line
+ * with its date.
  */
 export const revalidate = 3600;
 
+const title = "Duro! blog: where to go in Accra";
+const description = "Date night ideas, cheap eats, cafés and what's on in Accra, with real prices from each menu.";
+
 export const metadata: Metadata = {
-  title: "Duro! blog: where to go in Accra",
-  description: "Date night ideas, cheap eats, cafés and what's on in Accra, with real prices from each menu.",
+  title,
+  description,
   alternates: { canonical: `${SITE_URL}/blog` },
+  openGraph: { siteName: "Duro!", type: "website", title, description, url: `${SITE_URL}/blog`, images: [SHARE_IMAGE] },
 };
 
-type Row = { slug: string; title: string; description: string; hero_image: string | null; published_at: string };
-
 export default async function BlogIndex() {
-  const { data } = await createCatalogClient()
-    .from("blog_posts")
-    .select("slug, title, description, hero_image, published_at")
-    .eq("status", "published")
-    .order("published_at", { ascending: false })
-    .limit(60);
-  const posts = (data ?? []) as Row[];
-
+  const { now: newest, earlier: rest } = shelves(await forPage(postList(), []));
+  // One large and full rows of three under it; whatever is over goes in the list by date.
+  const shown = newest.length > 4 ? 1 + Math.floor((newest.length - 1) / 3) * 3 : newest.length;
+  const now = newest.slice(0, shown);
+  const earlier = [...newest.slice(shown), ...rest].sort((a, b) => b.at.localeCompare(a.at));
   return (
-    <main className="mx-auto w-full max-w-[760px] px-6 py-12">
-      <Logo size={26} href="/" />
-      <h1 className="mt-8 font-display text-[34px] font-bold leading-tight">Where to go in Accra</h1>
-      <p className="mt-2 text-body text-mutedbrown">
-        Date nights, cheap eats, cafés and what&apos;s on, with real prices from each menu. Or browse{" "}
-        <Link href="/menus" className="font-semibold text-flame">
-          every menu by area
-        </Link>
-        , or go further:{" "}
-        <Link href="/guide/lome" className="font-semibold text-flame">
-          Lomé in a day
-        </Link>
-        , a day trip to Togo.
-      </p>
-      <div className="mt-8 grid gap-4">
-        {posts.length ? (
-          posts.map((p) => (
-            <Link key={p.slug} href={`/blog/${p.slug}`} className="flex gap-4 rounded-2xl border border-line p-3 hover:bg-black/[0.03]">
-              {p.hero_image ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={p.hero_image} alt="" loading="lazy" className="h-[84px] w-[84px] shrink-0 rounded-xl object-cover" />
-              ) : null}
-              <div className="min-w-0">
-                <div className="text-[12px] font-semibold uppercase tracking-[0.08em] text-mutedbrown">
-                  {new Date(p.published_at).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}
-                </div>
-                <h2 className="mt-0.5 text-[18px] font-bold leading-snug">{p.title}</h2>
-                <p className="mt-1 line-clamp-2 text-[14px] text-mutedbrown">{p.description}</p>
-              </div>
+    <Site current="/blog" campaign="blog">
+      <div className="s-wrap">
+        <header className="s-top">
+          <h1 className="s-h1">Where to go in Accra</h1>
+          <p className="s-lede">
+            With real prices from each menu. Or look through{" "}
+            <Link href="/menus" prefetch={false} className="s-link">
+              every menu by area
             </Link>
-          ))
-        ) : (
-          <p className="text-mutedbrown">The first post is on its way.</p>
-        )}
+            .
+          </p>
+        </header>
+        {now.length ? <PostCards posts={now} lead /> : <p className="s-lede">The first post is on its way.</p>}
+
+        {earlier.length ? (
+          <section className="s-sec">
+            <h2 className="s-h2" style={{ marginBottom: 14 }}>
+              Earlier
+            </h2>
+            <ul className="s-cols">
+              {earlier.map((p) => (
+                <li key={p.slug}>
+                  <Link href={`/blog/${p.slug}`} prefetch={false} className="s-row s-place">
+                    <span className="s-list-name">{titleParts(p.title)[0]}</span>
+                    <span className="s-dots" aria-hidden />
+                    <time dateTime={p.at.slice(0, 10)} className="s-fig">
+                      {postDay(p.at, false)}
+                    </time>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
+
+        <GuideBanner />
+
+        <section className="s-sec s-end">
+          <h2 className="s-h2">Plan a night round one of them</h2>
+          <StoreBadge href={storeLink("blog")} qr />
+        </section>
       </div>
-    </main>
+    </Site>
   );
 }

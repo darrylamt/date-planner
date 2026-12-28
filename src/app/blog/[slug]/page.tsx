@@ -1,26 +1,35 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Logo } from "@/components/Logo";
-import { createCatalogClient } from "@/lib/supabase/server";
-import { SITE_URL } from "@/lib/site";
+import { cache } from "react";
+import { Pic } from "@/components/site/Pic";
+import { PostCards } from "@/components/site/PostCards";
+import { Fig, PriceRow } from "@/components/site/Price";
+import { Site } from "@/components/site/Site";
+import { StoreBadge } from "@/components/site/StoreBadge";
+import type { BlogBody, BlogItem } from "@/lib/blog";
 import { storeLink } from "@/lib/links";
-import type { BlogBody } from "@/lib/blog";
+import { postList } from "@/lib/listCache";
+import { isOver, postDay, postFacts, postSky, seriesOf, shelves, titleParts, type PostCard } from "@/lib/posts";
+import { SHARE_IMAGE, SITE_URL } from "@/lib/site";
+import { createCatalogClient } from "@/lib/supabase/server";
 
 /*
  * One blog post (0116). The names, areas, prices and links on it are put in
  * by our code from the catalogue; the sentences around them are Gemini's,
- * written from those facts only (src/lib/blog.ts).
+ * written from those facts only (src/lib/blog.ts). The dishes are taken back
+ * out of the line of facts and set as a menu sets them (lib/posts.ts).
  */
 export const revalidate = 3600;
 
-type Post = { slug: string; title: string; description: string; body: BlogBody; hero_image: string | null; published_at: string; status: string };
+type Post = { slug: string; kind: string; title: string; description: string; body: BlogBody; hero_image: string | null; published_at: string; status: string };
 
-async function load(slug: string): Promise<Post | null> {
-  const { data } = await createCatalogClient().from("blog_posts").select("slug, title, description, body, hero_image, published_at, status").eq("slug", slug).maybeSingle();
+const load = cache(async (slug: string): Promise<Post | null> => {
+  const { data, error } = await createCatalogClient().from("blog_posts").select("slug, kind, title, description, body, hero_image, published_at, status").eq("slug", slug).maybeSingle();
+  if (error) throw error;
   const p = data as Post | null;
   return p && p.status === "published" ? p : null;
-}
+});
 
 export async function generateMetadata({ params }: { params: { slug: string } }): Promise<Metadata> {
   const p = await load(params.slug);
@@ -29,18 +38,42 @@ export async function generateMetadata({ params }: { params: { slug: string } })
   // A spotlight's headings are its menu sections ("Mains"), so it keeps its own sentence.
   const names = (p.slug.startsWith("spotlight-") ? [] : p.body?.items ?? []).map((i) => i.heading.trim()).filter(Boolean).slice(0, 4);
   const description = names.length ? `${p.description} ${names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names[0]}.` : p.description;
+  const url = `${SITE_URL}/blog/${p.slug}`;
   return {
     title: p.title,
     description,
-    alternates: { canonical: `${SITE_URL}/blog/${p.slug}` },
-    openGraph: { title: p.title, description, type: "article", ...(p.hero_image ? { images: [p.hero_image] } : {}) },
+    alternates: { canonical: url },
+    openGraph: { siteName: "Duro!", title: p.title, description, url, type: "article", publishedTime: p.published_at, images: [p.hero_image ?? SHARE_IMAGE] },
   };
 }
+
+const shortDay = (iso: string) => {
+  const d = new Date(`${iso}T12:00:00Z`);
+  return { name: d.toLocaleDateString("en-GB", { weekday: "short", timeZone: "UTC" }), date: d.toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" }) };
+};
+/** An event's last day: "2026-12-25 to 2026-12-27" is on until the 27th. */
+const lastDay = (it: BlogItem) => it.facts.match(/\d{4}-\d{2}-\d{2}/g)?.slice(0, 2).at(-1) ?? "";
+const joined = (said: string[]) => said.map((s, i) => (i && /^(Two|Any)\b/.test(s) ? s[0].toLowerCase() + s.slice(1) : s)).join(", ");
 
 export default async function BlogPost({ params }: { params: { slug: string } }) {
   const p = await load(params.slug);
   if (!p) notFound();
   const { body } = p;
+  const [main, rest] = titleParts(p.title);
+  // The others only add to this one: without them the post still stands.
+  const all = await postList().catch(() => [] as PostCard[]);
+  const newer = all.find((x) => seriesOf(x) === seriesOf(p) && x.at > p.published_at);
+  const more = shelves(all.filter((x) => seriesOf(x) !== seriesOf(p) && x.pics.length)).now.filter((x) => x.pic);
+  // A spotlight is one place: its menu is linked once, at the end, not under every part of it.
+  const one = body.items.length > 1 && body.items.every((i) => i.link && i.link === body.items[0].link) ? body.items[0].link : null;
+  const dated = body.items.every((i) => postFacts(i.facts).day);
+  // What has been is only named, at the end; when all of it has, the post stays as it was written.
+  const today = new Date().toISOString().slice(0, 10); // Accra keeps UTC all year
+  const gone = dated ? body.items.filter((i) => lastDay(i) < today) : [];
+  const ahead = gone.length < body.items.length ? body.items.filter((i) => !gone.includes(i)) : body.items;
+  const over = isOver({ kind: p.kind, at: p.published_at }) || (dated && gone.length === body.items.length);
+  const instead = newer ?? (over ? all.find((x) => x.kind === "coming-up" && !isOver(x)) : undefined);
+
   const jsonLd = {
     "@context": "https://schema.org",
     "@type": "Article",
@@ -48,59 +81,196 @@ export default async function BlogPost({ params }: { params: { slug: string } })
     description: p.description,
     datePublished: p.published_at,
     ...(p.hero_image ? { image: p.hero_image } : {}),
+    author: { "@type": "Organization", name: "Duro!", url: SITE_URL },
     publisher: { "@type": "Organization", name: "Duro!", url: SITE_URL },
     mainEntityOfPage: `${SITE_URL}/blog/${p.slug}`,
   };
 
   return (
-    <main className="mx-auto w-full max-w-[720px] px-6 py-12">
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
-      <div className="flex items-center justify-between">
-        <Logo size={26} href="/" />
-        <Link href="/blog" className="text-[14px] font-semibold text-flame">
-          All posts
-        </Link>
-      </div>
-      <div className="mt-8 text-[12px] font-semibold uppercase tracking-[0.08em] text-mutedbrown">
-        {new Date(p.published_at).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}
-      </div>
-      <h1 className="mt-1 font-display text-[32px] font-bold leading-tight">{p.title}</h1>
-      <p className="mt-4 text-[17px] leading-relaxed">{body.intro}</p>
-
-      <div className="mt-8 grid gap-8">
-        {body.items.map((it, i) => (
-          <section key={i}>
-            {it.image ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={it.image} alt={it.heading} loading={i ? "lazy" : "eager"} className="mb-3 aspect-[16/9] w-full rounded-2xl object-cover" />
-            ) : null}
-            <h2 className="text-[22px] font-bold leading-snug">
-              {it.link ? (
-                <Link href={it.link} className="hover:underline">
-                  {it.heading}
+    <Site current="/blog" campaign="blog">
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c") }} />
+      <article className="s-wrap">
+        <header className={`s-mast s-sky s-sky-${postSky(p.kind)}`}>
+          <h1 className="s-h1">
+            {main}
+            <span className="s-vh">: </span>
+            {rest ? <small>{rest}</small> : null}
+          </h1>
+          <p>
+            <time dateTime={p.published_at.slice(0, 10)}>{postDay(p.published_at)}</time>
+            {over ? ". This has passed" : ""}
+            {instead ? (
+              <>
+                {". "}
+                <Link href={`/blog/${instead.slug}`} prefetch={false}>
+                  {instead === newer ? `See the newest, from ${postDay(newer.at, false)}` : "See what’s coming up"}
                 </Link>
-              ) : (
-                it.heading
-              )}
-            </h2>
-            {it.facts ? <p className="mt-1 text-[14px] font-semibold text-mutedbrown">{it.facts}</p> : null}
-            <p className="mt-2 text-[16px] leading-relaxed">{it.text}</p>
-            {it.link ? (
-              <Link href={it.link} className="mt-2 inline-block text-[14px] font-bold text-flame">
-                Menu and prices ›
-              </Link>
+              </>
             ) : null}
-          </section>
-        ))}
-      </div>
+          </p>
+        </header>
+        <p className="s-lede s-intro">{body.intro}</p>
 
-      <div className="mt-10 rounded-2xl border border-line p-5">
-        <p className="text-[16px] font-semibold">{body.outro}</p>
-        <a href={storeLink("blog")} className="mt-3 inline-block rounded-full bg-flame px-5 py-2.5 text-[15px] font-bold text-white">
-          Get Duro! free
-        </a>
+        {dated ? (
+          <>
+            <ul className="s-list s-dated">
+              {ahead.map((it, i) => (
+                <Dated key={i} it={it} />
+              ))}
+            </ul>
+            {ahead !== body.items && gone.length ? (
+              <section className="s-gone">
+                <h2 className="s-h3">Been and gone</h2>
+                <ul>
+                  {gone.map((it, i) => (
+                    <PriceRow as="li" key={i} fig={<time className="s-note" dateTime={postFacts(it.facts).day!}>{shortDay(postFacts(it.facts).day!).date}</time>}>
+                      {it.heading}
+                    </PriceRow>
+                  ))}
+                </ul>
+              </section>
+            ) : null}
+          </>
+        ) : one ? (
+          <Spotlight items={body.items} link={one} place={main.split(",")[0]} />
+        ) : (
+          <ul className="s-stops">
+            {body.items.map((it, i) => (
+              <Stop key={i} it={it} first={i === 0} />
+            ))}
+          </ul>
+        )}
+
+        <p className="s-note s-after">
+          In cedis, from {dated ? "each event’s own listing" : "each place’s own menu"}. Prices can change.{" "}
+          <a className="s-link" href={`mailto:hello@duroplans.com?subject=${encodeURIComponent(`A price in ${main}`)}`}>
+            Seen a different one?
+          </a>
+        </p>
+      </article>
+
+      <div className="s-wrap">
+        <section className="s-sec s-end">
+          <h2 className="s-h2">Make a night of it</h2>
+          <p className="s-lede">{body.outro}</p>
+          <StoreBadge href={storeLink("blog")} qr />
+        </section>
+        {more.length ? (
+          <section className="s-sec">
+            <h2 className="s-h2" style={{ marginBottom: 26 }}>
+              More places to go
+            </h2>
+            <PostCards posts={more.slice(0, 3)} />
+          </section>
+        ) : null}
       </div>
-      <p className="mt-6 text-[12px] text-mutedbrown">Prices are from each place&apos;s menu as Duro! holds it and can change. Tell us at support@duroplans.com if one is out of date.</p>
-    </main>
+    </Site>
+  );
+}
+
+/** One place: its picture, what it is, and what people order there with its price. */
+function Stop({ it, first }: { it: BlogItem; first: boolean }) {
+  const f = postFacts(it.facts);
+  // An event's picture is its flyer, which is tall and has words on it.
+  const flyer = !it.link && !it.venue_id;
+  return (
+    <li className={`s-stop${flyer ? " s-stop-flyer" : ""}`}>
+      {it.image ? <Pic src={it.image} alt={it.heading} sizes={flyer ? "(min-width: 800px) 360px, 80vw" : "(min-width: 800px) 540px, 100vw"} priority={first} /> : null}
+      <div>
+        <h2>
+          {it.link ? (
+            <Link href={it.link} prefetch={false}>
+              {it.heading}
+            </Link>
+          ) : (
+            it.heading
+          )}
+        </h2>
+        {f.said.length ? <p className="s-stop-at">{joined(f.said)}</p> : null}
+        <p>{it.text}</p>
+        {f.dishes.length || f.price != null ? (
+          <ul className="s-stop-rows">
+            {f.dishes.map((d) => (
+              <PriceRow as="li" key={d.name} price={d.price}>
+                {d.name}
+              </PriceRow>
+            ))}
+            {f.price != null ? (
+              <PriceRow as="li" fig={<Fig price={f.price} />}>
+                To get in
+              </PriceRow>
+            ) : null}
+          </ul>
+        ) : null}
+        {it.link ? (
+          <p>
+            <Link href={it.link} prefetch={false} className="s-link">
+              The whole menu<span className="s-vh"> at {it.heading}</span>
+            </Link>
+          </p>
+        ) : null}
+      </div>
+    </li>
+  );
+}
+
+/** Something on a day: the day large, then what it is and what it costs to get in. */
+function Dated({ it }: { it: BlogItem }) {
+  const f = postFacts(it.facts);
+  const d = shortDay(f.day!);
+  return (
+    <li>
+      <div>
+        <time dateTime={f.day!} className="s-poster s-list-day">
+          <small>{d.name}</small>
+          {d.date}
+        </time>
+        <div>
+          <PriceRow price={f.price}>
+            <h2 className="s-list-name">{it.heading}</h2>
+          </PriceRow>
+          {f.said.length ? <p className="s-note">{joined(f.said)}</p> : null}
+          <p className="s-soft">{it.text}</p>
+        </div>
+      </div>
+    </li>
+  );
+}
+
+/** One place and the parts of its menu, two abreast on a computer. */
+function Spotlight({ items, link, place }: { items: BlogItem[]; link: string; place: string }) {
+  const [about, ...parts] = items;
+  const f = postFacts(about.facts);
+  return (
+    <>
+      <div className="s-stop">
+        {about.image ? <Pic src={about.image} alt={place} sizes="(min-width: 800px) 540px, 100vw" priority /> : null}
+        <div>
+          <h2>{about.heading}</h2>
+          {f.said.length ? <p className="s-stop-at">{joined(f.said)}</p> : null}
+          <p>{about.text}</p>
+          <p>
+            <Link href={link} prefetch={false} className="s-btn">
+              The whole menu<span className="s-vh"> at {place}</span>
+            </Link>
+          </p>
+        </div>
+      </div>
+      <ul className="s-parts">
+        {parts.map((it) => (
+          <li key={it.heading}>
+            <h2 className="s-h3">{it.heading}</h2>
+            <p className="s-soft">{it.text}</p>
+            <ul className="s-stop-rows">
+              {postFacts(it.facts).dishes.map((d) => (
+                <PriceRow as="li" key={d.name} price={d.price}>
+                  {d.name}
+                </PriceRow>
+              ))}
+            </ul>
+          </li>
+        ))}
+      </ul>
+    </>
   );
 }

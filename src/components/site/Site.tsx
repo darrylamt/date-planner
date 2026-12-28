@@ -1,5 +1,5 @@
 import Link from "next/link";
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { Logo } from "@/components/Logo";
 import { storeLink, type StoreCampaign } from "@/lib/links";
 import { poster } from "./fonts";
@@ -61,7 +61,9 @@ export function Site({
   campaign = "home_page",
   current,
   action,
+  brand,
   className = "",
+  style,
 }: {
   children: ReactNode;
   frame?: "full" | "quiet";
@@ -71,7 +73,10 @@ export function Site({
   current?: string;
   /** What stands where Get the app does. Null for nothing. */
   action?: ReactNode;
+  /** A venue's own name and logo in place of ours, on a page it has styled. */
+  brand?: ReactNode;
   className?: string;
+  style?: CSSProperties;
 }) {
   const get =
     action === undefined ? (
@@ -82,14 +87,16 @@ export function Site({
       action
     );
   return (
-    <div className={`s ${poster.variable} ${className}`}>
+    <div className={`s ${poster.variable} ${className}`} style={style}>
       <a href="#main" className="s-skip">
         Skip to the page
       </a>
       <header className="s-wrap s-head">
-        <span className="s-logo">
-          <Logo size={24} />
-        </span>
+        {brand ?? (
+          <span className="s-logo">
+            <Logo size={24} />
+          </span>
+        )}
         {frame === "full" ? (
           <nav className="s-nav" aria-label="Main">
             {NAV.map((n) => (

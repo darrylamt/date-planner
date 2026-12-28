@@ -23,7 +23,7 @@ export default async function VenueMenuStylePage({ searchParams }: { searchParam
         <h1 className="text-[30px] font-bold leading-tight md:text-[36px]">Menu page look</h1>
         <p className="mt-1 max-w-[640px] text-[15px] text-[var(--p-muted)]">
           Your menu has its own page on duroplans.com, the one your table QR stickers open and Google shows. Choose your logo, cover photo,
-          colours and fonts. Add dish photos in Menu; dishes without one show a drawing.
+          colours and fonts. Dish photos you add in Menu stand above their part of it.
         </p>
       </div>
       <MenuStyleEditor venueId={venue.id} venueName={venue.name} initial={initial} menuHref={menuPath(venue.id, venue.name, area)} />

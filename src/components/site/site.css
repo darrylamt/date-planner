@@ -932,6 +932,876 @@ textarea.s-input {
   }
 }
 
+/* ── A place and its menu ─────────────────────────────────────────── */
+
+.s-spot {
+  display: grid;
+  gap: 24px 56px;
+  padding-block: clamp(10px, 2.4vw, 32px) clamp(22px, 3vw, 40px);
+}
+.s-spot-say {
+  display: grid;
+  align-content: end;
+  justify-items: start;
+  gap: 14px;
+}
+.s-spot .s-h1 {
+  overflow-wrap: anywhere;
+}
+.s-spot figure .s-pic {
+  aspect-ratio: 16 / 9;
+  border-radius: 26px;
+  background: var(--card);
+}
+.s-now {
+  white-space: nowrap;
+}
+.s-open {
+  font-weight: 700;
+}
+.s-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+.s-acts:empty {
+  display: none;
+}
+.s-self {
+  justify-self: start;
+}
+.s-credit {
+  margin-top: 8px;
+}
+@media (max-width: 899px) {
+  .s-spot figure {
+    order: -1;
+  }
+}
+@media (min-width: 900px) {
+  .s-spot-pic {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 46%);
+    align-items: end;
+  }
+  .s-spot figure .s-pic {
+    aspect-ratio: 4 / 3;
+  }
+}
+
+/* Every branch of a brand, with the way there. */
+.s-branches {
+  width: 100%;
+  margin-top: 4px;
+}
+.s-branches > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  padding: 9px 0;
+  border-top: 1px solid var(--line);
+}
+.s-branches > li:last-child {
+  border-bottom: 1px solid var(--line);
+}
+.s-branches li > a:first-child {
+  flex: 1 1 150px;
+  padding: 5px 0;
+  color: inherit;
+  line-height: 1.3;
+  text-decoration: none;
+}
+.s-branches li > a:first-child .s-note {
+  display: block;
+}
+.s-branches li > a:first-child:hover .s-list-name {
+  text-decoration: underline;
+  text-decoration-color: var(--accent);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.2em;
+}
+
+/* The chapters, held at the top while the menu is read. */
+.s-bar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: var(--page);
+  box-shadow: 0 1px 0 var(--line);
+}
+.s-bar-in {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 62px;
+}
+.s-tabs {
+  position: relative;
+  display: flex;
+  flex: 1;
+  gap: 4px;
+  min-width: 0;
+  margin-left: calc(var(--pad) * -1);
+  padding-left: var(--pad);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.s-tabs::-webkit-scrollbar {
+  display: none;
+}
+.s-tabs a {
+  flex: none;
+  padding: 9px 15px;
+  border-radius: 999px;
+  color: var(--soft);
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 1.4;
+  text-decoration: none;
+}
+.s-tabs a:first-child {
+  margin-left: -15px;
+}
+.s-tabs a:hover {
+  color: var(--ink);
+}
+.s-tabs a[aria-current] {
+  background: var(--ink);
+  color: var(--page);
+}
+.s-tabs a[aria-current]:first-child {
+  margin-left: 0;
+}
+.s-bar .s-input {
+  display: none;
+  flex: 1;
+  min-height: 46px;
+  padding-block: 8px;
+  border-radius: 999px;
+  background: var(--card);
+  border-color: transparent;
+}
+.s-bar-btn {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--card);
+  color: var(--ink);
+  cursor: pointer;
+}
+.s-bar-open .s-tabs {
+  display: none;
+}
+.s-bar-open .s-input {
+  display: block;
+}
+@media (min-width: 900px) {
+  .s-bar .s-input {
+    display: block;
+    flex: 0 0 260px;
+  }
+  .s-bar-open .s-tabs {
+    display: flex;
+  }
+  .s-bar-btn {
+    display: none;
+  }
+}
+.s-none {
+  padding-top: 40px;
+  font-size: 19px;
+}
+.s [hidden] {
+  display: none !important;
+}
+
+.s-sheet,
+.s-chapter {
+  scroll-margin-top: 62px;
+}
+.s-group[id] {
+  scroll-margin-top: 78px;
+}
+.s-chapter {
+  padding-top: clamp(38px, 5vw, 64px);
+}
+.s-chapter > .s-h2 {
+  margin-bottom: 12px;
+}
+/* A margin, not padding: a margin is dropped at the top of the second column, so both columns start level. */
+.s-group + .s-group {
+  margin-top: 26px;
+}
+.s-group-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  padding-block: 8px 4px;
+  break-after: avoid;
+}
+.s-dish {
+  padding: 8px 0;
+  break-inside: avoid;
+}
+.s-dish-note {
+  max-width: 36em;
+  padding-right: 15%;
+  color: var(--soft);
+  font-size: 15px;
+  line-height: 1.42;
+  text-wrap: pretty;
+}
+/* Two or three prices to a dish: under one another, with the size said once at the top. */
+.s-sizes {
+  display: flex;
+  flex: none;
+  gap: 10px;
+  color: var(--soft);
+  font-size: 14.5px;
+}
+.s-sizes > span {
+  min-width: 46px;
+  text-align: right;
+}
+.s-sizes .s-fig {
+  color: var(--ink);
+  font-size: 17px;
+}
+.s-size {
+  color: var(--soft);
+  font-size: 14.5px;
+  font-weight: 500;
+}
+.s-fig + .s-fig {
+  margin-left: 0.55em;
+}
+.s-each {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 18px;
+  margin-top: 3px;
+}
+.s-dishes {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: min(46%, 200px);
+  gap: 14px;
+  margin: 6px calc(var(--pad) * -1) 18px;
+  padding-inline: var(--pad);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.s-dishes::-webkit-scrollbar {
+  display: none;
+}
+.s-dishes .s-pic {
+  aspect-ratio: 1;
+  margin-bottom: 8px;
+  background: var(--card);
+}
+@media (min-width: 800px) {
+  .s-chapter .s-cols {
+    column-count: 2;
+  }
+  /* A short group stays in one piece, unless it is all there is: then it fills both columns. */
+  .s-whole:not(:only-child) {
+    break-inside: avoid;
+  }
+  .s-dishes {
+    grid-auto-columns: 220px;
+    margin-inline: 0;
+    padding-inline: 0;
+  }
+}
+.s-after {
+  margin-top: 34px;
+}
+.s-after-h {
+  margin: 8px 0 12px;
+}
+
+.s-about {
+  display: grid;
+  gap: 36px clamp(40px, 6vw, 84px);
+  align-items: start;
+}
+.s-about .s-lede {
+  margin-top: 16px;
+}
+.s-week {
+  margin-top: 8px;
+}
+.s-week .s-row {
+  padding: 7px 0;
+}
+.s-week .s-row > :last-child {
+  text-align: right;
+}
+.s-week [aria-current] {
+  font-weight: 700;
+}
+@media (min-width: 800px) {
+  .s-about {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+
+/* One button at the foot of a phone, with what it costs beside it. */
+.s-planbar {
+  display: none;
+}
+@media (max-width: 799px) {
+  .s-planbar {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 25;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 10px var(--pad);
+    padding-bottom: max(10px, env(safe-area-inset-bottom));
+    background: var(--page);
+    box-shadow: 0 -1px 0 var(--line);
+    font-size: 15.5px;
+    line-height: 1.3;
+  }
+  .s-planbar .s-fig {
+    font-size: 19px;
+  }
+  .s-planbar .s-btn {
+    min-height: 48px;
+  }
+  .s-planbar .s-btn:only-child {
+    flex: 1;
+  }
+  .s-planbar-room .s-foot,
+  .s-planbar-room .s-foot-small {
+    padding-bottom: 110px;
+  }
+}
+
+/* A venue's own colours and letters on its page (lib/menuStyle.ts). */
+.s-own :where(.s-poster, .s-h1, .s-h2, .s-h3) {
+  font-stretch: 100%;
+  letter-spacing: -0.01em;
+  line-height: 1.04;
+}
+.s-own .s-h1 {
+  font-size: clamp(38px, 6vw, 72px);
+}
+.s-own .s-btn:hover {
+  opacity: 0.88;
+}
+.s-own .s-btn:not(.s-btn-line, .s-btn-hot):hover {
+  background: var(--ink);
+}
+.s-own .s-btn-hot:hover {
+  background: var(--accent);
+}
+.s-brand {
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  font-size: 21px;
+}
+.s-brand img {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  object-fit: cover;
+}
+
+/* ── Posts ────────────────────────────────────────────────────────── */
+
+/* The newest of each, in the sky of its hour. */
+.s-posts {
+  display: grid;
+  gap: 14px;
+}
+.s-posts > li {
+  display: grid;
+}
+.s-post {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 28px;
+  text-decoration: none;
+}
+.s-post .s-pic {
+  flex: none;
+  aspect-ratio: 16 / 10;
+  border-radius: 0;
+}
+.s-post img {
+  transition: transform 0.5s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+.s-post:hover img {
+  transform: scale(1.03);
+}
+.s-post > div:last-child {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 16px;
+  padding: 20px 22px 22px;
+}
+.s-post h2 {
+  font-size: 33px;
+  line-height: 0.98;
+}
+.s-post time {
+  margin-top: auto;
+  font-size: 15px;
+  opacity: 0.8;
+}
+.s-post small,
+.s-mast small {
+  display: block;
+  font-family: var(--font-sans), sans-serif;
+  font-stretch: 100%;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-wrap: pretty;
+}
+.s-post small {
+  margin-top: 9px;
+  font-size: 16.5px;
+  line-height: 1.35;
+}
+@media (min-width: 660px) {
+  .s-posts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px;
+  }
+  .s-posts-lead > li:first-child {
+    grid-column: 1 / -1;
+  }
+}
+@media (min-width: 1000px) {
+  .s-posts {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .s-posts-lead > li:first-child .s-post {
+    flex-direction: row;
+    min-height: 440px;
+  }
+  .s-posts-lead > li:first-child .s-pic {
+    flex: 0 0 58%;
+    aspect-ratio: auto;
+  }
+  .s-posts-lead > li:first-child .s-post > div:last-child {
+    padding: 34px 36px 32px;
+  }
+  .s-posts-lead > li:first-child h2 {
+    font-size: 64px;
+    line-height: 0.92;
+  }
+  .s-posts-lead > li:first-child small {
+    margin-top: 18px;
+    font-size: 19px;
+  }
+}
+
+/* One post: its name on that sky, then each place with its picture and prices. */
+.s-mast {
+  display: grid;
+  gap: clamp(40px, 7vw, 96px);
+  padding: clamp(24px, 4vw, 44px) clamp(20px, 4vw, 46px) clamp(20px, 3vw, 32px);
+  border-radius: 30px;
+}
+.s-mast small {
+  margin-top: 16px;
+  font-size: clamp(18px, 2vw, 23px);
+  line-height: 1.35;
+}
+.s-mast > p {
+  font-size: 15.5px;
+}
+.s-mast a {
+  color: inherit;
+  font-weight: 700;
+  text-underline-offset: 0.2em;
+}
+.s-intro {
+  margin-block: clamp(26px, 4vw, 44px) clamp(38px, 5vw, 64px);
+}
+.s-stops {
+  display: grid;
+  gap: clamp(52px, 7vw, 92px);
+}
+.s-stop {
+  display: grid;
+  gap: 20px clamp(32px, 5vw, 68px);
+}
+.s-stop .s-pic {
+  border-radius: 26px;
+  background: var(--card);
+}
+.s-stop > div:last-child {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+}
+.s-stop h2 {
+  font-family: var(--poster);
+  font-stretch: 75%;
+  font-size: clamp(33px, 4vw, 50px);
+  font-weight: 800;
+  letter-spacing: -0.024em;
+  line-height: 0.96;
+  text-wrap: balance;
+}
+.s-stop h2 a {
+  color: inherit;
+  text-decoration: none;
+}
+.s-stop h2 a:hover {
+  text-decoration: underline;
+  text-decoration-color: var(--accent);
+  text-decoration-thickness: 3px;
+  text-underline-offset: 0.12em;
+}
+.s-stop-at {
+  color: var(--soft);
+}
+.s-stop-rows {
+  margin-block: 4px;
+}
+.s-stop-rows .s-row {
+  padding: 5px 0;
+  line-height: 1.35;
+}
+.s-stop-flyer .s-pic {
+  width: min(100%, 320px);
+  aspect-ratio: 4 / 5;
+}
+@media (min-width: 800px) {
+  .s-stop {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: center;
+  }
+  .s-stop-flyer {
+    grid-template-columns: 300px minmax(0, 560px);
+  }
+}
+.s-parts {
+  display: grid;
+  gap: 40px clamp(40px, 6vw, 84px);
+  margin-top: clamp(48px, 6vw, 80px);
+}
+.s-parts > li {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+}
+@media (min-width: 800px) {
+  .s-parts {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+.s-dated > li > div {
+  display: grid;
+  grid-template-columns: 74px minmax(0, 1fr);
+  gap: 14px;
+  max-width: 860px;
+  padding: 18px 0;
+}
+.s-dated .s-soft {
+  margin-top: 6px;
+  font-size: 16px;
+}
+.s-gone {
+  max-width: 860px;
+  margin-top: 44px;
+  color: var(--soft);
+}
+.s-gone ul {
+  margin-top: 10px;
+}
+.s-gone .s-row {
+  padding: 5px 0;
+}
+
+/* ── A day, from dawn to night ────────────────────────────────────── */
+
+.s-banner .s-h1 {
+  font-size: clamp(60px, 11vw, 132px);
+}
+.s-guide-lede {
+  margin-top: clamp(24px, 3vw, 36px);
+}
+.s-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 26px;
+  margin-top: 20px;
+  font-weight: 650;
+}
+.s-before {
+  display: grid;
+  gap: 28px clamp(28px, 4vw, 52px);
+  margin-top: 26px;
+}
+.s-before p {
+  margin-top: 8px;
+}
+@media (min-width: 640px) {
+  .s-before {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (min-width: 1000px) {
+  .s-before {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+/* The steps run into one another, so the sky changes as the page is read. */
+.s-day-long {
+  overflow: hidden;
+  border-radius: 30px;
+  background: var(--night-2);
+}
+.s-leg {
+  display: grid;
+  gap: 14px clamp(24px, 4vw, 56px);
+  padding: clamp(26px, 4vw, 48px) clamp(20px, 4vw, 48px);
+}
+.s-leg-when {
+  font-size: 16px;
+  font-weight: 700;
+}
+.s-leg-say {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+}
+.s-leg h3 {
+  font-size: clamp(38px, 4.6vw, 56px);
+}
+.s-leg .s-link,
+.s-leg .s-link:hover {
+  color: inherit;
+  text-decoration-color: currentColor;
+}
+.s-toll {
+  font-size: 17px;
+}
+.s-toll > :first-child {
+  flex: none;
+}
+.s-toll .s-fig {
+  flex: 0 1 auto;
+  text-align: right;
+  white-space: normal;
+}
+.s-ways {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 22px;
+}
+.s-leg figure .s-pic,
+.s-extras figure .s-pic {
+  aspect-ratio: 3 / 2;
+}
+.s-leg figure img,
+.s-extras figure img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.s-leg figcaption,
+.s-extras figcaption {
+  margin-top: 7px;
+  font-size: 13px;
+  line-height: 1.4;
+  opacity: 0.78;
+}
+@media (min-width: 1000px) {
+  .s-leg {
+    grid-template-columns: 170px minmax(0, 1fr) 380px;
+  }
+  .s-leg-when {
+    padding-top: 14px;
+  }
+}
+
+.s-leg-sum {
+  padding: clamp(28px, 4vw, 48px) clamp(20px, 4vw, 48px) clamp(26px, 4vw, 42px);
+  color: #f5f3ff;
+}
+.s-leg-sum h3 {
+  font-size: clamp(38px, 4.6vw, 56px);
+}
+.s-leg-sum table {
+  width: 100%;
+  margin: 18px 0 22px;
+  border-collapse: collapse;
+}
+.s-leg-sum th,
+.s-leg-sum td {
+  padding: 7px 0;
+  font-weight: inherit;
+  text-align: right;
+  vertical-align: last baseline;
+}
+.s-leg-sum th[scope="row"] {
+  width: 100%;
+  text-align: left;
+}
+.s-leg-sum td,
+.s-leg-sum thead th {
+  padding-left: 14px;
+  font-variant-numeric: tabular-nums lining-nums;
+  white-space: nowrap;
+}
+.s-leg-sum td {
+  font-weight: 700;
+}
+.s-leg-sum thead th,
+.s-leg-sum small,
+.s-leg-sum > p {
+  color: #b4aec8;
+  font-size: 14.5px;
+}
+.s-leg-sum tbody small {
+  white-space: nowrap;
+}
+@media (max-width: 639px) {
+  .s-leg-sum tbody small {
+    display: block;
+    white-space: normal;
+  }
+  .s-leg-sum thead th {
+    min-width: 50px;
+    line-height: 1.25;
+    white-space: normal;
+  }
+}
+.s-leg-sum tfoot th,
+.s-leg-sum tfoot td {
+  padding-top: 18px;
+  font-size: clamp(30px, 4.6vw, 54px);
+  font-weight: inherit;
+}
+.s-leg-sum tfoot td {
+  padding-left: 22px;
+  color: var(--gold);
+}
+.s-leg-sum tfoot small {
+  font-size: 0.5em;
+  letter-spacing: 0;
+}
+
+.s-extras {
+  display: grid;
+  gap: 52px clamp(32px, 5vw, 64px);
+}
+.s-extras > li {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+}
+.s-extras .s-pic {
+  border-radius: 26px;
+  background: var(--card);
+}
+.s-extras figcaption {
+  color: var(--faint);
+  opacity: 1;
+}
+@media (min-width: 760px) {
+  .s-extras {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* What to say, how it sounds, what it means. */
+.s-talk {
+  margin-top: 26px;
+}
+.s-talk > section {
+  margin-bottom: 40px;
+  break-inside: avoid;
+}
+.s-talk dl {
+  margin-top: 10px;
+}
+.s-talk dl > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: 16px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+  line-height: 1.35;
+}
+.s-talk dt {
+  font-weight: 700;
+}
+.s-talk dt small {
+  display: block;
+  margin-top: 2px;
+  color: var(--faint);
+  font-size: 14.5px;
+  font-weight: 500;
+}
+.s-talk dd {
+  color: var(--soft);
+}
+@media (min-width: 900px) {
+  .s-talk {
+    columns: 2;
+    column-gap: clamp(40px, 6vw, 84px);
+  }
+}
+
+/* Something to open. */
+.s-fold {
+  margin-top: 56px;
+  border-block: 1px solid var(--line);
+}
+.s-fold + .s-fold {
+  margin-top: 0;
+  border-top: 0;
+}
+.s-fold > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 17px 0;
+  font-weight: 700;
+  list-style: none;
+  cursor: pointer;
+}
+.s-fold > summary::-webkit-details-marker {
+  display: none;
+}
+.s-fold > summary::after {
+  content: "+";
+  font-size: 25px;
+  font-weight: 500;
+  line-height: 1;
+}
+.s-fold[open] > summary::after {
+  content: "–";
+}
+.s-fold > :not(summary) {
+  display: grid;
+  gap: 9px;
+  padding-bottom: 22px;
+}
+
 /* A page with one thing to say, and the app beside it. */
 .s-beside {
   display: grid;

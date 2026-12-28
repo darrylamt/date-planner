@@ -31,6 +31,12 @@ export function menuPath(id: string, name: string, area?: string | null): string
   return `/menu/${id}/${where && !words.includes(where) ? `${words}-${where}` : words}`;
 }
 
+/** "GH₵57.50", for what Google shows; on the page itself a price is a plain figure (components/site/Price.tsx). */
+export const ghs = (n: number) => `GH₵${Number.isInteger(n) ? n : n.toFixed(2)}`;
+export const monthYear = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
+/** When the newest line on a menu was last touched. */
+export const newest = (items: { updated_at: string | null }[]) => items.map((i) => i.updated_at).filter(Boolean).sort().pop() ?? null;
+
 export const menuUrl = (id: string, name: string, area?: string | null) => `${SITE_URL}${menuPath(id, name, area)}`;
 
 /**
@@ -99,7 +105,7 @@ export function chainsOf(menus: Listed[]): { brand: string; slug: string; branch
   return [...by.values()].filter((g) => g.branches.length > 1).sort((a, b) => b.branches.length - a.branches.length || a.brand.localeCompare(b.brand));
 }
 
-export type Branch = { id: string; name: string; area: string | null; city: string | null; source: string; google_maps_url: string | null; phone: string | null };
+export type Branch = { id: string; name: string; area: string | null; city: string | null; source: string; google_maps_url: string | null; phone: string | null; image_url: string | null };
 
 /**
  * The branches of a brand, from its slug, read straight from the catalogue
@@ -109,14 +115,15 @@ export type Branch = { id: string; name: string; area: string | null; city: stri
 export async function loadChain(db: SupabaseClient, slug: string): Promise<{ brand: string; branches: (Branch & { n: number })[] } | null> {
   if (!/^[a-z0-9-]{2,70}$/.test(slug)) return null;
   const pattern = `${slug.replace(/-and-/g, "%").replace(/-/g, "%")}%`;
-  const { data } = await db
+  const { data, error } = await db
     .from("venues")
-    .select("id, name, menu_shared_from, google_maps_url, phone, type, areas(name, city)")
+    .select("id, name, menu_shared_from, google_maps_url, phone, type, image_url, areas(name, city)")
     .eq("is_active", true)
     .neq("type", "stay")
     .ilike("name", pattern)
     .limit(40);
-  const rows = ((data ?? []) as unknown as { id: string; name: string; menu_shared_from: string | null; google_maps_url: string | null; phone: string | null; areas: { name: string; city: string | null } | null }[]).filter(
+  if (error) throw error;
+  const rows = ((data ?? []) as unknown as { id: string; name: string; menu_shared_from: string | null; google_maps_url: string | null; phone: string | null; image_url: string | null; areas: { name: string; city: string | null } | null }[]).filter(
     (v) => slugify(brandOf(v.name)) === slug,
   );
   if (rows.length < 2) return null;
@@ -124,7 +131,7 @@ export async function loadChain(db: SupabaseClient, slug: string): Promise<{ bra
   const counts = await Promise.all(sources.map(async (s) => [s, (await db.from("menu_items").select("id", { count: "exact", head: true }).eq("venue_id", s).gt("price_ghs", 0)).count ?? 0] as const));
   const n = new Map(counts);
   const branches = rows
-    .map((v) => ({ id: v.id, name: v.name, area: v.areas?.name ?? null, city: v.areas?.city ?? null, source: v.menu_shared_from || v.id, google_maps_url: v.google_maps_url, phone: v.phone, n: n.get(v.menu_shared_from || v.id) ?? 0 }))
+    .map((v) => ({ id: v.id, name: v.name, area: v.areas?.name ?? null, city: v.areas?.city ?? null, source: v.menu_shared_from || v.id, google_maps_url: v.google_maps_url, phone: v.phone, image_url: v.image_url, n: n.get(v.menu_shared_from || v.id) ?? 0 }))
     .filter((b) => b.n >= MIN_ITEMS)
     .sort((a, b) => (a.area ?? "").localeCompare(b.area ?? "") || a.name.localeCompare(b.name));
   if (branches.length < 2) return null;

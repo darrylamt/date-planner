@@ -204,6 +204,54 @@ export function describeDay(
     .join(", ");
 }
 
+/** 1320 -> "10 PM", 750 -> "12:30 PM", 0 -> "midnight": a time as somebody would say it. */
+export function saidTime(minutes: number): string {
+  const at = ((minutes % 1440) + 1440) % 1440;
+  if (at === 720) return "noon";
+  if (at === 0) return "midnight";
+  const h = Math.floor(at / 60);
+  return `${h % 12 || 12}${at % 60 ? `:${String(at % 60).padStart(2, "0")}` : ""} ${h < 12 ? "AM" : "PM"}`;
+}
+
+/** The week from Monday, for the public pages: "11 AM to 10 PM", "Closed". */
+export function weekInWords(periods: OpeningPeriod[]): { day: string; weekday: number; hours: string }[] {
+  return [1, 2, 3, 4, 5, 6, 0].map((weekday) => {
+    const today = periods.filter((p) => p.open.day === weekday).sort((a, b) => absolute(a.open) - absolute(b.open));
+    const hours = today.map((p) => {
+      const from = p.open.hour * 60 + p.open.minute;
+      if (!p.close) return from === 0 ? "Day and night" : `From ${saidTime(from)}`;
+      return `${saidTime(from)} to ${saidTime(p.close.hour * 60 + p.close.minute)}`;
+    });
+    return { day: DAY_NAMES[weekday], weekday, hours: hours.join(", ") || "Closed" };
+  });
+}
+
+/**
+ * What the door says at this minute: "Open until 10 PM", "Closed, opens at 5
+ * PM", "Closed, opens tomorrow at 11 AM". Null when nobody knows the hours.
+ */
+export function doorSays(periods: OpeningPeriod[] | null | undefined, weekday: number, minuteOfDay: number): string | null {
+  if (!periods?.length) return null;
+  if (isAlwaysOpen(periods)) return "Open day and night";
+  const now = weekday * 1440 + minuteOfDay;
+  const all = windows(periods);
+  const inside = all.flatMap(([from, to]) => (now >= from && now < to ? [to] : now + WEEK >= from && now + WEEK < to ? [to - WEEK] : []));
+  if (inside.length) {
+    let until = Math.max(...inside);
+    // A window that starts where this one ends is the same evening: opens at 11, "closes" and opens at midnight.
+    for (let again = 0; again < 7; again++) {
+      const on = all.find(([from, to]) => from % WEEK === ((until % WEEK) + WEEK) % WEEK && to > from);
+      if (!on || on[1] - on[0] >= WEEK) break;
+      until += on[1] - on[0];
+    }
+    return until - now >= 1440 ? "Open now" : `Open until ${saidTime(until)}`;
+  }
+  const next = Math.min(...all.map(([from]) => (from > now ? from : from + WEEK)));
+  const inDays = Math.floor(next / 1440) - weekday;
+  const when = inDays === 0 ? "" : inDays === 1 ? "tomorrow " : `${DAY_NAMES[((Math.floor(next / 1440) % 7) + 7) % 7]} `;
+  return `Closed, opens ${when}at ${saidTime(next)}`;
+}
+
 /** The whole week, for the venue form. */
 export function describeWeek(
   periods: OpeningPeriod[] | null | undefined

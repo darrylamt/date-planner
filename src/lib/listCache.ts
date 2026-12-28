@@ -1,6 +1,7 @@
 import { unstable_cache } from "next/cache";
 import { listFacts } from "./listFacts";
 import { listedMenus } from "./menuPage";
+import { listPosts } from "./posts";
 import { createCatalogClient } from "./supabase/server";
 
 /*
@@ -20,6 +21,10 @@ export const placeFacts = unstable_cache(() => listFacts(createCatalogClient()),
 
 /** Every place whose menu is worth a page (menuPage.ts). */
 export const menuList = unstable_cache(() => listedMenus(createCatalogClient()), ["listed-menus-1"], { revalidate: HALF_A_DAY });
+
+/** The blog's list, for its front page and the foot of every post. The daily job says when there is a new one (api/cron/blog). */
+export const POSTS = "posts";
+export const postList = unstable_cache(() => listPosts(createCatalogClient()), ["post-list-1"], { revalidate: 3600, tags: [POSTS] });
 
 /**
  * For a page made ahead of time. A read that fails while the page is being
