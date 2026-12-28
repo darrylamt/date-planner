@@ -373,8 +373,9 @@ export function VenueForm({
         // In the venue's own city: a new Kumasi neighbourhood must not be filed under Accra.
         const lat = Number(payload.lat);
         const lng = Number(payload.lng);
-        const city = Number.isFinite(lat) && Number.isFinite(lng) && payload.lat != null && payload.lng != null ? cityOf({ lat, lng }) : null;
-        const created = await ensureAreaId(supabase, newAreaName, city ?? "Accra");
+        // Near no town of ours, it is its own.
+        const city = Number.isFinite(lat) && Number.isFinite(lng) && payload.lat != null && payload.lng != null ? cityOf({ lat, lng }) ?? newAreaName : "Accra";
+        const created = await ensureAreaId(supabase, newAreaName, city);
         if (created) payload.area_id = created.id;
       }
 
@@ -527,10 +528,9 @@ export function VenueForm({
       city && city !== "Accra"
         ? neighbourhoodOf({ addressParts: d.addressParts, localities: d.localities ?? [] }, city, areaCentres, { lat: d.lat, lng: d.lng })
         : null;
-    const finerId = finer?.existing ? areaCentres.find((a) => a.name.toLowerCase() === finer.name.toLowerCase())?.id ?? null : null;
     const area: AreaMatch = finer
-      ? finerId
-        ? { existingId: finerId, name: finer.name, isNew: false, reason: "address" }
+      ? finer.id
+        ? { existingId: finer.id, name: finer.name, isNew: false, reason: "address" }
         : { existingId: null, name: finer.name, isNew: true, reason: "proposed" }
       : matchArea(d.addressParts, areaCentres, { lat: d.lat, lng: d.lng });
     setAreaOptions(area.alternatives ?? []);

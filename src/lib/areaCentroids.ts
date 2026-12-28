@@ -19,14 +19,14 @@ import type { AreaForMatch } from "./places";
  */
 export async function areaCentroids(supabase: SupabaseClient): Promise<AreaForMatch[]> {
   const [areas, venues] = await Promise.all([
-    fetchAllRows<{ id: string; name: string }>((a, b) => supabase.from("areas").select("id, name").order("name").order("id").range(a, b)),
+    fetchAllRows<{ id: string; name: string; city: string | null }>((a, b) => supabase.from("areas").select("id, name, city").order("name").order("id").range(a, b)),
     // A page of rows at a time: the database hands over a thousand at most, however many are asked for.
     fetchAllRows<Pinned>((a, b) => supabase.from("venues").select("area_id, lat, lng").not("lat", "is", null).not("lng", "is", null).order("id").range(a, b)),
   ]);
   const middles = medianPins(venues);
   // An area with no located venue yet has no centre, and is skipped by the
   // distance match rather than being given a fabricated one at 0,0.
-  return areas.map((a) => ({ id: a.id, name: a.name, lat: middles.get(a.id)?.lat ?? null, lng: middles.get(a.id)?.lng ?? null }));
+  return areas.map((a) => ({ id: a.id, name: a.name, city: a.city || "Accra", lat: middles.get(a.id)?.lat ?? null, lng: middles.get(a.id)?.lng ?? null }));
 }
 
 /** A place, as far as the middle of its area is concerned. */

@@ -6,7 +6,6 @@ import { ensureAreaId } from "@/lib/areas";
 import { readMapsLink } from "@/lib/mapsLink";
 import { cityOf, findLodging, isClosed, matchArea, placeDetails, placesConfigured, searchPlaces, type PlaceDetails } from "@/lib/places";
 import { GHANA_REGIONS, REGION_OF_TOWN, ROOM_TYPES, STAY_AMENITY_IDS, STAY_KINDS, regionFromAddress, stayKindFromTypes } from "@/lib/stays";
-import { CITY_CENTRES } from "@/lib/neighbourhoods";
 import { haversineKm } from "@/lib/transport";
 import { areaForPlace } from "@/lib/venueFromPlace";
 
@@ -110,10 +109,6 @@ const bodySchema = z.discriminatedUnion("action", [
   }),
 ]);
 
-/** The nearest of our towns, for filing a stay's area where no neighbourhood of ours is close. */
-const nearestTown = (at: { lat: number; lng: number }) =>
-  Object.entries(CITY_CENTRES).sort((a, b) => haversineKm(at, a[1]) - haversineKm(at, b[1]))[0][0];
-
 /** What the form fills from a place: the pin, the link, the phone, the region and town. */
 function facts(d: PlaceDetails) {
   const town = d.lat != null && d.lng != null ? cityOf({ lat: d.lat, lng: d.lng }) : null;
@@ -212,7 +207,7 @@ export async function POST(req: Request) {
       const at = { lat: p.lat, lng: p.lng };
       const town = p.localities[0] ?? dest.town ?? dest.name;
       let areaId = matchArea(p.addressParts, centroids, at).existingId;
-      if (!areaId) areaId = (await ensureAreaId(db, town, nearestTown(at)))?.id ?? null;
+      if (!areaId) areaId = (await ensureAreaId(db, town, cityOf(at) ?? town))?.id ?? null;
       if (!areaId) {
         failures.push(`${p.name}: could not place it in an area`);
         continue;

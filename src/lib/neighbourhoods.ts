@@ -254,8 +254,7 @@ export const NEIGHBOURHOODS: Record<string, Neighbourhood[]> = {
  *
  * Which town a new place belongs to is the nearest of these whose reach it
  * is inside, the smaller towns first, so a place in Kasoa is Kasoa rather
- * than the edge of Accra. Outside every reach it falls back to Accra or
- * Kumasi, whichever is nearer, as before.
+ * than the edge of Accra. Outside every reach, see cityAt.
  */
 export const CITY_CENTRES: Record<string, { lat: number; lng: number; radiusKm: number }> = {
   Accra: { lat: 5.6037, lng: -0.187, radiusKm: 35 },
@@ -263,7 +262,8 @@ export const CITY_CENTRES: Record<string, { lat: number; lng: number; radiusKm: 
   "Cape Coast": { lat: 5.1231, lng: -1.2689, radiusKm: 14 },
   "Takoradi": { lat: 4.9016, lng: -1.7831, radiusKm: 14 },
   "Akosombo": { lat: 6.2668, lng: 0.0443, radiusKm: 12 },
-  "Ho": { lat: 6.6101, lng: 0.4785, radiusKm: 10 },
+  // As far as the Avatime hills and Tafi Atome, which are its days out.
+  "Ho": { lat: 6.6101, lng: 0.4785, radiusKm: 35 },
   "Koforidua": { lat: 6.0784, lng: -0.2714, radiusKm: 10 },
   "Sunyani": { lat: 7.3349, lng: -2.3123, radiusKm: 10 },
   "Tamale": { lat: 9.4034, lng: -0.8424, radiusKm: 12 },
@@ -273,12 +273,35 @@ export const CITY_CENTRES: Record<string, { lat: number; lng: number; radiusKm: 
   "Obuasi": { lat: 6.2012, lng: -1.6913, radiusKm: 10 },
   "Kasoa": { lat: 5.5344, lng: -0.4253, radiusKm: 8 },
   "Winneba": { lat: 5.3413, lng: -0.6245, radiusKm: 8 },
+  // Where the sights are, too far from any of the above to be a day in it (28 Dec 2026).
+  "Ada": { lat: 5.786, lng: 0.628, radiusKm: 20 },
+  "Hohoe": { lat: 7.1519, lng: 0.4738, radiusKm: 26 },
+  "Kintampo": { lat: 8.0563, lng: -1.7306, radiusKm: 15 },
+  "Mole": { lat: 9.2605, lng: -1.8539, radiusKm: 25 },
+  "Beyin": { lat: 4.988, lng: -2.59, radiusKm: 15 },
 };
 
-/** The town a point is in, by the centres above. Null only outside Ghana. */
+/** Too small to lend their name to anywhere outside their own reach: Keta is not in Ada. */
+const JUST_ITSELF = new Set(["Ada", "Hohoe", "Kintampo", "Mole", "Beyin"]);
+
+/** Further than this from a town's centre, a place is not in it, nor a day out from it. */
+export const TOWN_REACH_KM = 50;
+
+export function inGhana(point: { lat: number; lng: number }): boolean {
+  return point.lat >= 4.5 && point.lat <= 11.2 && point.lng >= -3.3 && point.lng <= 1.3;
+}
+
+/**
+ * The town a point is in, or the nearest one it is a day out from. Null
+ * outside Ghana, and where no town is within TOWN_REACH_KM: a place there is
+ * filed under its own name.
+ *
+ * It used to answer Accra or Kumasi for anywhere else, whichever was nearer,
+ * so a crocodile pond at Paga was in Kumasi, 480 km away, and Abandze's fort
+ * was in Accra (owner, 28 Dec 2026: "fix the areas").
+ */
 export function cityAt(point: { lat: number; lng: number }): string | null {
-  const inGhana = point.lat >= 4.5 && point.lat <= 11.2 && point.lng >= -3.3 && point.lng <= 1.3;
-  if (!inGhana) return null;
+  if (!inGhana(point)) return null;
   const km = (c: { lat: number; lng: number }) =>
     Math.hypot((c.lat - point.lat) * 111.32, (c.lng - point.lng) * 111.32 * Math.cos((point.lat * Math.PI) / 180));
   // Smaller towns first, by how far they reach, so a satellite town wins over the city next door.
@@ -287,7 +310,11 @@ export function cityAt(point: { lat: number; lng: number }): string | null {
     .filter((c) => c.d <= c.r)
     .sort((a, b) => a.r - b.r || a.d - b.d);
   if (inside.length) return inside[0].name;
-  return km(CITY_CENTRES.Kumasi) < km(CITY_CENTRES.Accra) ? "Kumasi" : "Accra";
+  const nearest = Object.entries(CITY_CENTRES)
+    .filter(([name]) => !JUST_ITSELF.has(name))
+    .map(([name, c]) => ({ name, d: km(c) }))
+    .sort((a, b) => a.d - b.d)[0];
+  return nearest.d <= TOWN_REACH_KM ? nearest.name : null;
 }
 
 /** Within this of a neighbourhood's centre, a place is in it. */

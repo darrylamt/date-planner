@@ -1,7 +1,7 @@
 import type { PriceBand, VenueType } from "./types";
 import { parsePeriods, type OpeningPeriod } from "./hours";
 import { isNeighbourhood } from "./areas";
-import { cityAt, nearestNeighbourhood } from "./neighbourhoods";
+import { CITY_CENTRES, TOWN_REACH_KM, cityAt, nearestNeighbourhood } from "./neighbourhoods";
 
 /**
  * Google Places (New), the factual half of a venue row.
@@ -284,26 +284,31 @@ function localitiesOf(p: RawPlace): string[] {
  * city itself); then the town. Never a municipal district: Google files
  * most of south-west Kumasi, Ahodwo included, under "Kwadaso Municipal", and
  * using it put every place there in Kwadaso. Never a street either.
+ *
+ * An area of ours only counts in this town (28 Dec 2026). By name alone, the
+ * bee centre at Odumase by Kakum was filed under Sunyani's Odumase, 245 km
+ * away. `id` is ours, where it is one we have.
  */
 export function neighbourhoodOf(
   place: { addressParts: string[]; localities: string[] },
   city: string,
-  areasInCity: AreaForMatch[],
+  areas: AreaForMatch[],
   point?: { lat: number | null; lng: number | null }
-): { name: string; existing: boolean } | null {
+): { name: string; existing: boolean; id: string | null } | null {
   const cityKey = city.trim().toLowerCase();
-  const has = (name: string) => areasInCity.find((a) => a.name.toLowerCase() === name.toLowerCase());
+  const areasInCity = areas.filter((a) => (a.city ?? city).trim().toLowerCase() === cityKey);
+  const named = (name: string) => {
+    const known = areasInCity.find((a) => a.name.toLowerCase() === name.toLowerCase());
+    return { name: known?.name ?? name, existing: Boolean(known), id: known?.id ?? null };
+  };
 
   if (cityKey === "accra") {
     const known = matchArea(place.addressParts, areasInCity, point);
-    if (known.existingId && known.name) return { name: known.name, existing: true };
+    if (known.existingId && known.name) return { name: known.name, existing: true, id: known.existingId };
   }
 
   const near = nearestNeighbourhood(city, point);
-  if (near) {
-    const known = has(near.name);
-    return { name: known?.name ?? near.name, existing: Boolean(known) };
-  }
+  if (near) return named(near.name);
 
   for (const raw of place.localities) {
     // Administrative units, not places: "Kwadaso Municipal", "Kumasi Metropolitan".
@@ -313,12 +318,10 @@ export function neighbourhoodOf(
     const name = raw.trim();
     if (name.length < 3 || name.length > 40 || /\d/.test(name)) continue;
     if (name.toLowerCase() === cityKey) continue;
-    const known = has(name);
-    return { name: known?.name ?? name, existing: Boolean(known) };
+    return named(name);
   }
 
-  const town = has(city.trim());
-  return { name: town?.name ?? city.trim(), existing: Boolean(town) };
+  return named(city.trim());
 }
 
 /** Full detail for one place. */
@@ -597,6 +600,8 @@ export interface AreaForMatch {
   /** Centre of the area, averaged from the venues already filed under it. */
   lat?: number | null;
   lng?: number | null;
+  /** Its town, which says roughly where it is while it has no venue with a pin. */
+  city?: string | null;
 }
 
 /** Metres between two points, flat-earth, which is ample across one city. */
@@ -669,6 +674,13 @@ export function matchArea(
       metresBetween(point.lat, point.lng, area.lat, area.lng) > 8000
     )
       continue;
+    /*
+     * An area with no pins of its own is where its town is (28 Dec 2026).
+     * "Krobo" in a bead workshop's address by the Volta matched Techiman's
+     * Krobo, 270 km away, and "Odumase" near Kakum matched Sunyani's.
+     */
+    const town = area.lat == null && area.city ? CITY_CENTRES[area.city] : undefined;
+    if (point?.lat != null && point?.lng != null && town && metresBetween(point.lat, point.lng, town.lat, town.lng) > TOWN_REACH_KM * 1000) continue;
     if (needle.length >= 4 && haystack.includes(needle)) {
       return { existingId: area.id, name: area.name, isNew: false, reason: "address" };
     }
@@ -917,9 +929,8 @@ export async function confirmAreaName(
 
 
 /**
- * Which town a place belongs to: Accra, Kumasi, or one of the towns in
- * neighbourhoods.ts (Cape Coast, Takoradi, Ho...), by their centres. Null
- * only outside Ghana.
+ * Which town a place belongs to, by the centres in neighbourhoods.ts. Null
+ * outside Ghana, and where no town is near: file it under its own name.
  */
 export function cityOf(point: { lat: number; lng: number }): string | null {
   return cityAt(point);

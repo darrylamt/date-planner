@@ -121,7 +121,7 @@ export async function POST(req: Request) {
          */
         if (city === "Accra" && !where?.existing && body.area.trim()) {
           const typedArea = inCity.find((a) => a.name.toLowerCase() === body.area.trim().toLowerCase());
-          where = { name: typedArea?.name ?? body.area.trim(), existing: Boolean(typedArea) };
+          where = { name: typedArea?.name ?? body.area.trim(), existing: Boolean(typedArea), id: typedArea?.id ?? null };
         }
         /*
          * One we have is Google's own place, or the same name on much the

@@ -18,6 +18,7 @@ import {
 import { areaCentroids } from "@/lib/areaCentroids";
 import { accentPattern, foldIncludes } from "@/lib/fold";
 import { ensureAreaId, isNeighbourhood } from "@/lib/areas";
+import { inGhana } from "@/lib/neighbourhoods";
 import { logPlannerActivity } from "@/lib/plannerActivity";
 
 /**
@@ -72,8 +73,7 @@ async function describe(db: Db, details: PlaceDetails | null, pin: { lat: number
    */
   if (city && city !== "Accra") {
     const finer = neighbourhoodOf({ addressParts: details?.addressParts ?? [], localities: details?.localities ?? [] }, city, areas, pin);
-    const id = finer ? areas.find((a) => a.name.toLowerCase() === finer.name.toLowerCase())?.id ?? null : null;
-    if (finer) match = id ? { existingId: id, name: finer.name, isNew: false, reason: "address" } : { existingId: null, name: finer.name, isNew: true, reason: "proposed" };
+    if (finer) match = finer.id ? { existingId: finer.id, name: finer.name, isNew: false, reason: "address" } : { existingId: null, name: finer.name, isNew: true, reason: "proposed" };
   }
 
   // Already on Duro: the same Google place, or the same name a stone's throw away.
@@ -115,7 +115,8 @@ async function describe(db: Db, details: PlaceDetails | null, pin: { lat: number
     lng: pin.lng,
     mapsUrl: details?.googleMapsUri ?? link,
     type: venueTypeFromPlace(details?.primaryType ?? null, details?.types ?? []) ?? "lounge",
-    city,
+    // Null means outside Ghana, to the form. Near no town of ours, a place is in its own.
+    city: city ?? (inGhana(pin) ? match.name ?? "Ghana" : null),
     area: match.existingId ? { id: match.existingId, name: match.name ?? "" } : null,
     areaProposal: match.isNew && match.name && isNeighbourhood(match.name) ? match.name : null,
     existing,
@@ -163,7 +164,7 @@ export async function POST(req: Request) {
       }
 
       const results = (await findPlaces(b.input))
-        .filter((r) => r.lat != null && r.lng != null && cityOf({ lat: r.lat, lng: r.lng }))
+        .filter((r) => r.lat != null && r.lng != null && inGhana({ lat: r.lat, lng: r.lng }))
         .map((r) => ({ id: r.id, name: r.name, address: r.address }));
       return NextResponse.json({ kind: "results", results });
     }
@@ -207,8 +208,7 @@ export async function POST(req: Request) {
     }
     if (!point) return NextResponse.json({ error: "Find the place on Google Maps first." }, { status: 422 });
 
-    const city = cityOf(point);
-    if (!city) return NextResponse.json({ error: "That place is outside Ghana." }, { status: 422 });
+    if (!inGhana(point)) return NextResponse.json({ error: "That place is outside Ghana." }, { status: 422 });
 
     if (details?.id) {
       const { data: dupe } = await db.from("venues").select("id, name").eq("google_place_id", details.id).limit(1);
@@ -224,6 +224,7 @@ export async function POST(req: Request) {
     } else if (b.newArea) {
       const confirmed = isNeighbourhood(b.newArea) ? await confirmAreaName(b.newArea, point) : null;
       if (!confirmed) return NextResponse.json({ error: `Google does not know a ${b.newArea} near this place.` }, { status: 422 });
+      const city = cityOf(point) ?? confirmed.name;
       const made = await ensureAreaId(db, confirmed.name, city);
       areaId = made?.id ?? null;
       if (made?.created) {

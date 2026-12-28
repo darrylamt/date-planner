@@ -3,14 +3,11 @@ import { adminDataClient } from "@/lib/adminAuth";
 import { medianPins } from "@/lib/areaCentroids";
 import { isPlannable, pricedMenus, type PlannableFacts } from "@/lib/coverage";
 import { fetchAllRows } from "@/lib/fetchAll";
-import { CITY_CENTRES } from "@/lib/neighbourhoods";
+import { CITY_CENTRES, TOWN_REACH_KM } from "@/lib/neighbourhoods";
 import { SITE_URL } from "@/lib/site";
 import { haversineKm } from "@/lib/transport";
 
 export const dynamic = "force-dynamic";
-
-/** Further than this from the middle of its town, nobody there thinks of it as part of it. */
-const FAR_KM = 45;
 
 interface Place extends PlannableFacts {
   name: string;
@@ -58,7 +55,7 @@ export default async function AdminAreasPage() {
       const town = a.city || "Accra";
       const [middle, centre] = [middles.get(a.id), CITY_CENTRES[town]];
       const away = middle && centre ? haversineKm(middle, centre) : 0;
-      return [a.id, { id: a.id, name: a.name, town, places: [], usable: 0, at: middle ? round(middle) : null, far: away > FAR_KM ? Math.round(away) : null, offered: offered ? offered.has(a.id) : null }];
+      return [a.id, { id: a.id, name: a.name, town, places: [], usable: 0, at: middle ? round(middle) : null, far: away > TOWN_REACH_KM ? Math.round(away) : null, offered: offered ? offered.has(a.id) : null }];
     })
   );
   for (const p of places) {

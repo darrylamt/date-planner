@@ -86,6 +86,11 @@ export const REGION_OF_TOWN: Record<string, GhanaRegion> = {
   Sunyani: "Bono",
   Techiman: "Bono East",
   Bolgatanga: "Upper East",
+  Ada: "Greater Accra",
+  Hohoe: "Volta",
+  Kintampo: "Bono East",
+  Mole: "Savannah",
+  Beyin: "Western",
 };
 
 /** "Volta Region" in a Google address, as one of ours. */

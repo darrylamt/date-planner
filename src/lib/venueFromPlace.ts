@@ -18,10 +18,7 @@ export async function areaForPlace(db: SupabaseClient, d: PlaceDetails): Promise
     city && city !== "Accra"
       ? neighbourhoodOf({ addressParts: d.addressParts, localities: d.localities ?? [] }, city, centres, { lat: d.lat, lng: d.lng })
       : null;
-  if (finer) {
-    const id = finer.existing ? (centres.find((a) => a.name.toLowerCase() === finer.name.toLowerCase())?.id ?? null) : null;
-    return id ? { existingId: id, name: finer.name, isNew: false, reason: "address" } : { existingId: null, name: finer.name, isNew: true, reason: "proposed" };
-  }
+  if (finer) return finer.id ? { existingId: finer.id, name: finer.name, isNew: false, reason: "address" } : { existingId: null, name: finer.name, isNew: true, reason: "proposed" };
   return matchArea(d.addressParts, centres, { lat: d.lat, lng: d.lng });
 }
 
@@ -91,7 +88,8 @@ export async function venueFromPlace(
   let areaId = match.existingId;
   let areaName = match.name ?? "";
   if (!areaId && match.isNew && match.name) {
-    const city = d.lat != null && d.lng != null ? (cityOf({ lat: d.lat, lng: d.lng }) ?? "Accra") : "Accra";
+    // Nowhere near a town we know, it is its own.
+    const city = d.lat != null && d.lng != null ? (cityOf({ lat: d.lat, lng: d.lng }) ?? match.name) : "Accra";
     const made = await ensureAreaId(db, match.name, city);
     areaId = made?.id ?? null;
   }
