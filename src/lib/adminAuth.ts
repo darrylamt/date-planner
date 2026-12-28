@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { adminAccess, allows, homeFor, signedIn, wayIn, type StaffRole } from "./staff";
 import { NextResponse } from "next/server";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { createServiceClient } from "@/lib/supabase/server";
 
 /**
@@ -97,5 +98,39 @@ export async function adminDataClient(roles: readonly StaffRole[] = []) {
   // its layout, not after it: this stops here, before there is a service-role client to hand back.
   if (!access) redirect(await wayIn());
   if (!allows(access, roles)) redirect(homeFor(access));
-  return createServiceClient();
+  return orThrow(createServiceClient());
+}
+
+type Answer = { error: { message: string } | null; status: number };
+type Asked = { select: (...what: unknown[]) => PromiseLike<Answer> };
+
+/**
+ * A page's reads throw when the database couldn't answer (28 Dec 2026), and
+ * the page says it didn't load (DidNotLoad.tsx). Pages take `data` and leave
+ * the error, so out of reach used to draw an empty list, a venue's form
+ * without its weekly nights, or advice to run a migration that ran long ago.
+ *
+ * 400, 404 and 406 are answers: no such table or column, an id that isn't
+ * one, no such row. Those come back as they always did, for the page to word.
+ */
+function orThrow(db: SupabaseClient): SupabaseClient {
+  const from = db.from.bind(db) as unknown as (table: string) => Asked;
+  return Object.assign(db, {
+    from: (table: string) => {
+      const q = from(table);
+      const select = q.select.bind(q);
+      q.select = (...what) => {
+        // The filters that follow hand back this same object, so this is what is waited for in the end.
+        const read = select(...what);
+        const then = read.then.bind(read) as Promise<Answer>["then"];
+        const checked = (a: Answer) => {
+          if (a.error && ![400, 404, 406].includes(a.status)) throw new Error(`${table} couldn't be read (${a.status}): ${a.error.message}`);
+          return a;
+        };
+        read.then = ((ok, no) => then(checked).then(ok, no)) as typeof read.then;
+        return read;
+      };
+      return q;
+    },
+  }) as SupabaseClient;
 }

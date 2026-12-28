@@ -39,6 +39,9 @@ export interface MealProblem {
   detail: string;
 }
 
+/** What the rules read off a dish. */
+export type MealDish = Pick<MenuItem, "name" | "category" | "dish_role" | "meal_time" | "dish_type" | "drink_kind" | "dish_tags">;
+
 const MEALTIMES = new Set(["BREAKFAST", "BRUNCH", "LUNCH", "DINNER"]);
 const STRONG = new Set(["whisky", "vodka", "gin", "rum", "tequila", "brandy_cognac", "liqueur", "shot", "energy_drink"]);
 const ALCOHOL = new Set([
@@ -56,14 +59,23 @@ const minutesOf = (clock?: string) => {
   return ((Number(m[1]) % 12) + (/pm/i.test(m[3]) ? 12 : 0)) * 60 + Number(m[2]);
 };
 const breakfastEnds = (weekday: number | null) => (weekday === 0 || weekday === 6 ? 13 * 60 + 30 : 12 * 60);
-const isDrink = (m: MenuItem) => m.category === "drink" || m.dish_role === "drink";
-const isDessert = (m: MenuItem) => (m.dish_role ? m.dish_role === "dessert" : m.category === "dessert");
-const signature = (m: MenuItem) => (m.dish_tags ?? []).find((t) => PROTEINS.includes(t)) ?? m.dish_type ?? m.name;
+const isDrink = (m: MealDish) => m.category === "drink" || m.dish_role === "drink";
+const isDessert = (m: MealDish) => (m.dish_role ? m.dish_role === "dessert" : m.category === "dessert");
+type Main = Pick<MealDish, "name" | "dish_type" | "dish_tags">;
+const signature = (m: Main) => (m.dish_tags ?? []).find((t) => PROTEINS.includes(t)) ?? m.dish_type ?? m.name;
 
-/** Every problem in one plan. `menuOf` gives a venue's menu as the planner ordered from it. */
+/** Whether a menu has more than one kind of main. Where it hasn't, two people given the same one is not a problem. */
+export const hasAnotherMain = (mains: Main[]) => new Set(mains.map(signature)).size > 1;
+
+/**
+ * Every problem in one plan. `menuOf` gives the dishes ordered at a venue, as
+ * its menu has them, and need not give the others. "same_main" is said
+ * whenever it happened: whether there was another to order is for whoever has
+ * the whole menu (hasAnotherMain).
+ */
 export function checkMeals(
   stops: LoggedStop[],
-  menuOf: (venueId: string) => MenuItem[],
+  menuOf: (venueId: string) => MealDish[],
   ctx: { occasion: string | null; party: number | null; weekday: number | null }
 ): MealProblem[] {
   const out: MealProblem[] = [];
@@ -99,11 +111,7 @@ export function checkMeals(
       if (!l.base && (m!.dish_role === "side" || m!.dish_role === "addon")) say("side", st.venue_id, l.item);
     }
     const mains = food.filter((x) => x.m!.dish_role === "main");
-    if (meal && (ctx.party ?? 0) >= 2 && mains.length >= 2) {
-      const sigs = new Set(mains.map((x) => signature(x.m!)));
-      const offered = new Set(menu.filter((m) => m.dish_role === "main").map(signature));
-      if (sigs.size === 1 && offered.size > 1) say("same_main", st.venue_id, mains.map((x) => x.l.item).join(", "));
-    }
+    if (meal && (ctx.party ?? 0) >= 2 && mains.length >= 2 && !hasAnotherMain(mains.map((x) => x.m!))) say("same_main", st.venue_id, mains.map((x) => x.l.item).join(", "));
   }
 
   stops.forEach((st, i) => {

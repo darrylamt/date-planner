@@ -48,7 +48,7 @@ export default async function AdminUnpricedPage() {
      */
     fetchAllRows<{ orders: LoggedStop[] | null }>((a, b) =>
       supabase.from("plan_demand").select("orders").contains("orders", '[{"items":[{"estimate":true}]}]').eq("team", false).gte("created_at", since).order("created_at").range(a, b)
-    ).catch(() => []),
+    ),
   ]);
 
   const wanted = new Map<string, number>();

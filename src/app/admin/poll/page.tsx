@@ -4,7 +4,7 @@ import { NAME_OPTIONS, cleanName, nameKey } from "@/lib/namePoll";
 import { AdminIcon } from "@/components/admin/AdminIcon";
 import { PollHideButton } from "@/components/admin/PollHideButton";
 import { dateLabel } from "@/components/admin/dates";
-import { Bar, Empty, NeedsMigration } from "@/components/admin/ui";
+import { Bar, Empty } from "@/components/admin/ui";
 
 export const dynamic = "force-dynamic";
 
@@ -19,10 +19,9 @@ interface Vote {
 export default async function AdminPollPage() {
   const db = await adminDataClient();
   const [votes, hiddenRows] = await Promise.all([
-    fetchAllRows<Vote>((a, b) => db.from("name_poll_votes").select("created_at, choice, other_name, suggestion").order("created_at", { ascending: false }).range(a, b)).catch(() => null),
+    fetchAllRows<Vote>((a, b) => db.from("name_poll_votes").select("created_at, choice, other_name, suggestion").order("created_at", { ascending: false }).range(a, b)),
     db.from("name_poll_hidden").select("name_key"),
   ]);
-  if (!votes) return <NeedsMigration file="0066_name_poll.sql" />;
   const hidden = new Set((hiddenRows.data ?? []).map((h: { name_key: string }) => h.name_key));
   // The table for hidden names is not in the live database (27 Dec 2026), so Hide could only fail there.
   const canHide = !hiddenRows.error;

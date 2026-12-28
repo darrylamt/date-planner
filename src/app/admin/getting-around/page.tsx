@@ -23,10 +23,9 @@ const PARTS: { key: string; label: string; show: (db: Db) => Promise<ReactNode> 
       const [lines, counts] = await Promise.all([
         fetchAllRows<Record<string, unknown>>((a, b) =>
           db.from("trotro_lines").select("id, gtfs_route_id, name, headsign, headway_mins, status, called_as, fare_min_ghs, fare_max_ghs, notes, checked_on").order("name").order("id").range(a, b)
-        ).catch(() => null),
-        lineCounts().catch(() => ({}) as Awaited<ReturnType<typeof lineCounts>>),
+        ),
+        lineCounts(),
       ]);
-      if (!lines) return <NeedsMigration file="0060_trotro_lines.sql" />;
       if (!lines.length)
         return (
           <Empty icon="map">

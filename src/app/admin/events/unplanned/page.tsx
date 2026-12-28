@@ -60,7 +60,7 @@ export default async function EventsWithoutPlansPage() {
         .not("orders", "is", null)
         .order("created_at")
         .range(a, b)
-    ).catch(() => [] as { plan_date: string; orders: LoggedStop[] | null }[]),
+    ),
   ]);
   const hasMenu = (id: string) => (stats.get(id)?.items ?? 0) > 0;
 

@@ -32,8 +32,8 @@ export default async function FlyersPage({ searchParams }: { searchParams: { ven
           .order("event_date")
           .order("id")
           .range(a, b) as unknown as PromiseLike<{ data: EventRow[] | null; error: unknown }>
-    ).catch(() => [] as EventRow[]),
-    readShowings(db, today).catch(() => []),
+    ),
+    readShowings(db, today),
     // Make their flyer, on Ask venues.
     searchParams.venue ? db.from("venues").select(PLACE_COLUMNS).eq("id", searchParams.venue).maybeSingle() : null,
   ]);

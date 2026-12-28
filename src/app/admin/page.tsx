@@ -20,13 +20,14 @@ export default async function AdminTodayPage({ searchParams }: { searchParams: {
 
   /** How many rows in the window, and in the one before it (none for all time). Counted, never fetched; null when it couldn't be, which is not the same as none. */
   const counted = async (table: string, only: Record<string, string | boolean> = {}, filled?: string): Promise<[number | null, number | null]> => {
-    const ask = () => {
-      const q = db.from(table).select("*", { count: "exact", head: true }).match(only);
-      return filled ? q.not(filled, "is", null) : q;
+    const ask = async (since?: string, until?: string) => {
+      let q = db.from(table).select("*", { count: "exact", head: true }).match(only);
+      if (filled) q = q.not(filled, "is", null);
+      if (since) q = q.gte("created_at", since);
+      if (until) q = q.lt("created_at", until);
+      return q.then((r) => r.count, () => null);
     };
-    if (!period.since || !period.before) return [(await ask()).count, null];
-    const [now, before] = await Promise.all([ask().gte("created_at", period.since), ask().gte("created_at", period.before).lt("created_at", period.since)]);
-    return [now.count, before.count];
+    return period.since && period.before ? Promise.all([ask(period.since), ask(period.before, period.since)]) : [await ask(), null];
   };
   const [made, full, saved, joined, asked] = await Promise.all([
     // The team's own tests are left out, here and on Plans, so the two agree.
