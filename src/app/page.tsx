@@ -87,7 +87,7 @@ export default async function LandingPage() {
           otherwise.
         */}
         <ReturnToApp />
-        <AuthErrorNotice />
+        <AuthErrorNotice away />
 
         <section className="s-hero">
           <h1 className="s-poster">Your whole night out, planned to the cedi.</h1>

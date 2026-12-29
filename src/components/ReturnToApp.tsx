@@ -59,19 +59,13 @@ export function ReturnToApp() {
   if (!target) return null;
 
   return (
-    <div className="mb-5 rounded-card border border-flame/40 bg-sand px-5 py-4">
-      <div className="text-[15px] font-bold">You are signed in. Finish in the app.</div>
-      <p className="mt-1 text-[14px] leading-relaxed text-cocoa">
-        Google sent you here instead of back to Duro. Tap below and the app will pick up where
-        you left off.
-      </p>
-      <a href={target} className="btn mt-3 inline-block px-7">
-        Open Duro
+    <div role="status" className="s-say">
+      <strong>You are signed in. Finish in the app.</strong>
+      <p>Google sent you here instead of back to the app. Tap below and it picks up where you left off.</p>
+      <a href={target} className="s-btn s-btn-hot">
+        Open Duro!
       </a>
-      <p className="mt-2 text-[12.5px] text-mutedbrown">
-        Nothing happens? The app may not be installed on this device. Sign in with Apple, or with
-        your email, from the app itself.
-      </p>
+      <p className="s-note">Nothing happens? The app may not be on this phone. Sign in with Apple, or with your email, from the app itself.</p>
     </div>
   );
 }

@@ -162,6 +162,23 @@ export async function endPaystackSubscriptions(userId: string): Promise<boolean>
   }
 }
 
+/**
+ * When a website subscription is charged next, as Paystack has it: `next` is
+ * null once it has been cancelled. Null altogether when Paystack can't say.
+ *
+ * For the words on /pro, which were read off our own row: that keeps Pro on
+ * GRACE_DAYS past the day the money is taken, and says nothing about a
+ * subscription that was cancelled and is running out.
+ */
+export async function renewalOf(subscription: string): Promise<{ next: Date | null } | null> {
+  const s = await paystack<Held & { next_payment_date?: string | null }>("GET", `/subscription/${encodeURIComponent(subscription)}`).catch(() => null);
+  if (!s?.status) return null;
+  return { next: OVER.has(s.data.status ?? "") || !s.data.next_payment_date ? null : new Date(s.data.next_payment_date) };
+}
+
+/** The last day somebody has paid for, from the date on our row. */
+export const paidUntil = (expiresAt: string) => addDays(new Date(expiresAt), -GRACE_DAYS);
+
 /** The account a Paystack customer pays for: from the payment's metadata, else the code we stored. */
 export async function userForCustomer(customerCode: string | null | undefined, metadataUser: unknown): Promise<string | null> {
   if (typeof metadataUser === "string" && /^[0-9a-f-]{36}$/i.test(metadataUser)) return metadataUser;

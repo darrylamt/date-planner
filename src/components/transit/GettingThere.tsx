@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Logo } from "@/components/Logo";
+import { PriceRow } from "@/components/site/Price";
 import {
   OFFICIAL_FARES_FROM,
   directionsLink,
@@ -65,11 +65,9 @@ type Origin =
 const pin = (lat: number, lng: number) => `https://www.google.com/maps/search/?api=1&query=${lat},${lng}`;
 
 /**
- * One screen: where you are going, and how to get there.
- *
- * Drawn at phone width on purpose. This is the stop card's future "Getting
- * there" section, tried out where it can change daily without a build, so it
- * looks like the thing it will become rather than like a web page.
+ * One screen: where you are going, and how to get there. Where the app's
+ * "Getting there" was tried out; the admin still opens it (Getting around) to
+ * read the directions written for a place the way a visitor would.
  */
 export function GettingThere({
   notReady,
@@ -105,144 +103,138 @@ export function GettingThere({
   }
 
   return (
-    <main className="mx-auto w-full max-w-[480px] px-4 pb-16 pt-6">
-      <div className="flex items-center justify-between">
-        <Logo size={22} href="/" />
-        <span className="rounded-full bg-amber-100 px-3 py-1 text-[12px] font-semibold text-amber-900">
-          Preview, not in the app yet
-        </span>
-      </div>
-
-      <h1 className="mt-6 font-display text-[28px] font-bold leading-tight">Getting there</h1>
-      <p className="mt-1 text-[15px] text-mutedbrown">
-        What to tell a driver, which trotro to take, and where a taxi takes over.
-      </p>
+    <div className="s-wrap s-there">
+      <header className="s-top">
+        <h1 className="s-h1">Getting there</h1>
+        <p className="s-lede">What to tell a driver, which trotro to take, and where a taxi takes over.</p>
+      </header>
 
       {notReady ? (
-        <div className="card mt-6 p-5 text-[14px]">
-          The data for this page is not set up yet. Run migrations <b>0059</b> and <b>0060</b>, then{" "}
-          <code>npm run transit:import</code> to load the route map.
-        </div>
+        <p className="s-say s-say-bad">
+          The data for this page is not set up yet. Run migrations <b>0059</b> and <b>0060</b>, then <code>npm run transit:import</code> to load the route map.
+        </p>
       ) : null}
 
-      <label className="mt-6 block">
-        <span className="flbl">Where are you going?</span>
-        <select className="inp h-[46px]" value={venueId} onChange={(e) => setVenueId(e.target.value)}>
-          <option value="">Choose a place…</option>
-          {places.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name}
-              {p.area ? ` · ${p.area}` : ""}
-              {access.some((a) => a.venue_id === p.id && a.landmark) ? "  ✓" : ""}
-            </option>
-          ))}
-        </select>
-        <span className="mt-1 block text-[12px] text-mutedbrown">✓ means we have written directions for it.</span>
-      </label>
+      <div className="s-field">
+        <label htmlFor="there-to">Where are you going?</label>
+        <span className="s-select">
+          <select id="there-to" className="s-input" value={venueId} onChange={(e) => setVenueId(e.target.value)}>
+            <option value="">Choose a place…</option>
+            {places.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+                {p.area ? ` · ${p.area}` : ""}
+                {access.some((a) => a.venue_id === p.id && a.landmark) ? "  ✓" : ""}
+              </option>
+            ))}
+          </select>
+        </span>
+        <p className="s-note">✓ means we have written directions for it.</p>
+      </div>
 
       {place ? (
         <>
-          <Section title="By taxi, Bolt or Uber" icon="🚕">
+          <section>
+            <h2 className="s-h2">By taxi, Bolt or Uber</h2>
             {how?.landmark ? (
-              <div className="rounded-xl bg-black/[0.04] p-4">
-                <div className="text-[12px] font-semibold uppercase tracking-wide text-mutedbrown">Tell the driver</div>
-                <div className="mt-1 text-[18px] font-semibold">{how.landmark}</div>
-                <button className="mt-2 text-[14px] font-semibold text-flame" onClick={() => copy(how.landmark!)}>
-                  {copied ? "Copied" : "Copy, to paste into Bolt or Yango"}
+              <div className="s-momo">
+                <div>
+                  <p className="s-note">Tell the driver</p>
+                  <p className="s-h3">{how.landmark}</p>
+                </div>
+                <button type="button" className="s-btn s-btn-sm" onClick={() => copy(how.landmark!)}>
+                  {copied ? "Copied" : "Copy"}
                 </button>
               </div>
             ) : (
-              <p className="text-[14px] text-mutedbrown">
-                We have not written down a landmark for {place.name} yet. Drivers here go by landmarks rather than
-                addresses, so ask the venue for the nearest one if the map pin is not enough.
+              <p className="s-soft">
+                We have not written down a landmark for {place.name} yet. Drivers here go by landmarks rather than addresses, so ask the venue for the nearest one if the map pin is not enough.
               </p>
             )}
-            <div className="mt-3 flex flex-wrap gap-2">
+            <div className="s-acts">
               {place.lat != null && place.lng != null ? (
-                <a className="btn btnsm px-5" href={uberLink(place.name, place.lat, place.lng)} target="_blank" rel="noreferrer">
+                <a className="s-btn s-btn-sm" href={uberLink(place.name, place.lat, place.lng)} target="_blank" rel="noreferrer">
                   Open in Uber
                 </a>
               ) : null}
-              <a className="btn2 btnsm px-5" href={directionsLink(place.name, place.lat, place.lng)} target="_blank" rel="noreferrer">
-                Directions in Google Maps
+              <a className="s-btn s-btn-sm s-btn-line" href={directionsLink(place.name, place.lat, place.lng)} target="_blank" rel="noreferrer">
+                Google Maps
               </a>
             </div>
-          </Section>
+          </section>
 
-          <Section title="By trotro" icon="🚐">
+          <section>
+            <h2 className="s-h2">By trotro</h2>
             {place.lat == null ? (
-              <p className="text-[14px] text-mutedbrown">
-                {place.name} has no map pin yet, so we cannot work out a trotro to it. A taxi or ride app with the
-                landmark above is the way.
+              <p className="s-soft">
+                {place.name} has no map pin yet, so we cannot work out a trotro to it. A taxi or ride app with the landmark above is the way.
               </p>
             ) : (
               <TrotroPlanner place={place} places={places} stations={stations} how={how} />
             )}
             <TrotroGuide />
-          </Section>
+          </section>
         </>
       ) : null}
 
-      <Section title="Hire a car" icon="🚙">
+      <section>
+        <h2 className="s-h2">Hire a car</h2>
         {rentals.length === 0 ? (
-          <p className="text-[14px] text-mutedbrown">No rental companies listed yet.</p>
+          <p className="s-soft">No rental companies listed yet.</p>
         ) : (
-          <div className="grid gap-3">
+          <ul className="s-ruled">
             {rentals.map((r) => {
               const wa = r.whatsapp_phone?.replace(/\D/g, "");
               const rate = fareText(r.day_rate_min_ghs, r.day_rate_max_ghs);
               return (
-                <div key={r.id} className="rounded-xl border border-black/10 p-4">
-                  <div className="flex items-baseline justify-between gap-3">
-                    <b className="text-[15px]">{r.name}</b>
-                    <span className="font-mono text-[13px] text-mutedbrown">{rate ? `${rate} a day` : ""}</span>
-                  </div>
-                  <div className="mt-1 text-[13px] text-mutedbrown">
-                    {[r.with_driver && "With a driver", r.self_drive && "Self-drive", r.areas_served].filter(Boolean).join(" · ")}
-                  </div>
-                  {r.notes ? <div className="mt-1 text-[13px]">{r.notes}</div> : null}
-                  <div className="mt-3 flex flex-wrap gap-2">
+                <li key={r.id}>
+                  <PriceRow fig={rate ? <span className="s-fig">{rate} a day</span> : undefined}>
+                    <strong>{r.name}</strong>
+                  </PriceRow>
+                  <p className="s-soft">{[r.with_driver && "With a driver", r.self_drive && "Self-drive", r.areas_served].filter(Boolean).join(" · ")}</p>
+                  {r.notes ? <p>{r.notes}</p> : null}
+                  <p className={r.checked_on ? "s-note" : "s-note s-hot"}>{r.checked_on ? `Checked ${r.checked_on}` : "Not checked yet"}</p>
+                  <div className="s-acts">
                     {wa ? (
-                      <a className="btn btnsm px-4" href={`https://wa.me/${wa}`} target="_blank" rel="noreferrer">
+                      <a className="s-btn s-btn-sm" href={`https://wa.me/${wa}`} target="_blank" rel="noreferrer">
                         WhatsApp
                       </a>
                     ) : null}
                     {r.phone ? (
-                      <a className="btn2 btnsm px-4" href={`tel:${r.phone.replace(/[^\d+]/g, "")}`}>
+                      <a className="s-btn s-btn-sm s-btn-line" href={`tel:${r.phone.replace(/[^\d+]/g, "")}`}>
                         Call
                       </a>
                     ) : null}
                     {r.website ? (
-                      <a className="btn2 btnsm px-4" href={r.website} target="_blank" rel="noreferrer">
+                      <a className="s-btn s-btn-sm s-btn-line" href={r.website} target="_blank" rel="noreferrer">
                         Website
                       </a>
                     ) : null}
                   </div>
-                  <Checked date={r.checked_on} />
-                </div>
+                </li>
               );
             })}
-          </div>
+          </ul>
         )}
-      </Section>
+      </section>
 
       {/* Required by the map's licence, and fair: this part is their work. */}
-      <p className="mt-8 text-[12px] text-mutedbrown">
+      <p className="s-note">
         Trotro routes from the 2019 Accra route map by OpenStreetMap Ghana and Digital Transport for Africa. Map data ©{" "}
-        <a className="underline" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">
+        <a className="s-link" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">
           OpenStreetMap contributors
         </a>
         , available under the{" "}
-        <a className="underline" href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noreferrer">
+        <a className="s-link" href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noreferrer">
           Open Database Licence
         </a>
         . Our corrected version of that data is{" "}
-        <a className="underline" href="/api/transit/data">
+        <a className="s-link" href="/api/transit/data">
           free to download
         </a>{" "}
-        under the same licence. Times are estimates; a route&apos;s fare is shown only where somebody has checked it.
+        under the same licence. Times are estimates; a route’s fare is shown only where somebody has checked it.
       </p>
-    </main>
+    </div>
   );
 }
 
@@ -318,50 +310,59 @@ function TrotroPlanner({
 
   return (
     <>
-      <span className="flbl">Where are you starting from?</span>
-      <div className="grid gap-2">
-        <button className="btn2 btnsm w-full" onClick={useHere} disabled={busy}>
-          📍 Use where I am now
+      <div className="s-field">
+        <label htmlFor="there-from">Where are you starting from?</label>
+        <button type="button" className="s-btn s-btn-line" onClick={useHere} disabled={busy}>
+          Where I am now
         </button>
-        <select
-          className="inp h-[46px]"
-          value={originValue === "here" ? "" : originValue}
-          onChange={(e) => {
-            const v = e.target.value;
-            if (!v) return;
-            setOrigin(v.startsWith("s:") ? { kind: "station", id: v.slice(2) } : { kind: "venue", id: v.slice(2) });
-          }}
-        >
-          <option value="">…or choose a station or a place</option>
-          {pinnedStations.length ? (
-            <optgroup label="Stations">
-              {pinnedStations.map((s) => (
-                <option key={s.id} value={`s:${s.id}`}>
-                  {s.name}
-                </option>
-              ))}
+        <span className="s-select">
+          <select
+            id="there-from"
+            className="s-input"
+            value={originValue === "here" ? "" : originValue}
+            onChange={(e) => {
+              const v = e.target.value;
+              if (!v) return;
+              setOrigin(v.startsWith("s:") ? { kind: "station", id: v.slice(2) } : { kind: "venue", id: v.slice(2) });
+            }}
+          >
+            <option value="">Or a station or a place…</option>
+            {pinnedStations.length ? (
+              <optgroup label="Stations">
+                {pinnedStations.map((s) => (
+                  <option key={s.id} value={`s:${s.id}`}>
+                    {s.name}
+                  </option>
+                ))}
+              </optgroup>
+            ) : null}
+            <optgroup label="Places">
+              {places
+                .filter((p) => p.id !== place.id && p.lat != null)
+                .map((p) => (
+                  <option key={p.id} value={`v:${p.id}`}>
+                    {p.name}
+                    {p.area ? ` · ${p.area}` : ""}
+                  </option>
+                ))}
             </optgroup>
-          ) : null}
-          <optgroup label="Places">
-            {places
-              .filter((p) => p.id !== place.id && p.lat != null)
-              .map((p) => (
-                <option key={p.id} value={`v:${p.id}`}>
-                  {p.name}
-                  {p.area ? ` · ${p.area}` : ""}
-                </option>
-              ))}
-          </optgroup>
-        </select>
-        {origin.kind === "here" ? <div className="text-[12px] text-mutedbrown">Starting from your current location.</div> : null}
+          </select>
+        </span>
+        {origin.kind === "here" ? <p className="s-note">Starting from where you are.</p> : null}
       </div>
 
-      {busy ? <p className="mt-4 text-[14px] text-mutedbrown">Working out the way…</p> : null}
-      {error ? <p className="mt-4 text-[14px] text-staletext">{error}</p> : null}
+      {busy ? (
+        <p role="status" className="s-soft">
+          Working out the way…
+        </p>
+      ) : null}
+      {error ? (
+        <p role="alert" className="s-say s-say-bad">
+          {error}
+        </p>
+      ) : null}
 
-      {options && !busy
-        ? options.map((o, i) => <OptionCard key={i} option={o} how={how} placeName={place.name} />)
-        : null}
+      {options && !busy ? options.map((o, i) => <OptionCard key={i} option={o} how={how} placeName={place.name} />) : null}
     </>
   );
 }
@@ -395,107 +396,64 @@ function OptionCard({ option, how, placeName }: { option: ApiOption; how: VenueA
   const lastIsWalk = option.steps[option.steps.length - 1]?.kind === "walk";
 
   return (
-    <div className={`mt-4 rounded-xl border p-4 ${option.kind === "taxi" ? "border-dashed border-black/20" : "border-black/10"}`}>
-      <div className="flex items-baseline justify-between gap-3">
-        <div className="text-[15px] font-bold">{title}</div>
-        <div className="text-right font-mono text-[13px] text-mutedbrown">about {option.minutes} min</div>
-      </div>
-      {cost ? <div className="mt-0.5 text-[13px] text-mutedbrown">{cost}</div> : null}
-      {option.unchecked ? (
-        <div className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-[12px] text-amber-900">
-          From the 2019 route map, not checked by us yet. Ask the mate before you board.
-        </div>
-      ) : null}
+    <div className="s-bill s-way">
+      <PriceRow fig={<span className="s-fig">about {option.minutes} min</span>}>
+        <span className="s-h3">{title}</span>
+      </PriceRow>
+      {cost ? <p>{cost}</p> : null}
+      {option.unchecked ? <p className="s-hot">From the 2019 route map, not checked by us yet. Ask the mate before you board.</p> : null}
 
-      <ol className="mt-3 grid gap-3">
+      <ol className="s-steps">
         {option.steps.map((s, i) => (
-          <li key={i} className="grid grid-cols-[28px_1fr] gap-2 text-[14px]">
-            <span className="text-[18px] leading-6" aria-hidden>
-              {s.kind === "walk" ? "🚶" : s.kind === "taxi" ? "🚕" : "🚐"}
-            </span>
+          <li key={i}>
             <div>
               {s.kind === "walk" ? (
                 <>
                   Walk about {s.minutes} min to <b>{s.toLabel}</b>
-                  {s.meters ? <span className="text-mutedbrown"> ({s.meters} m)</span> : null}.
-                  {i === option.steps.length - 1 && how?.walk_directions ? (
-                    <div className="mt-1 text-mutedbrown">{how.walk_directions}</div>
-                  ) : null}
+                  {s.meters ? ` (${s.meters} m)` : null}.
+                  {i === option.steps.length - 1 && how?.walk_directions ? <p>{how.walk_directions}</p> : null}
                 </>
               ) : s.kind === "taxi" ? (
                 <>
                   Taxi or Bolt from <b>{s.fromLabel}</b> to <b>{s.toLabel}</b>, about GHS {s.costGhs}, {s.minutes} min.
-                  <div className="mt-1 text-[13px] text-mutedbrown">
+                  <p>
                     {s.reason === "the whole way"
                       ? "The simplest way, and after dark the safest."
                       : `Trotros do not ${s.reason.startsWith("trotros do not go") ? "go the last stretch" : "run near the start"}.`}
                     {s.toLabel === placeName && how?.landmark ? ` Tell the driver: ${how.landmark}.` : ""}
-                  </div>
+                  </p>
                 </>
               ) : (
                 <>
                   At{" "}
-                  <a className="font-bold underline decoration-dotted" href={pin(s.board.lat, s.board.lng)} target="_blank" rel="noreferrer">
+                  <a href={pin(s.board.lat, s.board.lng)} target="_blank" rel="noreferrer">
                     {s.board.label}
                   </a>
                   , take the <b>{s.line.name}</b> trotro
                   {s.line.headsign ? <> towards {s.line.headsign}</> : null}
                   {s.line.calledAs ? (
                     <>
-                      . The mate calls <i>&ldquo;{s.line.calledAs}&rdquo;</i>
+                      . The mate calls <i>“{s.line.calledAs}”</i>
                     </>
                   ) : null}
-                  .
-                  <div className="mt-1">
-                    Get off at{" "}
-                    <a className="font-bold underline decoration-dotted" href={pin(s.alight.lat, s.alight.lng)} target="_blank" rel="noreferrer">
-                      {s.alight.label}
-                    </a>
-                    {s.stopsBetween > 0 ? <span className="text-mutedbrown">, {s.stopsBetween} stops on</span> : null}
-                    {lastIsWalk && i === option.steps.length - 2 && how?.drop_point ? (
-                      <span>. Tell the mate: {how.drop_point}</span>
-                    ) : null}
-                    .
-                  </div>
-                  <div className="mt-1 text-[13px] text-mutedbrown">
-                    {[
-                      `about ${s.minutes} min on board`,
-                      s.line.headwayMins ? `one every ~${s.line.headwayMins} min` : null,
-                      fareText(s.line.fareMin, s.line.fareMax),
-                    ]
+                  . Get off at{" "}
+                  <a href={pin(s.alight.lat, s.alight.lng)} target="_blank" rel="noreferrer">
+                    {s.alight.label}
+                  </a>
+                  {s.stopsBetween > 0 ? `, ${s.stopsBetween} ${s.stopsBetween === 1 ? "stop" : "stops"} on` : null}
+                  {lastIsWalk && i === option.steps.length - 2 && how?.drop_point ? `. Tell the mate: ${how.drop_point}` : null}.
+                  <p>
+                    {[`About ${s.minutes} min on board`, s.line.headwayMins ? `one every ${s.line.headwayMins} min or so` : null, fareText(s.line.fareMin, s.line.fareMax), s.line.status === "confirmed" && s.line.checkedOn ? `checked ${s.line.checkedOn}` : null]
                       .filter(Boolean)
                       .join(" · ")}
-                    {s.line.notes ? <div>{s.line.notes}</div> : null}
-                  </div>
-                  {s.line.status === "confirmed" ? (
-                    <div className="mt-1 text-[12px] text-mutedbrown">Checked {s.line.checkedOn ?? ""}</div>
-                  ) : null}
+                  </p>
+                  {s.line.notes ? <p>{s.line.notes}</p> : null}
                 </>
               )}
             </div>
           </li>
         ))}
       </ol>
-    </div>
-  );
-}
-
-function Section({ title, icon, children }: { title: string; icon: string; children: React.ReactNode }) {
-  return (
-    <section className="card mt-5 p-5">
-      <h2 className="flex items-center gap-2 font-display text-[19px] font-bold">
-        <span aria-hidden>{icon}</span>
-        {title}
-      </h2>
-      <div className="mt-3">{children}</div>
-    </section>
-  );
-}
-
-function Checked({ date }: { date: string | null }) {
-  return (
-    <div className={`mt-1 text-[12px] ${date ? "text-mutedbrown" : "text-staletext"}`}>
-      {date ? `Checked ${date}` : "Not checked yet"}
     </div>
   );
 }
@@ -507,36 +465,25 @@ function Checked({ date }: { date: string | null }) {
  * the same for decades, and it is what nobody explains to a newcomer.
  */
 function TrotroGuide() {
-  const [open, setOpen] = useState(false);
   return (
-    <div className="mt-5 border-t border-black/10 pt-4">
-      <button className="text-[15px] font-semibold text-flame" onClick={() => setOpen(!open)}>
-        {open ? "Hide" : "First time on a trotro?"}
-      </button>
-      {open ? (
-        <ul className="mt-3 grid list-disc gap-2 pl-5 text-[14px]">
-          <li>
-            A trotro is a shared minibus, the cheapest way round Accra. Each runs a fixed route and stops anywhere along
-            the way.
-          </li>
-          <li>
-            At a station they fill up and then leave. The <b>mate</b>, the conductor by the door, calls out where it is
-            going. Listen for your stop, or ask him: &ldquo;Are you going to…?&rdquo;
-          </li>
-          <li>On the road, stand at the roadside and wave one down.</li>
-          <li>Pay the mate during the ride. Carry small notes and coins; change sometimes comes a stop or two later.</li>
-          <li>
-            To get off, say <b>&ldquo;Bus stop&rdquo;</b> clearly, a little before your stop.
-          </li>
-          <li>Keep your phone and bag close in busy stations. After dark, a taxi or ride app is the safer choice.</li>
-          <li>
-            Official trotro fares run from {officialFareRange()} a ride, set by the transport unions from{" "}
-            {OFFICIAL_FARES_FROM}. Each route has a fixed step; short hops in town are the lowest. If the mate asks for
-            more, it is fine to ask what the fare is.
-          </li>
-          <li>Fares move with fuel prices, so a route&apos;s fare is shown with the date somebody last checked it.</li>
-        </ul>
-      ) : null}
-    </div>
+    <details className="s-fold">
+      <summary>First time on a trotro?</summary>
+      <ul className="s-ruled">
+        <li>A trotro is a shared minibus, the cheapest way round Accra. Each runs a fixed route and stops anywhere along the way.</li>
+        <li>
+          At a station they fill up and then leave. The <b>mate</b>, the conductor by the door, calls out where it is going. Listen for your stop, or ask: “Are you going to…?”
+        </li>
+        <li>On the road, stand at the roadside and wave one down.</li>
+        <li>Pay the mate during the ride. Carry small notes and coins; change sometimes comes a stop or two later.</li>
+        <li>
+          To get off, say <b>“Bus stop”</b> clearly, a little before your stop.
+        </li>
+        <li>Keep your phone and bag close in busy stations. After dark, a taxi or ride app is the safer choice.</li>
+        <li>
+          Official trotro fares run from {officialFareRange()} a ride, set by the transport unions from {OFFICIAL_FARES_FROM}. Each route has a fixed step; short hops in town are the lowest. If the mate asks for more, it is fine to ask what the fare is.
+        </li>
+        <li>Fares move with fuel prices, so a route’s fare is shown with the date somebody last checked it.</li>
+      </ul>
+    </details>
   );
 }

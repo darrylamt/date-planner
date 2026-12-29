@@ -1,13 +1,17 @@
 "use client";
 
 import { useState } from "react";
+import { figure } from "@/components/site/Price";
 
-/** The two plans, and off to Paystack's checkout for the one chosen. */
-export function SubscribeButtons({ monthly, yearly, saving }: { monthly: number | null; yearly: number | null; saving: number | null }) {
-  const [busy, setBusy] = useState<"monthly" | "yearly" | null>(null);
+type Plan = "yearly" | "monthly";
+
+/** The two plans, each a button straight to Paystack's checkout. */
+export function SubscribeButtons({ monthly, yearly }: { monthly: number | null; yearly: number | null }) {
+  const [busy, setBusy] = useState<Plan | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  async function start(plan: "monthly" | "yearly") {
+  async function start(plan: Plan) {
+    if (busy) return;
     setBusy(plan);
     setError(null);
     try {
@@ -17,30 +21,44 @@ export function SubscribeButtons({ monthly, yearly, saving }: { monthly: number 
         window.location.href = j.url;
         return;
       }
-      setError(j.message ?? (j.error === "sign_in_required" ? "Please sign in again." : "Something went wrong. Please try again."));
+      setError(j.message ?? (j.error === "sign_in_required" ? "Please sign in again." : j.error === "too_many" ? "That’s a lot of tries in a short time. Give it a few minutes." : "Something went wrong. Please try again."));
     } catch {
-      setError("We couldn't reach the payment page. Check your connection and try again.");
+      setError("We couldn’t reach the payment page. Check your connection and try again.");
     }
     setBusy(null);
   }
 
-  const ghs = (n: number | null) => (n == null ? "" : `GH₵${Number.isInteger(n) ? n : n.toFixed(2)}`);
+  // To the pesewa, so "about" is said only when the year doesn't divide by twelve.
+  const each = yearly ? Math.round((yearly / 12) * 100) / 100 : null;
+  const saving = monthly && yearly ? Math.round((1 - yearly / (monthly * 12)) * 100) : 0;
+  const says: Record<Plan, string | null> = {
+    yearly: each ? `${each * 12 === yearly ? "" : "About "}GHS ${figure(each)} a month${saving > 0 ? `. You save ${saving}%` : ""}` : null,
+    monthly: null,
+  };
+
   return (
-    <div className="grid gap-3 sm:grid-cols-2">
-      <button type="button" onClick={() => start("yearly")} disabled={busy !== null} className="card relative flex flex-col items-start p-5 text-left ring-2 ring-flame">
-        {saving && saving > 0 ? <span className="absolute right-4 top-4 rounded-chip bg-flame px-3 py-1 text-[12px] font-bold text-blush">Save {saving}%</span> : null}
-        <span className="text-[13px] font-semibold uppercase tracking-[0.08em] text-mutedbrown">Yearly</span>
-        <span className="mt-1 font-display text-[28px] font-bold">{ghs(yearly)}</span>
-        <span className="text-[13px] text-cocoa">a year{yearly ? `, about ${ghs(Math.round(yearly / 12))} a month` : ""}</span>
-        <span className="btn mt-4 w-full">{busy === "yearly" ? "Opening…" : "Choose yearly"}</span>
-      </button>
-      <button type="button" onClick={() => start("monthly")} disabled={busy !== null} className="card flex flex-col items-start p-5 text-left">
-        <span className="text-[13px] font-semibold uppercase tracking-[0.08em] text-mutedbrown">Monthly</span>
-        <span className="mt-1 font-display text-[28px] font-bold">{ghs(monthly)}</span>
-        <span className="text-[13px] text-cocoa">a month</span>
-        <span className="btn2 mt-4 w-full">{busy === "monthly" ? "Opening…" : "Choose monthly"}</span>
-      </button>
-      {error ? <p className="text-[13px] text-flame sm:col-span-2">{error}</p> : null}
-    </div>
+    <>
+      {(["yearly", "monthly"] as const).map((plan) => {
+        const price = plan === "yearly" ? yearly : monthly;
+        return (
+          <button key={plan} type="button" onClick={() => void start(plan)} disabled={busy !== null} className={`s-buy ${plan === "monthly" ? "s-buy-line" : ""}`}>
+            <span>
+              <b>{plan === "yearly" ? "A year" : "A month"}</b>
+              {busy === plan ? <small>Opening the payment page…</small> : says[plan] ? <small>{says[plan]}</small> : null}
+            </span>
+            {price ? (
+              <span className="s-poster">
+                <small>GHS</small> {figure(price)}
+              </span>
+            ) : null}
+          </button>
+        );
+      })}
+      {error ? (
+        <p role="alert" className="s-say s-say-bad">
+          {error}
+        </p>
+      ) : null}
+    </>
   );
 }

@@ -21,6 +21,8 @@ import { createCatalogClient } from "@/lib/supabase/server";
  * out of the line of facts and set as a menu sets them (lib/posts.ts).
  */
 export const revalidate = 3600;
+/** None made in advance, each kept from its first visit (app/menu/[id] says why the line is needed). A new post renews them all (revalidateTag in api/cron/blog). */
+export const generateStaticParams = () => [];
 
 type Post = { slug: string; kind: string; title: string; description: string; body: BlogBody; hero_image: string | null; published_at: string; status: string };
 

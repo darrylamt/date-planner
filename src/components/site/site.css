@@ -75,12 +75,6 @@
   margin-inline: auto;
   padding-inline: var(--pad);
 }
-.s-read {
-  width: 100%;
-  max-width: calc(680px + var(--pad) * 2);
-  margin-inline: auto;
-  padding-inline: var(--pad);
-}
 .s-vh {
   position: absolute;
   width: 1px;
@@ -220,6 +214,12 @@
 }
 .s-btn-hot:hover {
   background: rgb(var(--c-flame-deep));
+}
+/* On a sky, where neither the page's ink nor its red would stand out. */
+.s-btn-pale,
+.s-btn-pale:hover {
+  background: #fff;
+  color: #1c0b10;
 }
 .s-btn-line {
   background: transparent;
@@ -2116,6 +2116,547 @@ textarea.s-input {
   .s-beside figure {
     width: 100%;
   }
+}
+
+/* ── Signing in ───────────────────────────────────────────────────── */
+
+/* What the door is for, on a sky, and the form beside it. */
+.s-door {
+  display: grid;
+  gap: 28px clamp(40px, 7vw, 96px);
+  padding-top: 4px;
+}
+.s-door-day {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 30px;
+}
+.s-door-own {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 24px 22px 26px;
+}
+.s-door-own .s-clock {
+  margin: 0;
+}
+.s-door-own > :last-child {
+  margin-top: auto;
+}
+.s-door-own .s-h1 {
+  font-size: clamp(42px, 11.6vw, 60px);
+}
+.s-door-own h1 + p {
+  max-width: 28em;
+  margin-top: 14px;
+}
+.s-door-form,
+.s-door-form form,
+.s-door-with,
+.s-door-said {
+  display: grid;
+  gap: 18px;
+}
+.s-door-form {
+  align-content: center;
+  width: 100%;
+  max-width: 480px;
+}
+.s-door-with {
+  gap: 10px;
+}
+.s-door-said {
+  justify-items: start;
+}
+.s-door-foot {
+  display: grid;
+  gap: 16px;
+}
+/* The evening's other two doors. A phone has them in a line under the form. */
+.s-door-next {
+  display: none;
+}
+.s-door-or {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 6px;
+  color: var(--faint);
+  font-size: 15px;
+}
+.s-door-or::before,
+.s-door-or::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+.s-door-ways {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 24px;
+}
+.s-pass {
+  position: relative;
+}
+.s-pass .s-input {
+  padding-right: 78px;
+}
+.s-pass button {
+  position: absolute;
+  inset: 5px 5px 5px auto;
+  min-width: 62px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  color: var(--soft);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.s-pass button:hover {
+  color: var(--ink);
+}
+.s-say > p {
+  margin-top: 4px;
+}
+.s-say > .s-btn {
+  margin-top: 14px;
+}
+.s-field .s-who {
+  margin: 0;
+}
+.s-field > legend {
+  margin-bottom: 7px;
+}
+@media (min-width: 900px) {
+  .s-door {
+    grid-template-columns: minmax(0, 1fr) 400px;
+  }
+  /* Its own height, held in view: a long form (the shops' application) would stretch it past the screen. */
+  .s-door-day {
+    position: sticky;
+    top: 24px;
+    align-self: start;
+    min-height: min(560px, calc(100vh - 150px));
+  }
+  .s-door-own {
+    padding: 34px 36px 38px;
+  }
+  .s-door-own .s-h1 {
+    font-size: clamp(56px, 6.4vw, 88px);
+  }
+  .s-door-own h1 + p {
+    margin-top: 18px;
+    font-size: 18px;
+  }
+  .s-door-next {
+    display: flex;
+    align-items: baseline;
+    padding: 17px 36px;
+    font-weight: 650;
+    text-decoration: none;
+  }
+  .s-door-next:hover {
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+  .s-door-next .s-clock {
+    width: 116px;
+    margin: 0;
+    font-size: 28px;
+  }
+  .s-door-others {
+    display: none;
+  }
+}
+
+/* ── Duro! Pro ────────────────────────────────────────────────────── */
+
+.s-invite.s-pro .s-h1 {
+  max-width: 9.4em;
+  font-size: clamp(47px, 12.6vw, 84px);
+  line-height: 0.92;
+  overflow-wrap: normal;
+}
+.s-invite.s-pro-done .s-h1 {
+  font-size: clamp(56px, 15vw, 108px);
+  overflow-wrap: anywhere;
+}
+.s-pro-prices .s-row {
+  padding: 7px 0;
+  font-size: 19px;
+}
+/* One of the two plans: what it is, what it costs, and the whole of it is the button. */
+.s-buy {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  width: 100%;
+  min-height: 78px;
+  padding: 14px 18px;
+  border: 0;
+  border-radius: 20px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font: inherit;
+  line-height: 1.3;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color 0.16s,
+    transform 0.16s;
+}
+.s-buy:hover {
+  background: rgb(var(--c-flame-deep));
+}
+.s-buy:active {
+  transform: scale(0.99);
+}
+.s-buy:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+.s-buy b {
+  display: block;
+  font-size: 19px;
+}
+.s-buy > :first-child small {
+  display: block;
+  font-size: 14.5px;
+}
+.s-buy .s-poster {
+  flex: none;
+  font-size: 40px;
+  line-height: 1;
+}
+.s-buy .s-poster small {
+  font-size: 0.5em;
+  letter-spacing: 0;
+}
+.s-buy-line {
+  min-height: 66px;
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--edge);
+  color: var(--ink);
+}
+.s-buy-line:hover {
+  background: var(--card);
+}
+.s-buy-line .s-poster {
+  font-size: 32px;
+}
+/* What each account gets: two sizes of the same dish. */
+.s-gets {
+  width: 100%;
+  max-width: 900px;
+  border-collapse: collapse;
+}
+.s-gets caption {
+  margin-bottom: 18px;
+  text-align: left;
+}
+.s-gets th,
+.s-gets td {
+  padding: 13px 0 13px 18px;
+  text-align: right;
+  vertical-align: baseline;
+}
+.s-gets thead th {
+  padding-block: 0 8px;
+  font-family: var(--poster);
+  font-stretch: 75%;
+  font-size: 28px;
+  font-weight: 800;
+  line-height: 1;
+}
+.s-gets tbody tr {
+  border-top: 1px solid var(--line);
+}
+.s-gets tbody tr:last-child {
+  border-bottom: 1px solid var(--line);
+}
+.s-gets th[scope="row"] {
+  width: 100%;
+  padding-left: 0;
+  font-weight: 650;
+  line-height: 1.35;
+  text-align: left;
+}
+.s-gets th small {
+  display: block;
+  margin-top: 2px;
+  color: var(--soft);
+  font-size: 15px;
+  font-weight: 500;
+}
+.s-gets tbody td {
+  color: var(--soft);
+  font-variant-numeric: tabular-nums lining-nums;
+  white-space: nowrap;
+}
+.s-gets tbody td:last-child {
+  color: var(--ink);
+  font-weight: 700;
+}
+.s-pro-small {
+  max-width: 46em;
+  margin-top: 20px;
+}
+.s-pro-next {
+  display: grid;
+  justify-items: start;
+  gap: 14px;
+  max-width: 32em;
+}
+.s-pro-ways {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 22px;
+}
+.s-pro-ways a {
+  color: inherit;
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  white-space: nowrap;
+}
+.s-pro-yours .s-row {
+  padding: 9px 0;
+}
+.s-pro-yours .s-row + .s-row {
+  border-top: 1px solid var(--line);
+}
+@media (min-width: 900px) {
+  .s-invite.s-pro .s-h1 {
+    font-size: clamp(56px, 7vw, 88px);
+  }
+  .s-invite.s-pro-done .s-h1 {
+    font-size: clamp(64px, 8.6vw, 112px);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .s-pro-yours .s-row {
+    animation: s-rise 0.42s cubic-bezier(0.2, 0.8, 0.3, 1) both;
+  }
+  .s-pro-yours .s-row:nth-child(2) {
+    animation-delay: 0.08s;
+  }
+  .s-pro-yours .s-row:nth-child(3) {
+    animation-delay: 0.16s;
+  }
+  .s-pro-yours .s-row:nth-child(4) {
+    animation-delay: 0.24s;
+  }
+  .s-pro-yours .s-row:nth-child(5) {
+    animation-delay: 0.32s;
+  }
+  .s-pro-yours .s-row:nth-child(6) {
+    animation-delay: 0.4s;
+  }
+}
+
+/* ── Help, and the long texts ─────────────────────────────────────── */
+
+.s-mail {
+  color: var(--accent);
+  font-size: clamp(30px, 8vw, 62px);
+  line-height: 1;
+  text-decoration: none;
+}
+.s-mail:hover {
+  text-decoration: underline;
+  text-decoration-thickness: 3px;
+  text-underline-offset: 0.12em;
+}
+.s-legal {
+  display: grid;
+  gap: 34px clamp(40px, 7vw, 100px);
+}
+.s-legal nav ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 22px;
+}
+.s-legal nav a {
+  display: inline-block;
+  padding: 5px 0;
+  color: var(--soft);
+  font-weight: 600;
+  line-height: 1.35;
+  text-decoration: none;
+}
+.s-legal nav a:hover {
+  color: var(--accent);
+}
+.s-legal-text {
+  max-width: 700px;
+  overflow-wrap: anywhere;
+}
+.s-legal-text section {
+  scroll-margin-top: 24px;
+}
+.s-legal-text section + section {
+  margin-top: clamp(48px, 6vw, 72px);
+}
+.s-legal-text .s-h2 {
+  font-size: clamp(34px, 4vw, 46px);
+}
+.s-legal-text p {
+  margin-top: 18px;
+}
+.s-legal-text p a {
+  color: inherit;
+  font-weight: 650;
+  text-decoration-color: var(--accent);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.22em;
+}
+.s-lead {
+  display: block;
+}
+@media (min-width: 1000px) {
+  .s-legal {
+    grid-template-columns: 230px minmax(0, 1fr);
+    align-items: start;
+  }
+  .s-legal nav {
+    position: sticky;
+    top: 28px;
+  }
+  .s-legal nav ul {
+    display: block;
+  }
+  .s-legal nav a {
+    display: block;
+  }
+}
+.s-ruled > li {
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+.s-ruled > li:last-child {
+  border-bottom: 1px solid var(--line);
+}
+/* One thing after another, numbered because the order matters. */
+.s-steps {
+  display: grid;
+  gap: 12px;
+  counter-reset: step;
+}
+.s-steps > li {
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1fr);
+  align-items: baseline;
+  counter-increment: step;
+}
+.s-steps > li::before {
+  content: counter(step);
+  font-family: var(--poster);
+  font-stretch: 75%;
+  font-size: 34px;
+  font-weight: 800;
+  line-height: 1;
+}
+.s-goodbye {
+  display: grid;
+  gap: 48px clamp(40px, 7vw, 100px);
+}
+.s-goodbye > section {
+  display: grid;
+  align-content: start;
+  gap: 16px;
+}
+.s-goodbye .s-h2,
+.s-there .s-h2 {
+  font-size: clamp(34px, 4vw, 46px);
+}
+@media (min-width: 900px) {
+  .s-goodbye {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .s-goodbye-all {
+    grid-column: 1 / -1;
+  }
+  .s-goodbye-all p {
+    max-width: 46em;
+  }
+}
+
+/* ── The way there ────────────────────────────────────────────────── */
+
+.s-select {
+  position: relative;
+  display: block;
+}
+.s-select select {
+  overflow: hidden;
+  padding-right: 46px;
+  -webkit-appearance: none;
+  appearance: none;
+  text-overflow: ellipsis;
+}
+.s-select::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: 21px;
+  width: 9px;
+  height: 9px;
+  margin-top: -7px;
+  border: solid var(--ink);
+  border-width: 0 2.2px 2.2px 0;
+  transform: rotate(45deg);
+  pointer-events: none;
+}
+.s-there > * {
+  max-width: 680px;
+}
+.s-there > section {
+  display: grid;
+  gap: 16px;
+  padding-top: 52px;
+}
+.s-there > .s-note {
+  margin-top: 52px;
+}
+.s-there .s-fold {
+  margin-top: 0;
+}
+.s-hot {
+  color: var(--accent);
+}
+.s-way {
+  display: grid;
+  gap: 10px;
+  padding: 20px 20px 24px;
+}
+.s-way + .s-way {
+  margin-top: 0;
+}
+.s-way > p,
+.s-way li p {
+  color: #b4aec8;
+  font-size: 15.5px;
+}
+.s-way > .s-hot {
+  color: var(--gold);
+}
+.s-way .s-steps {
+  gap: 16px;
+  margin-top: 8px;
+  line-height: 1.4;
+}
+.s-way .s-steps a {
+  color: inherit;
+  font-weight: 700;
+  text-underline-offset: 0.2em;
 }
 
 /* Nothing at this address, or a page that broke. */

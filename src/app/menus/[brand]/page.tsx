@@ -23,6 +23,8 @@ import { tidyName } from "@/lib/tidyName";
  */
 export const revalidate = 86400;
 export const dynamicParams = true;
+/** None made in advance, each kept from its first visit (app/menu/[id] says why the line is needed). */
+export const generateStaticParams = () => [];
 
 type Item = SheetItem & { updated_at: string | null };
 

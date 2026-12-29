@@ -9,8 +9,10 @@ import { useEffect, useState } from "react";
  * fragment, and a hash is invisible to the server, so this has to run on the
  * client. Without it a failed reset link lands on a page with no explanation
  * at all, which is exactly when someone needs one.
+ *
+ * `away` is for a page with nowhere to sign in on it: the way there is given.
  */
-export function AuthErrorNotice() {
+export function AuthErrorNotice({ away = false }: { away?: boolean }) {
   const [message, setMessage] = useState<string | null>(null);
 
   useEffect(() => {
@@ -35,19 +37,29 @@ export function AuthErrorNotice() {
   if (!message) return null;
 
   return (
-    <div className="mb-5 rounded-card border border-staletext/40 bg-avoidbg px-5 py-4">
-      <div className="text-[15px] font-bold text-staletext">That link didn&apos;t work</div>
-      <p className="mt-1 text-[14px] leading-relaxed text-cocoa">{message}</p>
+    <div role="alert" className="s-say s-say-bad">
+      <strong>That link didn’t work</strong>
+      <p>
+        {message}
+        {away ? (
+          <>
+            {" "}
+            <a href="/login" className="s-link">
+              Go to sign in
+            </a>
+          </>
+        ) : null}
+      </p>
     </div>
   );
 }
 
 function explain(code: string | null, description: string | null): string {
   if (code === "otp_expired") {
-    return "The link had already been used or had expired, they only work once, and for a short while. Request a fresh one below. If it keeps happening, your email provider may be opening links automatically before you do.";
+    return "It had already been used, or had expired: each works once, and for a short while. Ask for a fresh one in the app, or here. If it keeps happening, your email provider may be opening links before you do.";
   }
   if (code === "access_denied") {
-    return "The link was rejected. Request a new one below.";
+    return "The link was rejected. Ask for a fresh one in the app, or here.";
   }
-  return description?.replace(/\+/g, " ") ?? "Request a new link below.";
+  return description?.replace(/\+/g, " ") ?? "Ask for a fresh one in the app, or here.";
 }

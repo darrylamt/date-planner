@@ -4,8 +4,8 @@ import { SITE_URL } from "./site";
 /**
  * Public menu pages, found by Google (owner, 13 Nov 2026: "let Google find
  * the menus"): /menu/<venue id>/<name-and-area>. The id finds the venue; the
- * words are for people and search, and a page reached by old words is sent
- * on to the current ones.
+ * words are for people and search, and a page reached by old words opens as
+ * well, naming the current ones as its address.
  *
  * A page is listed for Google only when the menu has enough on it to be
  * worth landing on (MIN_ITEMS priced items); thinner ones still open, as

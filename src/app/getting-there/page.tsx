@@ -1,22 +1,20 @@
 import type { Metadata } from "next";
+import { Site } from "@/components/site/Site";
 import { createClient } from "@/lib/supabase/server";
 import { GettingThere, type PlaceOption } from "@/components/transit/GettingThere";
 import type { CarRental, TrotroStation, VenueAccess } from "@/lib/transit";
 
 export const dynamic = "force-dynamic";
 
-// A test page, not a public one yet: kept out of search until it has earned it.
+// Not linked from the site, and kept out of search: the same thing is in the app, on every plan.
 export const metadata: Metadata = {
-  title: "Getting there, Duro",
+  title: "Getting there | Duro!",
   robots: { index: false, follow: false },
 };
 
 /**
- * The "how do I get there" preview.
- *
- * Everything the app will eventually show on a stop, laid out at phone width
- * so it can be tried and judged before a line of it goes into the app. Reads
- * with the ordinary public client, so it sees exactly what a signed-out
+ * How to get to a place: what to tell a driver, the trotro, a car to hire.
+ * Reads with the ordinary public client, so it sees exactly what a signed-out
  * visitor would: hidden stations and routes stay hidden here too.
  */
 export default async function GettingTherePage({
@@ -45,13 +43,15 @@ export default async function GettingTherePage({
   }));
 
   return (
-    <GettingThere
-      notReady={notReady}
-      places={places}
-      stations={(stations.data ?? []) as TrotroStation[]}
-      access={(access.data ?? []) as VenueAccess[]}
-      rentals={(rentals.data ?? []) as CarRental[]}
-      initialVenue={searchParams.venue ?? null}
-    />
+    <Site frame="quiet">
+      <GettingThere
+        notReady={notReady}
+        places={places}
+        stations={(stations.data ?? []) as TrotroStation[]}
+        access={(access.data ?? []) as VenueAccess[]}
+        rentals={(rentals.data ?? []) as CarRental[]}
+        initialVenue={searchParams.venue ?? null}
+      />
+    </Site>
   );
 }

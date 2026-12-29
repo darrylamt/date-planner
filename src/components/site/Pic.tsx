@@ -2,7 +2,20 @@
 
 import Image from "next/image";
 import { useState } from "react";
-import { resizable } from "@/components/SmartImage";
+
+/*
+ * Hosts next.config.mjs lets the image service resize. A picture from anywhere
+ * else (a poster link pasted by a planner) is shown as it is rather than
+ * through the service, which refuses unlisted hosts with a broken image.
+ */
+const RESIZABLE = /(^|\.)supabase\.co$|^images\.unsplash\.com$|^res\.cloudinary\.com$/i;
+const resizable = (src: string) => {
+  try {
+    return RESIZABLE.test(new URL(src).hostname);
+  } catch {
+    return true;
+  }
+};
 
 /** A photo filling its frame (.s-pic). One that is missing or won't load leaves the frame's own colour, never a broken picture. */
 export function Pic({ src, alt, sizes, priority = false, className = "" }: { src: string | null | undefined; alt: string; sizes: string; priority?: boolean; className?: string }) {

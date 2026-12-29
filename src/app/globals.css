@@ -132,7 +132,7 @@
 
 /*
   Shared component patterns from the design style tile
-  (buttons, chips, cards, kente strip, timeline connector, budget bar).
+  (buttons, chips, cards, timeline connector, budget bar).
   Colors/fonts come from tailwind.config.ts tokens only.
 */
 
@@ -225,18 +225,6 @@
   /* Card — .card / .stop in design (faint edge so cards read on the dark backdrop) */
   .card {
     @apply overflow-hidden rounded-card border border-white/5 bg-shell shadow-card;
-  }
-
-  /* Kente accent strip — rose, gold, wine and blush */
-  .kente {
-    @apply h-[5px] rounded-[3px];
-    background: repeating-linear-gradient(
-      90deg,
-      #e23d6d 0 16px,
-      #e5b04e 16px 24px,
-      #55203a 24px 40px,
-      #f8e0ea 40px 48px
-    );
   }
 
   /* Text input — .inp in design */

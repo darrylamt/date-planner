@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound, permanentRedirect } from "next/navigation";
+import { notFound } from "next/navigation";
 import { cache, type CSSProperties } from "react";
 import { MenuBar } from "@/components/site/MenuBar";
 import { MenuSheet } from "@/components/site/MenuSheet";
@@ -36,6 +36,12 @@ import { tidyName } from "@/lib/tidyName";
  */
 export const revalidate = 86400;
 export const dynamicParams = true;
+/**
+ * None made in advance, each kept from its first visit. Without this line Next
+ * builds the page again for every visitor, which it did until 28 Dec 2026
+ * (about a second each time, from Washington).
+ */
+export const generateStaticParams = () => [];
 
 type Item = SheetItem & { updated_at: string | null };
 type V = {
@@ -157,9 +163,13 @@ export default async function MenuPage({ params }: { params: { id: string; slug?
   const got = await load(params.id);
   if (!got) notFound();
   const { v, items, style, chain, price } = got;
-  // One address per menu: old or missing words go to the current ones.
+  /*
+   * Old or missing words open the menu too, and Google is told the current
+   * address (the canonical above). They were sent on until 28 Dec 2026, but
+   * Next 14 forgets where a page it keeps was sending people: everyone after
+   * the first got a redirect to nowhere.
+   */
   const path = menuPath(v.id, v.name, v.areas?.name);
-  if (`/menu/${params.id}/${(params.slug ?? []).join("/")}` !== path) permanentRedirect(path);
 
   const name = tidyName(v.name);
   const base = baseName(v);

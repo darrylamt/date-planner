@@ -1,9 +1,12 @@
 import type { Metadata } from "next";
-import { Logo } from "@/components/Logo";
+import Link from "next/link";
+import { Site } from "@/components/site/Site";
+import { SITE_URL } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: "Delete your Duro! account",
   description: "How to delete your Duro! account and what happens to your data.",
+  alternates: { canonical: `${SITE_URL}/delete-account` },
 };
 
 const CONTACT = "support@duroplans.com";
@@ -16,74 +19,77 @@ const CONTACT = "support@duroplans.com";
  */
 export default function DeleteAccountPage() {
   return (
-    <main className="mx-auto w-full max-w-[680px] px-6 py-12">
-      <Logo size={26} href="/" />
-      <h1 className="mt-8 font-display text-[30px] font-bold">Delete your Duro! account</h1>
+    <Site frame="quiet" action={null}>
+      <div className="s-wrap">
+        <header className="s-top">
+          <h1 className="s-h1">Delete your Duro! account</h1>
+        </header>
 
-      <section className="mt-6">
-        <h2 className="text-[19px] font-bold">In the app (fastest)</h2>
-        <ol className="mt-2 list-decimal space-y-1 pl-6 text-body">
-          <li>Open Duro! and sign in.</li>
-          <li>
-            Go to <strong>You</strong> (your profile).
-          </li>
-          <li>
-            Tap <strong>Delete account</strong> and confirm.
-          </li>
-        </ol>
-        <p className="mt-2 text-body text-mutedbrown">It happens immediately.</p>
-      </section>
+        <div className="s-goodbye">
+          <section>
+            <h2 className="s-h2">In the app (fastest)</h2>
+            <ol className="s-steps">
+              <li>Open Duro! and sign in.</li>
+              <li>
+                <span>
+                  Go to <strong>You</strong> (your profile).
+                </span>
+              </li>
+              <li>
+                <span>
+                  Tap <strong>Delete account</strong> and confirm.
+                </span>
+              </li>
+            </ol>
+            <p className="s-soft">It happens immediately.</p>
+          </section>
+          <section>
+            <h2 className="s-h2">Without the app</h2>
+            <p>
+              Email{" "}
+              <a className="s-link" href={`mailto:${CONTACT}?subject=${encodeURIComponent("Delete my Duro! account")}`}>
+                {CONTACT}
+              </a>{" "}
+              from the address you signed up with, with the subject “Delete my Duro! account”. We delete it within 7 days and reply to confirm.
+            </p>
+          </section>
 
-      <section className="mt-6">
-        <h2 className="text-[19px] font-bold">Without the app</h2>
-        <p className="mt-2 text-body">
-          Email{" "}
-          <a className="underline" href={`mailto:${CONTACT}?subject=${encodeURIComponent("Delete my Duro! account")}`}>
-            {CONTACT}
-          </a>{" "}
-          from the address you signed up with, with the subject &ldquo;Delete my Duro! account&rdquo;. We delete it within 7
-          days and reply to confirm.
-        </p>
-      </section>
+          <section className="s-goodbye-all">
+            <h2 className="s-h2">Cancel what you pay for first</h2>
+            <p>
+              Deleting your account does not cancel Duro Pro or a group plan, because Apple or Google holds it. On Android: Play Store app → your profile → <strong>Payments &amp; subscriptions</strong> → Subscriptions. On iPhone: Settings → your name → Subscriptions. If you subscribed on our website, deleting your account cancels that for you.
+            </p>
+          </section>
 
-      <section className="mt-6">
-        <h2 className="text-[19px] font-bold">Cancel what you pay for first</h2>
-        <p className="mt-2 text-body">
-          Deleting your account does not cancel Duro Pro or a group plan, because Apple or Google holds it. On Android: Play Store app
-          → your profile → <strong>Payments &amp; subscriptions</strong> → Subscriptions. On iPhone: Settings → your name →
-          Subscriptions. If you subscribed on our website, deleting your account cancels that for you.
-        </p>
-      </section>
-
-      <section className="mt-6">
-        <h2 className="text-[19px] font-bold">What is deleted</h2>
-        <ul className="mt-2 list-disc space-y-1 pl-6 text-body">
-          <li>Your account: email address, name, profile photo and birthday.</li>
-          <li>Your saved plans.</li>
-          <li>Your conversations with Durobot and your message usage.</li>
-          <li>Your reviews, and everything you wrote, sent or voted on in groups.</li>
-          <li>Anything else saved to your account in Duro!.</li>
-        </ul>
-      </section>
-
-      <section className="mt-6">
-        <h2 className="text-[19px] font-bold">What is kept, without your name</h2>
-        <ul className="mt-2 list-disc space-y-1 pl-6 text-body">
-          <li>Reports you sent about a venue or about the app: a closed venue is still closed.</li>
-          <li>Table requests you sent to a venue, which the venue keeps as its own booking record.</li>
-          <li>
-            Anonymous activity (places kept or swapped in plans), linked only to a random id made by your phone. To remove that
-            too, use <strong>You → Reset what Duro has learned</strong> before deleting your account.
-          </li>
-        </ul>
-        <p className="mt-2 text-body text-mutedbrown">
-          None of these can be traced back to you once the account is gone. The full details are in our{" "}
-          <a className="underline" href="/privacy">
-            privacy policy
-          </a>
-          .
-        </p>
-      </section>
-    </main>
+          <section>
+            <h2 className="s-h2">What is deleted</h2>
+            <ul className="s-ruled">
+              <li>Your account: email address, name, profile photo and birthday.</li>
+              <li>Your saved plans.</li>
+              <li>Your conversations with Durobot and your message usage.</li>
+              <li>Your reviews, and everything you wrote, sent or voted on in groups.</li>
+              <li>Anything else saved to your account in Duro!</li>
+            </ul>
+          </section>
+          <section>
+            <h2 className="s-h2">What is kept, without your name</h2>
+            <ul className="s-ruled">
+              <li>Reports you sent about a venue or about the app: a closed venue is still closed.</li>
+              <li>Table requests you sent to a venue, which the venue keeps as its own booking record.</li>
+              <li>
+                Anonymous activity (places kept or swapped in plans), linked only to a random id made by your phone. To remove that too, use <strong>You → Reset what Duro has learned</strong> before deleting your account.
+              </li>
+            </ul>
+            <p className="s-soft">
+              None of these can be traced back to you once the account is gone. The full details are in our{" "}
+              <Link className="s-link" href="/privacy" prefetch={false}>
+                privacy policy
+              </Link>
+              .
+            </p>
+          </section>
+        </div>
+      </div>
+    </Site>
   );
 }

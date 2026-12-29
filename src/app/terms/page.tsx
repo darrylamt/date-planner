@@ -1,5 +1,4 @@
-import Link from "next/link";
-import { Logo } from "@/components/Logo";
+import { Legal, Part } from "@/components/site/Legal";
 import { ROOM_PEOPLE, ROOM_QUESTIONS, ROOMS_PER_PLAN, roomsLive } from "@/lib/rooms";
 
 // Rebuilt hourly, so a seasonal logo (see Logo) arrives and leaves on its dates.
@@ -18,20 +17,15 @@ export default function TermsPage() {
   // The group plan is described once it can be bought (ROOMS_LIVE, read when the site is built).
   const groupPlan = roomsLive();
   return (
-    <main className="mx-auto w-full max-w-[720px] px-6 py-12">
-      <Logo size={26} href="/" />
-
-      <h1 className="mt-8 font-display text-[30px] font-bold">Terms of use</h1>
-      <p className="mt-1 text-[14px] text-mutedbrown">Last updated {UPDATED}</p>
-
-      <Section title="What Duro does">
+    <Legal title="Terms of use" updated={UPDATED} other={{ href: "/privacy", label: "Privacy" }}>
+      <Part title="What Duro does">
         <p>
           It plans outings and trips in Ghana from places in our catalogue, and
           tells you what they should cost. A plan is a suggestion, not a booking.
         </p>
-      </Section>
+      </Part>
 
-      <Section title="About the prices">
+      <Part title="About the prices">
         <p>
           Prices come from menus and price lists we have recorded. Venues change
           them without telling us. Treat every total as a good estimate rather
@@ -41,31 +35,31 @@ export default function TermsPage() {
           If you find a price is wrong, report it from the plan. That is how the
           catalogue stays honest.
         </p>
-      </Section>
+      </Part>
 
-      <Section title="About the venues">
+      <Part title="About the venues">
         <p>
           We only ever suggest real places, and we check them against Google for
           closures. We still get it wrong sometimes: a venue shuts on a Monday,
           moves, or stops doing the thing you went for. Ring ahead when it
           matters.
         </p>
-      </Section>
+      </Part>
 
-      <Section title="Reservations">
+      <Part title="Reservations">
         <p>
           Asking for a table sends a message to the venue on your behalf. The
           venue decides whether to honour it. We are not party to the booking
           and cannot guarantee it.
         </p>
-      </Section>
+      </Part>
 
-      <Section title="Your account">
+      <Part title="Your account">
         <p>
           Keep your sign-in details to yourself. You can delete your account at
           any time from <strong>You</strong> in the app.
         </p>
-      </Section>
+      </Part>
 
       {/*
         The subscription section Apple's guideline 3.1.2 asks for.
@@ -77,7 +71,7 @@ export default function TermsPage() {
         mentions the subscription is a fair question for a reviewer, and it was
         the reason this page was rejected before a human ever opened the app.
       */}
-      <Section title="Duro Pro">
+      <Part title="Duro Pro">
         <p>
           Planning an outing is free and stays free. The questionnaire, the
           plans it builds, saving and sharing them cost nothing and are not part
@@ -97,7 +91,7 @@ export default function TermsPage() {
 
             The App Store sets the price per region and it moves -- ours changed twice
             in a week. A number typed onto this page would be wrong for most of the
-            world and stale for the rest, so the paywall shows the store&apos;s own price
+            world and stale for the rest, so the paywall shows the store’s own price
             in your currency before you buy, and that is the price.
           */}
           The price is shown on the paywall in your own currency before you buy.
@@ -110,11 +104,11 @@ export default function TermsPage() {
           assistant simply waits until the month turns. Free accounts get five a
           month on the same terms.
         </p>
-      </Section>
+      </Part>
 
       {/* The same four facts guideline 3.1.2 asks of every subscription: what it is, how long, the price, what you get. */}
       {groupPlan ? (
-        <Section title="The Duro group plan">
+        <Part title="The Duro group plan">
           <p>
             <strong>The Duro group plan</strong> is an auto-renewable
             subscription that one person takes out for their groups. It covers up
@@ -128,10 +122,10 @@ export default function TermsPage() {
             ends, its groups can still be read, and anybody in one can take over
             paying so that people can write again.
           </p>
-        </Section>
+        </Part>
       ) : null}
 
-      <Section title="Billing, renewal and cancelling">
+      <Part title="Billing, renewal and cancelling">
         <p>
           Payment is charged to your Apple ID, or to your Google Play account on
           Android, when you confirm the purchase. A subscription renews automatically unless auto-renew is turned off at
@@ -169,18 +163,18 @@ export default function TermsPage() {
           and the subscription renews in the same way. You cancel it from the page
           you subscribed on, signed in. Deleting your account cancels it too.
         </p>
-      </Section>
+      </Part>
 
-      <Section title="Reports and content you submit">
+      <Part title="Reports and content you submit">
         <p>
           Report things you believe to be true. Reports are read by a person
           before anything in the catalogue changes.
         </p>
-      </Section>
+      </Part>
 
-      <Section title="Reviews and votes">
+      <Part title="Reviews and votes">
         <p>
-          When you review a place or say whether you&apos;d go back, write about
+          When you review a place or say whether you’d go back, write about
           your own visit, honestly. Others see your first name and initial,
           never your email. There is no room on Duro for abuse, personal or
           tribal attacks, hate, sexual content, threats, made-up claims about a
@@ -193,10 +187,10 @@ export default function TermsPage() {
           day. To raise anything about a review, write to the contact address
           below. Venues can report reviews of their place in the same way.
         </p>
-      </Section>
+      </Part>
 
       {/* What Agreement.tsx says before somebody starts or joins one, in full. Guideline 1.2: no tolerance, a filter, reporting, blocking, and a day to act. */}
-      <Section title="Groups">
+      <Part title="Groups">
         <p>
           A group is a private conversation of up to {ROOM_PEOPLE} people who
           talk, vote and plan in one place. Anybody with its invite link can join, so send the
@@ -206,12 +200,12 @@ export default function TermsPage() {
         <p>
           There is no tolerance in groups for threats, hate, harassment, or
           sexual content about anyone under 18, nor for scams, spam, or passing on
-          somebody&apos;s private details. What you send is your responsibility.
+          somebody’s private details. What you send is your responsibility.
           Some words are refused before they are sent.
         </p>
         <p>
           Press and hold a message to report it, or tap a person in the
-          group&apos;s details to block them. A message that two people report is
+          group’s details to block them. A message that two people report is
           hidden until we have looked at it. A person on our team reads every
           report within a day, takes down what breaks these rules, and removes or
           closes the account of whoever sent it.
@@ -220,44 +214,21 @@ export default function TermsPage() {
           Writing @Duro asks an AI. Its answers are suggestions and it can be
           wrong, so ring a place ahead when it matters.
         </p>
-      </Section>
+      </Part>
 
-      <Section title="Liability">
+      <Part title="Liability">
         <p>
           Duro is provided as is. We are not responsible for your experience at
           a venue, for money you spend there, or for getting between places
           safely.
         </p>
-      </Section>
+      </Part>
 
-      <Section title="Contact">
+      <Part title="Contact">
         <p>
           <a href={`mailto:${CONTACT}`}>{CONTACT}</a>
         </p>
-      </Section>
-
-      <p className="mt-10 text-[14px]">
-        <Link href="/privacy" className="underline underline-offset-2">
-          Privacy
-        </Link>
-      </p>
-    </main>
-  );
-}
-
-function Section({
-  title,
-  children,
-}: {
-  title: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <section className="mt-8">
-      <h2 className="font-display text-[18px] font-bold">{title}</h2>
-      <div className="mt-2 space-y-3 text-[15px] leading-relaxed text-cocoa">
-        {children}
-      </div>
-    </section>
+      </Part>
+    </Legal>
   );
 }

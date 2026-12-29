@@ -22,7 +22,7 @@ export const revalidate = 86400;
 
 export const metadata: Metadata = {
   title: "Menus and prices in Accra, by area | Duro!",
-  description: "The menus and prices of restaurants, cafés and bars across Accra, area by area, kept up to date by Duro!.",
+  description: "The menus and prices of restaurants, cafés and bars across Accra, area by area, kept up to date by Duro!",
   alternates: { canonical: `${SITE_URL}/menus` },
 };
 
