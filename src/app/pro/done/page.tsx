@@ -14,7 +14,8 @@ import { Celebrate } from "./Celebrate";
  * Where Paystack sends the browser after paying (Test/Live Callback URL:
  * https://www.duroplans.com/pro/done). The payment is checked with Paystack
  * here and Pro turned on at once, so nobody waits for the webhook; the
- * webhook does the same again and keeps renewals going.
+ * webhook does the same again and keeps renewals going. "Welcome" is only
+ * said once it is saved.
  *
  * Made a moment (owner, 15 Nov 2026: "the success page should be more
  * exciting"): paper in the brand colours, their name as large as the page
@@ -45,46 +46,53 @@ const YOURS: [string, string][] = [
 
 export default async function ProDone({ searchParams }: { searchParams: { reference?: string; trxref?: string } }) {
   const ref = (searchParams.reference || searchParams.trxref || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 100);
-  let ok = false;
-  let pending = false;
-  // Paystack didn't answer: not the same as a payment that failed, and nobody may be told nothing was charged.
-  let unknown = false;
-  let plan: PlanId | null = null;
-  let until: string | null = null;
-  let firstName: string | null = null;
   // Paystack always says which payment. Opened without one, there is nothing here to tell; /pro knows how they stand.
   if (!ref) redirect("/pro");
   const res = await paystack<Tx>("GET", `/transaction/verify/${encodeURIComponent(ref)}`).catch(() => null);
   const tx = res?.status ? res.data : null;
-  unknown = !res;
+  // Paystack didn't say, unless it is that there is no such payment: nobody may be told that nothing was charged.
+  const unknown = !tx && !/not found/i.test(res?.message ?? "");
+  const paid = tx?.status === "success";
   const planCode = typeof tx?.plan === "string" ? tx.plan : tx?.plan?.plan_code;
-  plan = planIdOf(planCode) ?? (tx?.metadata?.plan === "yearly" || tx?.metadata?.plan === "monthly" ? tx.metadata.plan : null);
+  const plan: PlanId | null = planIdOf(planCode) ?? (tx?.metadata?.plan === "yearly" || tx?.metadata?.plan === "monthly" ? tx.metadata.plan : null);
   const userId = tx?.metadata?.user_id;
-  if (tx?.status === "success" && plan && userId) {
-    await grantPaystackPro(userId, { plan, customer: tx.customer?.customer_code ?? null, until: periodFrom(tx.paid_at, plan) });
-    ok = true;
-    const { data: u } = await createServiceClient().auth.admin.getUserById(userId);
-    // What this payment covers, to the day. Our own row runs a few days longer (GRACE_DAYS), which is not theirs to count on.
-    until = periodFrom(tx.paid_at, plan)?.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }) ?? null;
-    const meta = u?.user?.user_metadata as { full_name?: string; name?: string; display_name?: string } | undefined;
-    firstName = (meta?.display_name || meta?.full_name || meta?.name || "").trim().split(/\s+/)[0] || null;
-  } else if (tx && (tx.status === "pending" || tx.status === "ongoing")) {
-    pending = true;
+  let ok = false;
+  if (tx && paid && plan && userId) {
+    ok = await grantPaystackPro(userId, { plan, customer: tx.customer?.customer_code ?? null, until: periodFrom(tx.paid_at, plan) }).then(
+      () => true,
+      (e) => {
+        console.error("a website payment is not saved yet; the webhook goes on trying", ref, e);
+        return false;
+      }
+    );
   }
 
   if (!ok) {
-    // The same address again asks Paystack again.
+    // The same address again asks Paystack, and tries to save, again.
     const again = `/pro/done?reference=${encodeURIComponent(ref)}`;
-    return pending || unknown ? (
+    const wait = unknown
+      ? "We couldn’t ask about your payment just now. If it went through, Pro turns on by itself in a few minutes."
+      : tx?.status === "pending" || tx?.status === "ongoing"
+        ? "Your payment is still being confirmed. If you paid with mobile money, approve it on your phone. Pro turns on by itself once it goes through."
+        : paid && plan && userId
+          ? "Your payment went through, but we couldn’t turn Pro on just yet. It turns on by itself in a few minutes."
+          : null;
+    return wait ? (
       <Said title="Almost there">
-        <p className="s-lede">
-          {pending
-            ? "Your payment is still being confirmed. If you paid with mobile money, approve it on your phone. Pro turns on by itself once it goes through."
-            : "We couldn’t ask about your payment just now. If it went through, Pro turns on by itself in a few minutes."}
-        </p>
+        <p className="s-lede">{wait}</p>
         <a href={again} className="s-btn">
           Check again
         </a>
+      </Said>
+    ) : paid ? (
+      <Said title="Your payment went through">
+        <p className="s-lede">
+          We can’t tell which account it’s for. Write to{" "}
+          <a href="mailto:support@duroplans.com" className="s-link">
+            support@duroplans.com
+          </a>{" "}
+          and we’ll sort it out.
+        </p>
       </Said>
     ) : (
       <Said title="That didn’t go through">
@@ -101,6 +109,12 @@ export default async function ProDone({ searchParams }: { searchParams: { refere
       </Said>
     );
   }
+
+  const { data: u } = await createServiceClient().auth.admin.getUserById(userId!);
+  const meta = u?.user?.user_metadata as { full_name?: string; name?: string; display_name?: string } | undefined;
+  const firstName = (meta?.display_name || meta?.full_name || meta?.name || "").trim().split(/\s+/)[0] || null;
+  // What this payment covers, to the day. Our own row runs a few days longer (GRACE_DAYS), which is not theirs to count on.
+  const until = periodFrom(tx!.paid_at, plan!)?.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }) ?? null;
 
   return (
     <Site frame="quiet" action={null}>

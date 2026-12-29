@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { isPro } from "./entitlements";
 import { createServiceClient } from "./supabase/server";
 
 /*
@@ -78,37 +79,53 @@ function addMonths(d: Date, n: number): Date {
 /**
  * Turn Pro on, or extend it, for a Paystack payment.
  *
- * Never shortens what the account already holds: an admin grant stays a
- * grant, and an App Store subscription that runs longer keeps its date.
+ * Never shortens what the account already holds: Pro given for good stays so,
+ * and an App Store subscription that runs longer keeps its date.
+ *
+ * Throws when the database can't be read or won't save (owner, 29 Dec 2026).
+ * It used to say nothing, so Paystack was told that all was well and never
+ * sent the payment again: somebody could have paid and been left without Pro.
  */
 export async function grantPaystackPro(
   userId: string,
   opts: { plan: PlanId; until?: Date | null; customer?: string | null; subscription?: string | null }
 ): Promise<void> {
   const db = createServiceClient();
-  const { data: row } = await db.from("entitlements").select("tier, status, source, expires_at").eq("user_id", userId).maybeSingle();
-  const r = row as { tier: string; status: string; source: string | null; expires_at: string | null } | null;
+  const { data: row, error: unread } = await db.from("entitlements").select("tier, status, expires_at").eq("user_id", userId).maybeSingle();
+  // Not the same as holding nothing: a longer Pro would be written over.
+  if (unread) throw unread;
+  const held = row as { tier: string; status: string; expires_at: string | null } | null;
   const until = addDays(opts.until ?? addMonths(new Date(), PLANS[opts.plan].months), GRACE_DAYS);
-  const holdsPro = r?.tier === "pro" && (r.status === "active" || r.status === "in_grace");
   const codes = {
     ...(opts.customer ? { paystack_customer: opts.customer } : {}),
     ...(opts.subscription ? { paystack_subscription: opts.subscription } : {}),
     paystack_plan: PLANS[opts.plan].code,
   };
-  if (holdsPro && (r!.source === "grant" || (r!.expires_at && new Date(r!.expires_at) > until))) {
-    // Keep their longer Pro; only remember the Paystack codes for renewals and "Manage".
-    await db.from("entitlements").update(codes).eq("user_id", userId);
-    return;
-  }
-  await db.from("entitlements").upsert(
-    { user_id: userId, tier: "pro", status: "active", source: "paystack", expires_at: until.toISOString(), ...codes, updated_at: new Date().toISOString() },
-    { onConflict: "user_id" }
-  );
+  // What they have runs longer than this: it stays, and only the Paystack codes are kept, for renewals and "Manage".
+  const longer = held !== null && isPro(held) && (!held.expires_at || new Date(held.expires_at) > until);
+  const { error: unsaved } = longer
+    ? await db.from("entitlements").update(codes).eq("user_id", userId)
+    : await db.from("entitlements").upsert(
+        { user_id: userId, tier: "pro", status: "active", source: "paystack", expires_at: until.toISOString(), ...codes, updated_at: new Date().toISOString() },
+        { onConflict: "user_id" }
+      );
+  if (unsaved) throw unsaved;
 }
 
-type Held = { subscription_code?: string; email_token?: string; status?: string; plan?: { plan_code?: string; name?: string } | null };
+export type Plan = { plan_code?: string; name?: string; interval?: string } | null;
+type Held = { subscription_code?: string; email_token?: string; status?: string; plan?: Plan };
 /** One of our plans: today's by code, and by name ("Duro Pro Monthly") the ones before a price change, whose subscribers stay on them. */
 const isOurs = (plan: Held["plan"]) => planIdOf(plan?.plan_code) !== null || /\bduro\b/i.test(plan?.name ?? "");
+/**
+ * Which of our plans a payment is for. One from before a price change goes by
+ * its name ("Duro Pro Monthly") and how often it is charged: whoever is on it
+ * still pays, and is owed Pro as much as anybody.
+ */
+export function planOf(plan: Plan | string | undefined): PlanId | null {
+  const known = planIdOf(typeof plan === "string" ? plan : plan?.plan_code);
+  if (known || !plan || typeof plan === "string" || !/\bduro\b\W*pro\b/i.test(plan.name ?? "")) return known;
+  return /annual|year/i.test(`${plan.interval ?? ""} ${plan.name ?? ""}`) ? "yearly" : "monthly";
+}
 /** Paystack's words for a subscription that will not be charged again. */
 const OVER = new Set(["cancelled", "completed", "non-renewing"]);
 
@@ -179,10 +196,22 @@ export async function renewalOf(subscription: string): Promise<{ next: Date | nu
 /** The last day somebody has paid for, from the date on our row. */
 export const paidUntil = (expiresAt: string) => addDays(new Date(expiresAt), -GRACE_DAYS);
 
-/** The account a Paystack customer pays for: from the payment's metadata, else the code we stored. */
-export async function userForCustomer(customerCode: string | null | undefined, metadataUser: unknown): Promise<string | null> {
+/**
+ * The account a Paystack customer pays for: from the payment's metadata, else
+ * by the code kept from their first payment, which is all that a renewal has.
+ * Null means nobody. Throws when the database can't say, which is not the same.
+ */
+export async function userForCustomer(customerCode: string | null | undefined, metadataUser: unknown, subscription?: string | null): Promise<string | null> {
   if (typeof metadataUser === "string" && /^[0-9a-f-]{36}$/i.test(metadataUser)) return metadataUser;
   if (!customerCode) return null;
-  const { data } = await createServiceClient().from("entitlements").select("user_id").eq("paystack_customer", customerCode).maybeSingle();
-  return (data as { user_id: string } | null)?.user_id ?? null;
+  const { data, error } = await createServiceClient()
+    .from("entitlements")
+    .select("user_id, paystack_subscription")
+    .eq("paystack_customer", customerCode)
+    .order("updated_at", { ascending: false })
+    .limit(5);
+  if (error) throw error;
+  // To Paystack a customer is an email address, and one that changed hands is two accounts here: the one with this subscription, or the latest.
+  const rows = (data ?? []) as { user_id: string; paystack_subscription: string | null }[];
+  return (rows.find((r) => subscription && r.paystack_subscription === subscription) ?? rows[0])?.user_id ?? null;
 }

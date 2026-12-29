@@ -16,7 +16,9 @@ export type MenuStyle = {
 };
 
 /** The columns of venue_menu_style behind it. */
-export const STYLE_COLUMNS = "logo_url, cover_url, theme, accent";
+export const STYLE_COLUMNS = "theme, accent, logo_url, cover_url";
+/** What a venue's menu page is kept under, at whichever address: api/venue/look renews it when the look is saved. */
+export const lookTag = (venueId: string) => `menu-page-${venueId.toLowerCase()}`;
 
 export const DEFAULT_STYLE: MenuStyle = {
   logo_url: null,

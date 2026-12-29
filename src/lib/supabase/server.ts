@@ -70,13 +70,18 @@ export function createFreshServiceClient(): SupabaseClient {
  * the same rows, and repeated reads within a few minutes come from memory
  * (catalogCache.ts). The app's plans were already read this way, with no
  * cookie; the website's now are too. `service` for the trip engine, which
- * reads stay rooms the public key cannot.
+ * reads stay rooms the public key cannot. `tag` for a page that is kept: it
+ * marks the page and what it read, so that both can be renewed before their
+ * day is up (revalidateTag).
  */
-export function createCatalogClient(service = false): SupabaseClient {
+export function createCatalogClient(service = false, tag?: string): SupabaseClient {
   return createBareClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     service ? process.env.SUPABASE_SERVICE_ROLE_KEY! : process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-    { auth: { persistSession: false, autoRefreshToken: false }, global: { fetch: catalogueFetch } }
+    {
+      auth: { persistSession: false, autoRefreshToken: false },
+      global: { fetch: tag ? (input, init) => catalogueFetch(input, { ...init, next: { tags: [tag] } }) : catalogueFetch },
+    }
   );
 }
 

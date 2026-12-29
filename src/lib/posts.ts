@@ -84,7 +84,7 @@ export async function listPosts(db: SupabaseClient): Promise<PostCard[]> {
     .select("slug, kind, title, hero_image, published_at, second:body->items->1->>image, third:body->items->2->>image")
     .eq("status", "published")
     .order("published_at", { ascending: false })
-    .limit(400);
+    .limit(1000);
   if (error) throw error;
   type Row = { slug: string; kind: string; title: string; hero_image: string | null; published_at: string; second: string | null; third: string | null };
   return ((data ?? []) as unknown as Row[]).map((p) => ({
@@ -98,6 +98,20 @@ export async function listPosts(db: SupabaseClient): Promise<PostCard[]> {
 
 /** Which posts are issues of the same thing: "Date night in Osu" on five Tuesdays. */
 export const seriesOf = (p: Pick<PostCard, "kind" | "title">) => `${p.kind}:${issueOf(p.title) ?? ""}`;
+
+/** The newest issue of the same thing, when there is one newer than this. */
+export const newerIssue = (p: Pick<PostCard, "kind" | "title" | "at">, all: PostCard[]) => all.find((x) => x.at > p.at && seriesOf(x) === seriesOf(p));
+
+/**
+ * The newest issue of each, which is the one for Google (owner, 29 Dec 2026):
+ * it had eight of "Date night in Osu" to choose from, on the same six places.
+ * The sitemap lists only these, and an earlier issue names its newest as the
+ * page to show instead of itself.
+ */
+export function newestIssues(all: PostCard[]): PostCard[] {
+  const series = new Set<string>();
+  return all.filter((p) => !series.has(seriesOf(p)) && series.add(seriesOf(p)));
+}
 
 /** A weekend post is over with its Sunday, and one of what is coming up with its four weeks. */
 export function isOver(p: Pick<PostCard, "kind" | "at">, now = new Date()): boolean {

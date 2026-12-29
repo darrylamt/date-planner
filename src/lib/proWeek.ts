@@ -19,7 +19,9 @@ export async function grantProWeek(db: SupabaseClient, userId: string, source: P
   const { data: had } = await db.from("pro_weeks").select("user_id").eq("user_id", userId).eq("source", source).maybeSingle();
   if (had) return { granted: false, reason: "already-had" };
 
-  const { data: row } = await db.from("entitlements").select("tier, status, expires_at, source").eq("user_id", userId).maybeSingle();
+  const { data: row, error: unread } = await db.from("entitlements").select("tier, status, expires_at, source").eq("user_id", userId).maybeSingle();
+  // Not the same as holding nothing: a week would be written over Pro that somebody pays for.
+  if (unread) return { granted: false, reason: "error" };
   const current = row as { tier: string | null; status: string | null; expires_at: string | null; source: string | null } | null;
   const freeWeek = current?.source === "trial" || current?.source === "share";
   if (current && isPro(current) && !freeWeek) return { granted: false, reason: "already-pro" };

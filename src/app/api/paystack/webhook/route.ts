@@ -1,12 +1,15 @@
 import { NextResponse } from "next/server";
+import { alertOwner } from "@/lib/outage";
 import { createServiceClient } from "@/lib/supabase/server";
-import { grantPaystackPro, periodFrom, planIdOf, signedByPaystack, userForCustomer } from "@/lib/paystack";
+import { grantPaystackPro, periodFrom, planOf, signedByPaystack, userForCustomer, type Plan } from "@/lib/paystack";
 
 /*
  * Paystack tells us about payments and subscriptions here (Settings → API
  * Keys & Webhooks → Webhook URL: https://www.duroplans.com/api/paystack/webhook).
- * Only signed bodies are read. Always answers 200 once read, so Paystack
- * does not retry an event we have chosen to ignore.
+ * Only signed bodies are read. 200 means that an event has been dealt with,
+ * or is one we ignore on purpose. Whatever could not be read or saved answers
+ * 500, and Paystack sends it again (since 29 Dec 2026). Until then somebody
+ * could have paid while the database was away and been left without Pro.
  *
  * - charge.success on a Pro plan: Pro on, or extended a period.
  * - subscription.create: the subscription's code and next renewal kept.
@@ -24,14 +27,14 @@ type Ev = {
     paid_at?: string | null;
     metadata?: { user_id?: string } | string | null;
     customer?: { customer_code?: string; email?: string };
-    plan?: { plan_code?: string } | string | null;
+    plan?: Plan | string;
     subscription_code?: string;
     next_payment_date?: string | null;
     subscription?: { subscription_code?: string; next_payment_date?: string | null; plan?: { plan_code?: string } };
   };
 };
 
-const planCodeOf = (p: Ev["data"]["plan"]) => (typeof p === "string" ? p : p?.plan_code ?? null);
+const inDays = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString();
 const meta = (m: Ev["data"]["metadata"]) => (m && typeof m === "object" ? m.user_id : undefined);
 
 export async function POST(req: Request) {
@@ -51,18 +54,29 @@ export async function POST(req: Request) {
 
   try {
     if (ev.event === "charge.success") {
-      const plan = planIdOf(planCodeOf(d.plan));
+      const plan = planOf(d.plan);
       if (!plan) return NextResponse.json({ ignored: "not a Pro plan" });
       const userId = await userForCustomer(customer, meta(d.metadata));
-      if (!userId) return NextResponse.json({ ignored: "no account for this payment" });
+      if (!userId) {
+        // Sent again, it would say no more than it does now: somebody has to look.
+        await alertOwner({
+          key: `pro-payment:${customer}`,
+          area: "payment",
+          title: "A Pro payment with no account",
+          body: `Someone paid for Pro on the website and we can't tell which account it's for. In Paystack, open Transactions and find ${d.reference ?? customer}.`,
+        });
+        return NextResponse.json({ ignored: "no account for this payment" });
+      }
       await grantPaystackPro(userId, { plan, customer, until: periodFrom(d.paid_at, plan) });
       return NextResponse.json({ ok: true });
     }
 
     if (ev.event === "subscription.create") {
-      const plan = planIdOf(planCodeOf(d.plan));
-      const userId = await userForCustomer(customer, null);
-      if (!plan || !userId) return NextResponse.json({ ignored: "unknown subscription" });
+      const plan = planOf(d.plan);
+      if (!plan) return NextResponse.json({ ignored: "not a Pro plan" });
+      const userId = await userForCustomer(customer, null, d.subscription_code);
+      // Here before its first payment, which is what says whose it is. Not a 200, so it comes again; let go, they could never cancel from /pro.
+      if (!userId) return NextResponse.json({ error: "no account for this subscription yet" }, { status: 404 });
       await grantPaystackPro(userId, {
         plan,
         customer,
@@ -73,8 +87,12 @@ export async function POST(req: Request) {
     }
 
     if (ev.event === "invoice.payment_failed") {
-      const userId = await userForCustomer(customer, null);
-      if (userId) await db.from("entitlements").update({ status: "in_grace" }).eq("user_id", userId).eq("source", "paystack");
+      const userId = await userForCustomer(customer, null, d.subscription?.subscription_code);
+      if (userId) {
+        // This can arrive late: somebody whose Pro has weeks to run has paid since, and is left alone.
+        const { error } = await db.from("entitlements").update({ status: "in_grace" }).eq("user_id", userId).eq("source", "paystack").lte("expires_at", inDays(10));
+        if (error) throw error;
+      }
       return NextResponse.json({ ok: true });
     }
 
@@ -84,20 +102,31 @@ export async function POST(req: Request) {
     }
 
     if (ev.event === "subscription.disable") {
-      const userId = await userForCustomer(customer, null);
+      const userId = await userForCustomer(customer, null, d.subscription_code);
       if (userId) {
-        await db
+        const { error } = await db
           .from("entitlements")
           .update({ tier: "free", status: "cancelled" })
           .eq("user_id", userId)
           .eq("source", "paystack")
-          .lte("expires_at", new Date(Date.now() + 86_400_000).toISOString());
+          .lte("expires_at", inDays(1));
+        if (error) throw error;
       }
       return NextResponse.json({ ok: true });
     }
   } catch (e) {
-    // Logged and answered 500, so Paystack retries a real failure later.
+    // Not a 200: Paystack sends it again.
     console.error("paystack webhook failed", ev.event, e);
+    // With the database away this gets no further than the payment did, and the next try sees to both. If it is up and
+    // refuses the save, no number of tries will do, and this is what gets through.
+    if (ev.event === "charge.success") {
+      await alertOwner({
+        key: "pro-payment-unsaved",
+        area: "payment",
+        title: "A Pro payment isn't saved yet",
+        body: `Someone paid for Pro on the website and saving it failed. It tries again by itself. If you get this twice, find ${d.reference ?? customer} in Paystack, under Transactions.`,
+      });
+    }
     return NextResponse.json({ error: "failed" }, { status: 500 });
   }
   return NextResponse.json({ ignored: ev.event });

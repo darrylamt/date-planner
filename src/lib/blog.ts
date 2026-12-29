@@ -3,7 +3,7 @@ import { geminiJSON, GEMINI_LIGHT_MODELS } from "./gemini";
 import { menuPath, slugify } from "./menuPage";
 import { tidyName } from "./nudges";
 import { weekendPicks } from "./weekendPost";
-import { lineup, rangeLabel } from "./socialPosts";
+import { lineup } from "./socialPosts";
 import { fetchAllRows } from "./fetchAll";
 
 /*
@@ -42,6 +42,11 @@ export interface BlogBody {
 const BY_DAY: BlogKind[] = ["date-night", "cheap-eats", "date-night", "spotlight", "weekend", "coming-up", "cafes"];
 
 const ghs = (n: number) => `GHS ${Math.round(n).toLocaleString("en-GB")}`;
+/** "1 to 3 January", "30 January to 1 February". By its days: said by the month, three weekends of December had one title between them. */
+const daysLabel = (from: string, to: string) => {
+  const say = (iso: string, how: Intl.DateTimeFormatOptions) => new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-GB", { ...how, timeZone: "UTC" });
+  return `${say(from, { day: "numeric", ...(from.slice(0, 7) === to.slice(0, 7) ? {} : { month: "long" }) })} to ${say(to, { day: "numeric", month: "long" })}`;
+};
 const firstSentence = (t: string | null) => (t ? t.split(/(?<=\.)\s/)[0] : "");
 
 type V = {
@@ -222,7 +227,7 @@ async function draftFor(db: SupabaseClient, kind: BlogKind, now: Date): Promise<
     return {
       kind,
       slugBase: `${kind}-in-accra`,
-      title: `This weekend in Accra: ${picks.length} things to do, ${rangeLabel(days[0], days[2])}`,
+      title: `This weekend in Accra: ${picks.length} things to do, ${daysLabel(days[0], days[2])}`,
       description: `What's on in Accra this weekend, with prices where the listing gives them.`,
       topic: `Things to do in Accra this weekend.`,
       items: picks.map((p) => ({

@@ -9,8 +9,8 @@ import { Site } from "@/components/site/Site";
 import { StoreBadge } from "@/components/site/StoreBadge";
 import type { BlogBody, BlogItem } from "@/lib/blog";
 import { storeLink } from "@/lib/links";
-import { postList } from "@/lib/listCache";
-import { isOver, postDay, postFacts, postSky, seriesOf, shelves, titleParts, type PostCard } from "@/lib/posts";
+import { POSTS, postList } from "@/lib/listCache";
+import { isOver, newerIssue, postDay, postFacts, postSky, seriesOf, shelves, titleParts, type PostCard } from "@/lib/posts";
 import { SHARE_IMAGE, SITE_URL } from "@/lib/site";
 import { createCatalogClient } from "@/lib/supabase/server";
 
@@ -26,12 +26,17 @@ export const generateStaticParams = () => [];
 
 type Post = { slug: string; kind: string; title: string; description: string; body: BlogBody; hero_image: string | null; published_at: string; status: string };
 
+/** Tagged like the list: an address opened before its post came out is kept as "not found", and has to be read again when it does. */
 const load = cache(async (slug: string): Promise<Post | null> => {
-  const { data, error } = await createCatalogClient().from("blog_posts").select("slug, kind, title, description, body, hero_image, published_at, status").eq("slug", slug).maybeSingle();
+  const { data, error } = await createCatalogClient(false, POSTS).from("blog_posts").select("slug, kind, title, description, body, hero_image, published_at, status").eq("slug", slug).maybeSingle();
   if (error) throw error;
   const p = data as Post | null;
   return p && p.status === "published" ? p : null;
 });
+/** The others only add to this one: without them the post still stands. */
+const others = cache(() => postList().catch(() => [] as PostCard[]));
+const newerThan = async (p: Post) => newerIssue({ kind: p.kind, title: p.title, at: p.published_at }, await others());
+const addressOf = (p: { slug: string }) => `${SITE_URL}/blog/${p.slug}`;
 
 export async function generateMetadata({ params }: { params: { slug: string } }): Promise<Metadata> {
   const p = await load(params.slug);
@@ -40,12 +45,12 @@ export async function generateMetadata({ params }: { params: { slug: string } })
   // A spotlight's headings are its menu sections ("Mains"), so it keeps its own sentence.
   const names = (p.slug.startsWith("spotlight-") ? [] : p.body?.items ?? []).map((i) => i.heading.trim()).filter(Boolean).slice(0, 4);
   const description = names.length ? `${p.description} ${names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names[0]}.` : p.description;
-  const url = `${SITE_URL}/blog/${p.slug}`;
   return {
     title: p.title,
     description,
-    alternates: { canonical: url },
-    openGraph: { siteName: "Duro!", title: p.title, description, url, type: "article", publishedTime: p.published_at, images: [p.hero_image ?? SHARE_IMAGE] },
+    // Google is pointed from an earlier issue to the newest (lib/posts.ts). Sent to a friend, a link still shows the post it is to.
+    alternates: { canonical: addressOf((await newerThan(p)) ?? p) },
+    openGraph: { siteName: "Duro!", title: p.title, description, url: addressOf(p), type: "article", publishedTime: p.published_at, images: [p.hero_image ?? SHARE_IMAGE] },
   };
 }
 
@@ -62,9 +67,8 @@ export default async function BlogPost({ params }: { params: { slug: string } })
   if (!p) notFound();
   const { body } = p;
   const [main, rest] = titleParts(p.title);
-  // The others only add to this one: without them the post still stands.
-  const all = await postList().catch(() => [] as PostCard[]);
-  const newer = all.find((x) => seriesOf(x) === seriesOf(p) && x.at > p.published_at);
+  const all = await others();
+  const newer = await newerThan(p);
   const more = shelves(all.filter((x) => seriesOf(x) !== seriesOf(p) && x.pics.length)).now.filter((x) => x.pic);
   // A spotlight is one place: its menu is linked once, at the end, not under every part of it.
   const one = body.items.length > 1 && body.items.every((i) => i.link && i.link === body.items[0].link) ? body.items[0].link : null;
@@ -85,7 +89,7 @@ export default async function BlogPost({ params }: { params: { slug: string } })
     ...(p.hero_image ? { image: p.hero_image } : {}),
     author: { "@type": "Organization", name: "Duro!", url: SITE_URL },
     publisher: { "@type": "Organization", name: "Duro!", url: SITE_URL },
-    mainEntityOfPage: `${SITE_URL}/blog/${p.slug}`,
+    mainEntityOfPage: addressOf(newer ?? p),
   };
 
   return (

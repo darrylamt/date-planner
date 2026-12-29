@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { createClient } from "@/lib/supabase/client";
 import { PosterUpload } from "@/components/planner/PosterUpload";
 import { poster } from "@/components/site/fonts";
 import { ACCENTS, palette, type MenuStyle } from "@/lib/menuStyle";
@@ -25,26 +24,12 @@ export function MenuStyleEditor({ venueId, venueName, initial, menuHref }: { ven
   async function save() {
     setBusy(true);
     setNote(null);
-    const supabase = createClient();
-    const { data: auth } = await supabase.auth.getUser();
-    const { error } = await supabase.from("venue_menu_style").upsert(
-      {
-        venue_id: venueId,
-        logo_url: s.logo_url || null,
-        cover_url: s.cover_url || null,
-        theme: s.theme,
-        accent: s.accent.toUpperCase(),
-        updated_at: new Date().toISOString(),
-        updated_by: auth.user?.id ?? null,
-      },
-      { onConflict: "venue_id" }
-    );
+    // Through our own route rather than straight to the database, which can't renew the page (api/venue/look).
+    const look = { venue_id: venueId, logo_url: s.logo_url || null, cover_url: s.cover_url || null, theme: s.theme, accent: s.accent };
+    const res = await fetch("/api/venue/look", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(look) }).catch(() => null);
+    const said = (await res?.json().catch(() => null)) as { error?: string } | null | undefined;
     setBusy(false);
-    setNote(
-      error
-        ? { ok: false, text: /relation|does not exist/i.test(error.message) ? "Menu page styles aren't switched on yet. Try again later." : "Couldn't save. Refresh and try again." }
-        : { ok: true, text: "Saved. Your menu page shows it within a day; open it to check." }
-    );
+    setNote(res?.ok ? { ok: true, text: "Saved. It’s on your menu page now." } : { ok: false, text: said?.error ?? "Couldn’t save. Check your internet and try again." });
   }
 
   const label = "text-[13px] font-bold uppercase tracking-[0.08em] text-[var(--p-muted)]";

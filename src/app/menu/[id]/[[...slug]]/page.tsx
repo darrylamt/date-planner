@@ -15,7 +15,7 @@ import { appBanner, storeLink } from "@/lib/links";
 import { placeFacts } from "@/lib/listCache";
 import { MIN_ITEMS, brandOf, chainPath, ghs, loadChain, menuPath, menuUrl, monthYear, newest, slugify } from "@/lib/menuPage";
 import { SHEET_COLUMNS, dishName, linesOn, menuSheet, tabsOf, type SheetItem } from "@/lib/menuSheet";
-import { DEFAULT_STYLE, STYLE_COLUMNS, palette, validHex, type MenuStyle } from "@/lib/menuStyle";
+import { DEFAULT_STYLE, STYLE_COLUMNS, lookTag, palette, validHex, type MenuStyle } from "@/lib/menuStyle";
 import { SHARE_IMAGE, SITE_URL } from "@/lib/site";
 import { createCatalogClient } from "@/lib/supabase/server";
 import { tidyName } from "@/lib/tidyName";
@@ -30,9 +30,10 @@ import { tidyName } from "@/lib/tidyName";
  * Set as a printed menu since 28 Dec 2026 (lib/menuSheet.ts): it was a grid
  * of cards, each with a drawing where a photo would be, and nobody has added
  * a photo of a dish yet. A venue that has chosen its own look (0111, owner 14
- * Nov: logo, cover, light or dark, accent) keeps it; one that hasn't wears
- * ours and follows the reader's phone. The lettering is the same on all of
- * them (owner, 28 Dec: "uniform is better").
+ * Nov: logo, cover, light or dark, accent) keeps it, and a change to it shows
+ * at once (api/venue/look); one that hasn't wears ours and follows the
+ * reader's phone. The lettering is the same on all of them (owner, 28 Dec:
+ * "uniform is better").
  */
 export const revalidate = 86400;
 export const dynamicParams = true;
@@ -67,7 +68,7 @@ const FOOD = ["restaurant", "cafe", "lounge", "dessert"];
 /** Read once for the page and its title. A failed read throws: the page then goes on as it was, rather than saying for a day that there is no menu. */
 const load = cache(async (id: string) => {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
-  const db = createCatalogClient();
+  const db = createCatalogClient(false, lookTag(id));
   const { data, error } = await db
     .from("venues")
     .select("id, name, type, description, image_url, image_credit, is_active, menu_shared_from, opening_periods, instagram_handle, phone, google_maps_url, areas(name, city)")

@@ -136,11 +136,16 @@ export async function POST(req: Request) {
    * Pro the account holds for another reason: an admin grant, or a store
    * subscription that runs longer than the one this event is about.
    */
-  const { data: existing } = await supabase
+  const { data: existing, error: unread } = await supabase
     .from("entitlements")
     .select("tier, status, source, expires_at")
     .eq("user_id", userId)
     .maybeSingle();
+  // Not the same as holding nothing (29 Dec 2026): an old subscription running out would take away Pro paid for on the website.
+  if (unread) {
+    console.error("revenuecat webhook: could not read the entitlement", { type, userId, error: unread });
+    return NextResponse.json({ error: "Could not record that." }, { status: 500 });
+  }
   const eventExpiry = event.expiration_at_ms ?? null;
   const heldExpiry = existing?.expires_at ? new Date(existing.expires_at).getTime() : null;
   const holdsPro = existing?.tier === "pro" && (existing.status === "active" || existing.status === "in_grace");
@@ -210,7 +215,11 @@ export async function POST(req: Request) {
  */
 async function groupPlan(event: RcEvent, type: string, userId: string) {
   const supabase = createServiceClient();
-  const { data } = await supabase.from("group_subscriptions").select("status, source, expires_at").eq("user_id", userId).maybeSingle();
+  const { data, error: unread } = await supabase.from("group_subscriptions").select("status, source, expires_at").eq("user_id", userId).maybeSingle();
+  if (unread) {
+    console.error("revenuecat webhook: could not read the group plan", { type, userId, error: unread });
+    return NextResponse.json({ error: "Could not record that." }, { status: 500 });
+  }
   const held = data as { status: string; source: string | null; expires_at: string | null } | null;
   const ran = planRuns(held);
   if (ran && held?.source === "grant") return NextResponse.json({ ignored: "account holds an admin grant", type });
@@ -318,10 +327,14 @@ async function transfer(event: RcEvent) {
 
   // A destination that already holds a grant, or a subscription running
   // longer than the one being moved, keeps what it has.
-  const { data: dest } = await supabase
+  const { data: dest, error: unread } = await supabase
     .from("entitlements")
     .select("user_id, tier, status, source, expires_at")
     .in("user_id", to);
+  if (unread) {
+    console.error("revenuecat webhook: could not read who the transfer is to", unread);
+    return NextResponse.json({ error: "Could not record that." }, { status: 500 });
+  }
   const heldUntil = new Date(held.expires_at ?? 0).getTime();
   const keeps = new Set(
     ((dest ?? []) as { user_id: string; tier: string; status: string; source: string | null; expires_at: string | null }[])
