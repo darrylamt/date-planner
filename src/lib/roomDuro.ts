@@ -7,7 +7,7 @@ import { SYSTEM } from "./chat/system";
 import { buildToolContext } from "./chat/tools";
 import { alertOutOfCredit } from "./outage";
 import { MESSAGE_COLUMNS, firstName, peopleOf, planForGroup, tellRoom, type MessageRow, type Person, type PlanBrief, type RoomRow } from "./rooms";
-import type { ChatCard, Itinerary, PlanInputs } from "./types";
+import type { ChatCard, ChatList, Itinerary, PlanInputs } from "./types";
 
 /*
  * @Duro in a group (owner, 26 Dec 2026): the same assistant, tools and rules
@@ -135,6 +135,7 @@ export async function answerInRoom(db: SupabaseClient, room: RoomRow, question: 
   let failed: string | null = null;
   let refund = false;
   let cards: ChatCard[] = [];
+  let list: ChatList | undefined;
   let plan: { itinerary: Itinerary; inputs: PlanInputs } | null = null;
 
   try {
@@ -162,12 +163,12 @@ export async function answerInRoom(db: SupabaseClient, room: RoomRow, question: 
     const userContent = groupQuestion({ opening, room, people, members, recent, question, replyTo: replied as unknown as MessageRow | null });
 
     const ctx = buildToolContext(question.user_id!, null, { group: true });
-    for await (const event of runChat({ provider: getProvider(), system: SYSTEM, history: [], userContent, ctx, factCards: true })) {
+    for await (const event of runChat({ provider: getProvider(), system: SYSTEM, history: [], userContent, ctx, factCards: true, lists: true })) {
       if (event.type === "tool") {
         // What it is doing, on everybody's screen while they wait.
         await pending().update({ meta: { doing: event.label } }).eq("id", pendingId).eq("status", "pending");
       } else if (event.type === "text") body = event.text;
-      else if (event.type === "cards") cards = event.cards;
+      else if (event.type === "cards") ({ cards, list } = event);
       else if (event.type === "plan") plan = event as unknown as { itinerary: Itinerary; inputs: PlanInputs };
       else if (event.type === "error") {
         failed = event.message;
@@ -218,7 +219,7 @@ export async function answerInRoom(db: SupabaseClient, room: RoomRow, question: 
       status: "visible",
       kind: kept ? "plan" : "duro",
       body: text,
-      meta: { ...(cards.length ? { cards } : {}), ...(kept ? { plan: kept.brief, votes: [[], [], []] } : {}) },
+      meta: { ...(cards.length ? { cards } : {}), ...(list ? { list } : {}), ...(kept ? { plan: kept.brief, votes: [[], [], []] } : {}) },
     })
     .eq("id", pendingId)
     .eq("status", "pending")

@@ -16,20 +16,11 @@ import { Text } from "../Text";
  * air, or renders a whole document model for what is two regexes' worth of
  * work.
  */
-export function ChatText({ text, tone, selectable = true }: { text: string; tone: "label" | "onTint"; selectable?: boolean }) {
+export function ChatText({ text, tone }: { text: string; tone: "label" | "onTint" }) {
   const blocks = toBlocks(text);
-  /*
-   * One Text for the whole reply, so a long press copies all of it.
-   *
-   * It was a View of separate Texts, a row per bullet, none of them
-   * selectable, so nothing Durobot said could be copied, a phone number or a
-   * dish to send a friend included. iOS offers Copy on a selectable Text as a
-   * whole, and a reply in pieces would copy a line at a time. Bullets keep
-   * their marker; lines are joined with breaks. In a group a long press opens
-   * the message's menu instead, which has its own Copy.
-   */
+  // Not selectable: holding a message opens its menu, which copies all of it.
   return (
-    <Text variant="body" tone={tone} selectable={selectable}>
+    <Text variant="body" tone={tone}>
       {blocks.map((b, i) => (
         <Fragment key={i}>
           {i > 0 ? "\n" : null}

@@ -4,7 +4,7 @@ import { VENUE_SELECT } from "../../venueColumns";
 import type { Venue } from "../../types";
 import { accentPattern, foldIncludes } from "../../fold";
 import type { ChatTool, ToolContext } from "./types";
-import { compactVenue, describePrice, isPriced, keywordHits, keywordPatterns, menusFor, openStateAt, type CompactVenue, noteMiss, NOTED } from "./shared";
+import { areaAsked, compactVenue, describePrice, isPriced, keywordHits, keywordPatterns, menusFor, openStateAt, type CompactVenue, noteMiss, NOTED } from "./shared";
 
 /**
  * Find places, the way somebody asks for them out loud.
@@ -164,11 +164,7 @@ export const searchVenues: ChatTool<SearchVenuesArgs> = {
       let uncovered: string[] = [];
       if (args.areas?.length) {
         const { data: known } = await ctx.catalog.from("areas").select("name").limit(1000);
-        const names = ((known ?? []) as { name: string }[]).map((a) => a.name.toLowerCase());
-        uncovered = args.areas.filter((a) => {
-          const w = a.trim().toLowerCase();
-          return w && !names.some((n) => n === w || n.includes(w) || w.includes(n));
-        });
+        uncovered = args.areas.filter((a) => a.trim() && !((known ?? []) as { name: string }[]).some((k) => areaAsked(k.name, [a])));
       }
       if (args.name) noted = await noteMiss(ctx.admin, "place", args.name, args.areas?.[0]);
       else if (uncovered.length) noted = await noteMiss(ctx.admin, "area", uncovered.join(", "));
@@ -409,13 +405,7 @@ async function load(ctx: ToolContext, args: SearchVenuesArgs): Promise<Venue[]> 
    * names as a person said them and the catalogue stores ids. Case-insensitive
    * and forgiving of a partial, so "east legon" and "East Legon" both land.
    */
-  if (args.areas?.length) {
-    const wanted = args.areas.map((a) => a.trim().toLowerCase()).filter(Boolean);
-    venues = venues.filter((v) => {
-      const name = (v.areas?.name ?? "").toLowerCase();
-      return wanted.some((w) => name === w || name.includes(w) || w.includes(name));
-    });
-  }
+  if (args.areas?.length) venues = venues.filter((v) => areaAsked(v.areas?.name, args.areas!));
 
   if (args.party_size) {
     venues = venues.filter((v) => {

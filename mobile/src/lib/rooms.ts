@@ -1,6 +1,6 @@
 import { supabase } from "./supabase";
 import { nativeOptional } from "./nativeOptional";
-import type { ChatCard, Itinerary, PlanInputs } from "./types";
+import type { ChatCard, ChatList, Itinerary, PlanInputs } from "./types";
 
 /*
  * Group chats (owner, 26 Dec 2026): the shapes and the requests. The rules
@@ -43,6 +43,8 @@ export interface PlanBrief {
 
 export interface MessageMeta {
   cards?: ChatCard[];
+  /** Everything on for the days somebody asked Duro about. */
+  list?: ChatList;
   /** What Duro is doing while an answer is on its way. */
   doing?: string;
   /** The answer did not come. */
@@ -58,6 +60,8 @@ export interface MessageMeta {
   chosen?: boolean;
   /** What a note is about ("joined", "renamed"). */
   event?: string;
+  /** The message a note is about: "Kofi pinned a message". */
+  message?: number;
 }
 
 export interface RoomMessage {
@@ -112,6 +116,12 @@ export interface SharedPlan {
   votes: string[][];
 }
 
+export interface Pin {
+  /** The note that says so. Taking the pin off takes the note away. */
+  id: number;
+  message: RoomMessage;
+}
+
 export interface RoomDetails {
   room: { id: string; name: string; lifespan: Lifespan; event_date: string | null; archived: boolean; paid: boolean; link: string | null; size: number };
   me: { id: string; role: Role; muted: boolean; read: number; pays: boolean };
@@ -121,6 +131,8 @@ export interface RoomDetails {
   left: Person[];
   blocked: string[];
   plans: SharedPlan[];
+  /** What is kept at the top of the chat, newest first. */
+  pins?: Pin[];
 }
 
 /** The messages that come with it; left out of a brief read. */
@@ -203,7 +215,8 @@ export type RoomAction =
   | { action: "mute"; on: boolean };
 export const changeRoom = (id: string, change: RoomAction) => ask<{ link?: string }>("POST", `/${id}`, change);
 
-export const messagesBefore = (id: string, before: number) => ask<RoomPage & { people: Person[] }>("GET", `/${id}/messages?before=${before}`);
+/** `far`: a bigger page, on the way back to one message. */
+export const messagesBefore = (id: string, before: number, far = false) => ask<RoomPage & { people: Person[] }>("GET", `/${id}/messages?before=${before}${far ? "&far=1" : ""}`);
 export const messagesAfter = (id: string, after: number) => ask<RoomPage & { people: Person[] }>("GET", `/${id}/messages?after=${after}`);
 
 export interface Saying {
@@ -217,6 +230,9 @@ export interface Saying {
 }
 export const say = (id: string, message: Saying) => ask<{ message: RoomMessage; pending: RoomMessage | null }>("POST", `/${id}/messages`, message);
 export const takeBack = (id: string, message: number) => ask<object>("DELETE", `/${id}/messages?message=${message}`);
+
+/** Keep a message at the top of the chat for everybody, or stop. */
+export const setPin = (id: string, message: number, on: boolean) => ask<{ pins: Pin[] }>("POST", `/${id}/pins`, { message_id: message, on });
 
 export const startPoll = (id: string, poll: { client_id: string; question: string; options: string[]; multiple: boolean }) =>
   ask<{ message: RoomMessage }>("POST", `/${id}/polls`, { action: "create", ...poll });

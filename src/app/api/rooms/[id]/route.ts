@@ -17,6 +17,7 @@ import {
   notInRoom,
   note,
   peopleOf,
+  pinsOf,
   questionsAsked,
   roomLink,
   runsIt,
@@ -31,7 +32,7 @@ import { stoppedFor } from "@/lib/screenWords";
 /*
  * One group (0123).
  *
- * GET   all of it: who is in it, the last fifty messages, its plans;
+ * GET   all of it: who is in it, the last fifty messages, its plans, what is pinned;
  *       ?brief=1 leaves the messages out, for a phone that is holding them
  * POST  one action. For whoever runs it: rename, when, keep, new_link,
  *       archive, unarchive. For anybody in it: read, mute, leave, pay
@@ -48,7 +49,7 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
   // Asked after a note ("Kofi joined"), by every phone in the group at once.
   const brief = new URL(req.url).searchParams.get("brief") === "1";
 
-  const [{ data: memberRows }, hidden, { data: messageRows }, { data: planRows }, { data: paid }, asked] = await Promise.all([
+  const [{ data: memberRows }, hidden, { data: messageRows }, { data: planRows }, { data: paid }, asked, pinned] = await Promise.all([
     db.from("room_members").select("user_id, role, joined_at").eq("room_id", room.id).order("joined_at"),
     blockedBy(db, me),
     brief ? Promise.resolve({ data: [] }) : db.from("room_messages").select(MESSAGE_COLUMNS).eq("room_id", room.id).order("id", { ascending: false }).limit(PAGE + 1),
@@ -60,10 +61,11 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
       .limit(40),
     db.rpc("room_is_paid", { p_room: room.id }),
     questionsAsked(db, room.payer_id),
+    pinsOf(db, room.id),
   ]);
   const members = (memberRows ?? []) as { user_id: string; role: Role; joined_at: string }[];
   const rows = (messageRows ?? []) as unknown as MessageRow[];
-  const people = await peopleOf(db, [...members.map((m) => m.user_id), ...rows.flatMap((m) => m.user_id ?? [])]);
+  const people = await peopleOf(db, [...members.map((m) => m.user_id), ...rows.flatMap((m) => m.user_id ?? []), ...pinned.flatMap((p) => p.message.user_id ?? [])]);
   const plans = (planRows ?? []) as unknown as { id: string; message_id: number; chosen: boolean; created_at: string; room_messages: { user_id: string | null; meta: Record<string, unknown>; status: string } | null }[];
 
   return yes({
@@ -83,6 +85,7 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
     // Whoever wrote something here and has since left, so their words keep a name.
     left: [...people.values()].filter((p) => !members.some((m) => m.user_id === p.id)),
     blocked: [...hidden],
+    pins: pinned.filter((p) => !p.message.user_id || !hidden.has(p.message.user_id)),
     ...(brief
       ? {}
       : {

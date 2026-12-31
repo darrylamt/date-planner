@@ -4,7 +4,7 @@ import { fetchAllRows } from "../../fetchAll";
 import { isOpenAt, parsePeriods, weekdayOf, describeDay } from "../../hours";
 import type { MenuItem, Venue } from "../../types";
 import { byTheGlass } from "../../bottles";
-import { fold } from "../../fold";
+import { compact, fold } from "../../fold";
 
 /**
  * Something somebody asked for that Duro does not hold (0108): a place by
@@ -372,6 +372,28 @@ function firstSentence(text: string | null | undefined): string | null {
   const end = t.search(/[.!?](\s|$)/);
   const one = end === -1 ? t : t.slice(0, end + 1);
   return one.length > 150 ? one.slice(0, 147).trimEnd() + "\u2026" : one;
+}
+
+/** What people call an area that is on file under another name. */
+const CALLED: Record<string, string> = { labadi: "la" };
+const inWords = (s: string) => ` ${fold(s).replace(/[^a-z0-9]+/g, " ").trim()} `;
+
+/**
+ * Whether an area is one of those asked for: its name, whole words of it, or
+ * enough of one to be that word ("airport", "cantonment"), and an area inside
+ * a longer phrase ("Spintex Road", "Osu, Accra"). Letters in the middle of a
+ * word are not enough: asking for Labone brought in La, and asking for Osu
+ * brought in Shai Osudoku (31 Dec 2026).
+ */
+export function areaAsked(name: string | null | undefined, wanted: string[]): boolean {
+  if (!name?.trim()) return false;
+  const area = inWords(name);
+  return wanted.some((asked) => {
+    const said = inWords(asked);
+    const word = said.trim();
+    if (!word) return false;
+    return compact(name) === compact(asked) || CALLED[word] === area.trim() || area.includes(word.length < 4 ? said : ` ${word}`) || said.includes(area);
+  });
 }
 
 /**

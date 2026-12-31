@@ -297,6 +297,8 @@ function RootShell() {
           <Stack.Screen name="event/[id]" options={{ title: "" }} />
           <Stack.Screen name="film/[slug]" options={{ title: "" }} />
           <Stack.Screen name="events" options={{ title: "What's on" }} />
+          {/* A long list Durobot gave, whole: it writes the days it covers as its title. */}
+          <Stack.Screen name="listed" options={{ title: "" }} />
           {/* Group chats (Dec 2026): the chat draws its own title, and /g/<code> is where an invite link lands. */}
           <Stack.Screen name="group/new" options={{ title: "" }} />
           <Stack.Screen name="group/[id]/index" options={{ title: "" }} />

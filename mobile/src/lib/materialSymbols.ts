@@ -18,6 +18,8 @@ export const MATERIAL: Record<string, AndroidSymbol> = {
   flag: "flag",
   "info.circle.fill": "info",
   minus: "remove",
+  "pin.fill": "keep",
+  "pin.slash.fill": "keep_off",
   "shield.lefthalf.filled": "shield",
   "tag.fill": "sell",
   "ticket.fill": "confirmation_number",

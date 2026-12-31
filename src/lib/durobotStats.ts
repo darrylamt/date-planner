@@ -127,7 +127,13 @@ export async function durobotStats(db: SupabaseClient, since: string | null, bef
   };
 }
 
-type Block = { type?: string; text?: string; name?: string };
+type Block = { type?: string; text?: string; name?: string; list?: { open?: boolean; counts?: { events: number; activities: number } } };
+/** What the app listed under a reply (chat/eventList.ts), since the reply itself no longer says. */
+const listed = (b: Block) => {
+  if (b?.type !== "cards" || !b.list?.open || !b.list.counts) return [];
+  const { events, activities } = b.list.counts;
+  return [`Listed ${[events ? `${events} ${events === 1 ? "event" : "events"}` : "", activities ? `${activities} ${activities === 1 ? "thing" : "things"} to do` : ""].filter(Boolean).join(" and ")}`];
+};
 type Message = { role: string; content: Block[] | string | null; created_at: string };
 
 /** One conversation, in order, for reading it through. */
@@ -157,7 +163,7 @@ export async function durobotConversation(db: SupabaseClient, id: string) {
       if (text) turns.push({ them: true, text, tools: [], at: m.created_at });
       continue;
     }
-    const used = Array.isArray(m.content) ? m.content.filter((b) => b?.type === "tool_use" && b.name).map((b) => toolName(b.name!)) : [];
+    const used = Array.isArray(m.content) ? m.content.flatMap((b) => (b?.type === "tool_use" && b.name ? [toolName(b.name)] : listed(b))) : [];
     const last = turns[turns.length - 1];
     if (last && !last.them) {
       last.text = [last.text, text].filter(Boolean).join("\n");

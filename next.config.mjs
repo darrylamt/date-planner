@@ -8,6 +8,13 @@ const nextConfig = {
       // service answered 400 and every imported event showed a broken picture.
       { protocol: "https", hostname: "res.cloudinary.com" },
     ],
+    /*
+     * A small version is kept for a month, not an hour (31 Dec 2026): the app
+     * asks for them too now (mobile/src/lib/smallPicture.ts), and each remake
+     * reads the full picture from Supabase again. Every upload gets an address
+     * of its own, so a kept one is never out of date.
+     */
+    minimumCacheTTL: 60 * 60 * 24 * 30,
   },
 
   /*

@@ -26,20 +26,25 @@ import { ensureSession, useAuth } from "../src/lib/useAuth";
 import { saveDraft } from "../src/lib/draft";
 import { linksIn, type ChatLink } from "../src/lib/chatLinks";
 import { Paywall } from "../src/components/chat/Paywall";
-import { ChatText } from "../src/components/chat/ChatText";
+import { ChatText, plainText } from "../src/components/chat/ChatText";
 import { ChatCards } from "../src/components/chat/ChatCards";
+import { EventsList, SeeAll } from "../src/components/chat/EventsList";
+import { PINS, PinnedBar, Wash } from "../src/components/chat/PinnedBar";
 import { DayDivider, FACE, TypingBubble } from "../src/components/chat/Typing";
-import type { ChatCard } from "../src/lib/types";
+import type { ChatCard, ChatList } from "../src/lib/types";
 import { IssueSheet } from "../src/components/IssueSheet";
 import { Toast } from "../src/components/Toast";
 import { AiConsentSheet } from "../src/components/AiConsentSheet";
 import { getAiConsent, setAiConsent } from "../src/lib/aiConsent";
+import { chooseAction } from "../src/lib/pop";
+import { copyText } from "../src/lib/clipboard";
 import {
   OutOfMessagesError,
   SignInRequiredError,
   fetchAllowance,
   fetchConversation,
   fetchLatestConversation,
+  pinChatMessage,
   SHARE_LOCATION,
   streamChat,
 } from "../src/lib/chat";
@@ -64,15 +69,24 @@ import { useBurst } from "../src/components/Burst";
 interface Bubble {
   role: "user" | "assistant";
   text: string;
+  /** The stored message this is, once it is stored. Only then can it be pinned. */
+  id?: string;
+  /** When it was pinned to the top of the chat. */
+  pinned?: string | null;
   /** When it was said, for the day dividers. Missing on a bubble from an older reply. */
   at?: string;
   /** Arrived while the screen was open, so it rises in rather than just appearing. */
   fresh?: boolean;
   /** The places, events and films this reply named, shown as cards under it. */
   cards?: ChatCard[];
+  /** Everything on for the days they asked about, listed under it. */
+  list?: ChatList;
   /** This reply asked for the phone's location: a "Share my location" button goes under it. */
   asksLocation?: boolean;
 }
+
+/** A message on one line, for the bar at the top and the menu it opens. */
+const inLine = (text: string) => plainText(text).replace(/\s+/g, " ").trim();
 
 /** The marker taken out of a reply, wherever it lands, so nobody ever reads it. */
 const withoutMarker = (text: string) => text.split(SHARE_LOCATION).join("").replace(/\n{3,}/g, "\n\n").trim();
@@ -156,6 +170,57 @@ export default function ChatScreen() {
   const toBottom = useCallback(() => {
     requestAnimationFrame(() => scroller.current?.scrollToEnd({ animated: true }));
   }, []);
+  /*
+   * Where the screen rests as an answer arrives: at the newest message, or,
+   * when the answer is a long list, with the question at the top and the list
+   * reading down from it (31 Dec 2026). At the end of a list of forty, the
+   * first thing seen was the last day of it.
+   */
+  const tops = useRef(new Map<number, number>());
+  const heldAt = useRef<number | null>(null);
+  // Not once they have touched the conversation: a list that changes under their finger would throw them to the end of it.
+  const following = useRef(true);
+  const settle = useCallback(() => {
+    if (!following.current) return;
+    const top = heldAt.current === null ? undefined : tops.current.get(heldAt.current);
+    if (top === undefined) toBottom();
+    else scroller.current?.scrollTo({ y: Math.max(0, top - space.md), animated: true });
+  }, [toBottom]);
+
+  /* Pinned to the top (owner, 31 Dec 2026), newest first. */
+  const pins = bubbles.filter((b) => b.id && b.pinned).sort((a, b) => b.pinned!.localeCompare(a.pinned!));
+  const [lit, setLit] = useState<{ id: string; at: number } | null>(null);
+  const goTo = (id: string) => {
+    const top = tops.current.get(bubbles.findIndex((b) => b.id === id));
+    if (top === undefined) return;
+    following.current = false;
+    scroller.current?.scrollTo({ y: Math.max(0, top - space.md), animated: true });
+    setLit({ id, at: Date.now() });
+  };
+  const pin = async (b: Bubble, on: boolean) => {
+    // One more than the bar holds: the oldest comes off.
+    const off = on && pins.length >= PINS ? pins[pins.length - 1] : null;
+    const mark = (id: string | undefined, pinned: string | null | undefined) => setBubbles((all) => all.map((x) => (x.id === id ? { ...x, pinned } : x)));
+    mark(b.id, on ? new Date().toISOString() : null);
+    if (off) mark(off.id, null);
+    const why = await pinChatMessage(b.id!, on);
+    if (why) {
+      mark(b.id, b.pinned);
+      if (off) mark(off.id, off.pinned);
+      setToast(why);
+    } else if (off) void pinChatMessage(off.id!, false);
+  };
+  /** Held: what can be done with a message. */
+  const menu = (b: Bubble) =>
+    chooseAction({
+      title: b.role === "user" ? "Your message" : "Durobot",
+      message: inLine(b.text),
+      from: "touch",
+      actions: [
+        { text: "Copy", icon: "doc.on.doc", onPress: () => setToast(copyText(plainText(b.text)) ? "Copied" : "That didn't copy.") },
+        ...(b.id ? [{ text: b.pinned ? "Unpin" : "Pin", icon: b.pinned ? ("pin.slash.fill" as const) : ("pin.fill" as const), onPress: () => void pin(b, !b.pinned) }] : []),
+      ],
+    });
 
   // Reopen where they left off, so the tab is a conversation rather than a
   // blank box that forgets them between visits.
@@ -173,7 +238,7 @@ export default function ChatScreen() {
       if (id) {
         setConversationId(id);
         const past = await fetchConversation(id);
-        if (active) setBubbles(past.map((m) => ({ role: m.role, text: withoutMarker(m.text), at: m.at, ...(m.cards?.length ? { cards: m.cards } : {}) })));
+        if (active) setBubbles(past.map((m) => ({ id: m.id, role: m.role, text: withoutMarker(m.text), at: m.at, pinned: m.pinned, ...(m.cards?.length ? { cards: m.cards } : {}), ...(m.list ? { list: m.list } : {}) })));
       }
       if (active) setLoadingHistory(false);
     })();
@@ -260,6 +325,8 @@ export default function ChatScreen() {
     // Whatever went wrong last time is no longer what is on screen.
     setLastError(null);
     setStatus("Thinking");
+    heldAt.current = null;
+    following.current = true;
     toBottom();
 
     // One assistant bubble, appended to as text events arrive. A turn can emit
@@ -307,13 +374,17 @@ export default function ChatScreen() {
           });
         } else if (ev.type === "cards") {
           // On the reply they belong to, which has just arrived.
+          const whole = Boolean(ev.list?.open);
+          if (whole) Keyboard.dismiss();
           setBubbles((b) => {
             const next = [...b];
             const last = next[next.length - 1];
-            if (last?.role === "assistant") next[next.length - 1] = { ...last, cards: ev.cards };
+            if (last?.role === "assistant") next[next.length - 1] = { ...last, cards: ev.cards, ...(ev.list ? { list: ev.list } : {}) };
+            // The question it answers goes to the top once the list is laid out (settle).
+            if (whole) heldAt.current = next.map((x) => x.role).lastIndexOf("user");
             return next;
           });
-          toBottom();
+          if (!whole) toBottom();
         } else if (ev.type === "tool") {
           setStatus(ev.label);
         } else if (ev.type === "text") {
@@ -322,6 +393,12 @@ export default function ChatScreen() {
         } else if (ev.type === "error") {
           push(ev.message);
           setLastError(ev.message);
+        } else if (ev.type === "done") {
+          // Stored now, so either can be pinned.
+          setBubbles((b) => {
+            const question = b.map((x) => x.role).lastIndexOf("user");
+            return b.map((x, i) => (i === question && ev.asked ? { ...x, id: ev.asked } : i > question && i === b.length - 1 && ev.answered ? { ...x, id: ev.answered } : x));
+          });
         }
       }
     } catch (e) {
@@ -338,7 +415,7 @@ export default function ChatScreen() {
     } finally {
       setBusy(false);
       setStatus(null);
-      toBottom();
+      if (heldAt.current === null) toBottom();
     }
   }
 
@@ -406,6 +483,14 @@ export default function ChatScreen() {
       <Stack.Screen options={{ headerTitle: () => <ChatTitle />, headerRight: () => null }} />
       {/* At Christmas, a faint wallpaper of snowflakes, stars and candy canes behind the conversation. */}
       {season === "christmas" ? <FestivePattern /> : null}
+      <PinnedBar
+        pins={pins.map((b) => ({ key: b.id!, who: b.role === "user" ? "You" : "Durobot", text: inLine(b.text) }))}
+        onOpen={goTo}
+        onHold={(id) => {
+          const b = pins.find((x) => x.id === id);
+          if (b) menu(b);
+        }}
+      />
       <ScrollView
         ref={scroller}
         style={{ flex: 1 }}
@@ -416,7 +501,10 @@ export default function ChatScreen() {
         }}
         keyboardDismissMode="interactive"
         keyboardShouldPersistTaps="handled"
-        onContentSizeChange={toBottom}
+        onContentSizeChange={settle}
+        onTouchStart={() => {
+          following.current = false;
+        }}
         scrollEventThrottle={64}
         onScroll={(e) => {
           const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
@@ -439,15 +527,18 @@ export default function ChatScreen() {
             const day = dayOf(b.at);
             const newDay = Boolean(day && day !== dayOf(prev?.at));
             return (
-              <View key={i}>
+              <View key={i} onLayout={(e) => tops.current.set(i, e.nativeEvent.layout.y)}>
+                {b.id && lit?.id === b.id ? <Wash at={lit.at} /> : null}
                 {newDay ? <DayDivider iso={b.at!} /> : null}
                 <BubbleView
                   bubble={b}
+                  onHold={() => menu(b)}
                   // A run of messages from one side reads as one turn: close together, one face.
                   first={!prev || prev.role !== b.role || newDay}
                   last={!next || next.role !== b.role || Boolean(dayOf(next.at) && dayOf(next.at) !== day)}
                 />
                 {b.role === "assistant" && b.cards?.length ? <ChatCards cards={b.cards} inset={FACE + space.sm} /> : null}
+                {b.role === "assistant" && b.list ? b.list.open ? <EventsList list={b.list} whole={Boolean(b.fresh)} /> : <SeeAll list={b.list} inset={FACE + space.sm} /> : null}
                 {b.role === "assistant" && b.asksLocation && i === bubbles.length - 1 && !busy ? <ShareLocation onShare={shareLocation} /> : null}
               </View>
             );
@@ -588,7 +679,7 @@ type PlanPreview = { title: string; total: number; budget: number; stops: number
  * and, on Durobot's side, carries its face. Durobot's words sit on a card
  * with a fine edge; theirs are in the brand colour. New ones rise in.
  */
-function BubbleView({ bubble, first, last }: { bubble: Bubble; first: boolean; last: boolean }) {
+function BubbleView({ bubble, first, last, onHold }: { bubble: Bubble; first: boolean; last: boolean; onHold: () => void }) {
   const c = useTheme();
   const mine = bubble.role === "user";
   const R = 20;
@@ -600,9 +691,21 @@ function BubbleView({ bubble, first, last }: { bubble: Bubble; first: boolean; l
    */
   const links = mine ? [] : linksIn(bubble.text);
 
+  const hold = () => {
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    onHold();
+  };
   const body = (
-    <View
-      style={{
+    <Pressable
+      onLongPress={hold}
+      delayLongPress={280}
+      accessibilityHint="Hold for what you can do with it"
+      accessibilityActions={[{ name: "longpress", label: "Message options" }]}
+      onAccessibilityAction={(e) => {
+        if (e.nativeEvent.actionName === "longpress") hold();
+      }}
+      style={({ pressed }) => ({
+        opacity: pressed ? 0.85 : 1,
         maxWidth: mine ? "82%" : "100%",
         flexShrink: 1,
         backgroundColor: mine ? c.accent : c.backgroundElement,
@@ -614,12 +717,11 @@ function BubbleView({ bubble, first, last }: { bubble: Bubble; first: boolean; l
         borderBottomRightRadius: mine && last ? TIGHT : mine ? TIGHT : R,
         paddingHorizontal: space.md + 2,
         paddingVertical: space.sm + 2,
-      }}
+      })}
     >
-      {/* Their own words exactly as typed; ours with the formatting it asked for. */}
+      {/* Their own words exactly as typed; ours with the formatting it asked for. Holding either opens its menu, which has Copy in it. */}
       {mine ? (
-        // Selectable, so a long press offers Copy: their own words, to reuse or send on.
-        <Text variant="body" tone="onTint" selectable>
+        <Text variant="body" tone="onTint">
           {bubble.text}
         </Text>
       ) : (
@@ -640,7 +742,7 @@ function BubbleView({ bubble, first, last }: { bubble: Bubble; first: boolean; l
           ))}
         </View>
       ) : null}
-    </View>
+    </Pressable>
   );
 
   const row = (

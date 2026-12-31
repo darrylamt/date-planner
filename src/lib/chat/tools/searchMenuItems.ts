@@ -1,4 +1,4 @@
-import { noteMiss, NOTED } from "./shared";
+import { areaAsked, noteMiss, NOTED } from "./shared";
 import { z } from "zod";
 import { VENUE_SELECT } from "../../venueColumns";
 import type { MenuItem, Venue } from "../../types";
@@ -153,13 +153,7 @@ export const searchMenuItems: ChatTool<SearchMenuItemsArgs> = {
       };
     });
 
-    if (args.areas?.length) {
-      const wanted = args.areas.map((a) => a.trim().toLowerCase()).filter(Boolean);
-      rows = rows.filter((r) => {
-        const name = r.area.toLowerCase();
-        return wanted.some((w) => name === w || name.includes(w) || w.includes(name));
-      });
-    }
+    if (args.areas?.length) rows = rows.filter((r) => areaAsked(r.area, args.areas!));
 
     rows = rows
       .filter((r) => r.items.length)

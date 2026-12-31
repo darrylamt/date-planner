@@ -1,3 +1,4 @@
+import { randomUUID } from "crypto";
 import { z } from "zod";
 import { allow, clientIp, rateKey } from "@/lib/rateLimit";
 import { recordUsage } from "@/lib/aiUsage";
@@ -5,7 +6,7 @@ import { createServiceClient } from "@/lib/supabase/server";
 import { consumeMessage, refundMessage } from "@/lib/entitlements";
 import { alertOutOfCredit } from "@/lib/outage";
 import { buildToolContext } from "@/lib/chat/tools";
-import { getProvider, type ChatTurn, type ModelUsage } from "@/lib/chat/model";
+import { MAX_HISTORY_TURNS, getProvider, type ChatTurn, type ModelUsage } from "@/lib/chat/model";
 import { SYSTEM, CONTEXT_PREFIX } from "@/lib/chat/system";
 import { centresForChat, openingFor } from "@/lib/chat/opening";
 import { runChat } from "@/lib/chat/run";
@@ -31,7 +32,7 @@ const bodySchema = z.object({
   conversation_id: z.string().uuid().optional(),
   /** The app is dressed for a season: its dates, or a preview from Profile. */
   season: z.enum(["halloween", "christmas"]).optional(),
-  /** 2: the app draws guide facts as cards (13 Nov 2026). */
+  /** 2: the app draws guide facts as cards (13 Nov 2026). 3: and a list of what is on (31 Dec 2026). */
   cards: z.number().int().min(1).max(9).optional(),
   /** 1: the app can draw a "Share my location" button for [[share_location]] (19 Dec 2026). */
   asks_location: z.number().int().min(1).max(9).optional(),
@@ -175,15 +176,17 @@ export async function POST(req: Request) {
       send({ type: "conversation", id: conversationId, remaining: spend.remaining, tier: spend.tier });
 
       try {
-        for await (const event of runChat({ provider, system: SYSTEM, history, userContent, ctx, factCards: (body.cards ?? 1) >= 2 })) {
+        for await (const event of runChat({ provider, system: SYSTEM, history, userContent, ctx, factCards: (body.cards ?? 1) >= 2, lists: (body.cards ?? 1) >= 3 })) {
           if (event.type === "done") {
             // What the person typed, not the context line it was sent with.
             const [first, ...rest] = event.turns;
             const said: ChatTurn[] =
               first?.role === "user" ? [{ role: "user", content: [{ type: "text", text: body.message }] }, ...rest] : event.turns;
             const turns = said.map((t) => (t.role === "assistant" ? { ...t, content: t.content.map((b) => (b.type === "text" ? { ...b, text: tidy(b.text) } : b)) } : t));
-            await persist(admin, conversationId, turns, event.usage);
-            send({ type: "done" });
+            const ids = await persist(admin, conversationId, turns, event.usage);
+            // Which stored messages the question and its answer became, so either can be pinned straight away.
+            const answer = turns.map((t) => t.role === "assistant" && t.content.some((b) => b.type === "text" && b.text.trim())).lastIndexOf(true);
+            send({ type: "done", ...(ids ? { asked: ids[0], answered: ids[answer] } : {}) });
             continue;
           }
           if (event.type === "error") {
@@ -284,14 +287,19 @@ async function loadHistory(
    * now(), so created_at could not separate the assistant turn from the
    * tool_result turn answering it. Tied sort keys come back in whatever order
    * the scan produced, and a shuffled replay is a 400.
+   *
+   * The newest only, as many as the model is ever sent (trimHistory). A long
+   * conversation was read whole for every question, and each list of what is
+   * on adds 12 to 25 KB to it (31 Dec 2026).
    */
   const { data } = await admin
     .from("messages")
     .select("role,content")
     .eq("conversation_id", conversationId)
-    .order("seq", { ascending: true });
+    .order("seq", { ascending: false })
+    .limit(MAX_HISTORY_TURNS);
 
-  return ((data ?? []) as { role: "user" | "assistant"; content: ChatTurn["content"] }[]).map((m) => ({
+  return ((data ?? []) as { role: "user" | "assistant"; content: ChatTurn["content"] }[]).reverse().map((m) => ({
     role: m.role,
     // Older builds saved the context line into the message; today's arrives fresh.
     // Cards are for the app (cards.ts); the model never sees them.
@@ -309,13 +317,15 @@ async function loadHistory(
  * both or the model is answering about a call it cannot see. Usage is attached
  * to the assistant turns that incurred it, which is the only way to find out
  * later what a conversation actually cost and whether the prefix cached.
+ *
+ * Gives back the stored messages' ids, one for each turn, or null if they were not saved.
  */
 async function persist(
   admin: ReturnType<typeof createServiceClient>,
   conversationId: string,
   turns: ChatTurn[],
   usage: ModelUsage[]
-): Promise<void> {
+): Promise<string[] | null> {
   /*
    * The same numbers, in the two places that each answer a different question.
    *
@@ -340,6 +350,7 @@ async function persist(
 
   let spent = 0;
   const rows = turns.map((turn) => ({
+    id: randomUUID() as string,
     conversation_id: conversationId,
     role: turn.role,
     content: turn.content,
@@ -348,4 +359,5 @@ async function persist(
 
   const { error } = await admin.from("messages").insert(rows);
   if (error) console.error("could not save the exchange", error);
+  return error ? null : rows.map((r) => r.id);
 }

@@ -10,7 +10,7 @@ import { estimateBudget } from "./estimateBudget";
 import { buildPlan, planFrom } from "./buildPlan";
 import { listPastOutings } from "./pastOutings";
 import { requestReservation } from "./requestReservation";
-import { searchEvents } from "./searchEvents";
+import { listFrom, searchEvents } from "./searchEvents";
 import { searchFilms } from "./searchFilms";
 import { ghanaGuide } from "./ghanaGuide";
 
@@ -39,7 +39,7 @@ export const CHAT_TOOLS: ChatTool<never>[] = [
 
 const BY_NAME = new Map<string, ChatTool<never>>(CHAT_TOOLS.map((t) => [t.name, t]));
 
-export { todayInAccra, planFrom };
+export { todayInAccra, planFrom, listFrom };
 export type { ChatTool, ToolContext };
 
 /**

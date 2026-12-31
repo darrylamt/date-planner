@@ -29,7 +29,8 @@ import { stoppedFor } from "@/lib/screenWords";
 /*
  * What a group says (0123).
  *
- * GET     ?before=<id>  an older page;  ?after=<id>  what a phone missed while it was away
+ * GET     ?before=<id>  an older page, or with &far=1 a bigger one, on the way back to
+ *                       something pinned;  ?after=<id>  what a phone missed while it was away
  * POST    { client_id, body, reply_to?, venue_id? | event_id? | film_slug? }. "@Duro" in it asks Duro
  * DELETE  ?message=<id>  take it back: your own, or anybody's if you run the group
  *
@@ -47,18 +48,19 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
   const before = Number(q.get("before") ?? 0);
   const after = Number(q.get("after") ?? 0);
   if (!Number.isSafeInteger(before) || !Number.isSafeInteger(after) || before < 0 || after < 0) return no(400, "Which messages?");
+  const size = q.get("far") === "1" ? 200 : PAGE;
   const db = createFreshServiceClient();
   const [seat, hidden] = await Promise.all([seatIn(db, params.id, me), blockedBy(db, me)]);
   if (!seat) return notInRoom();
 
   let query = db.from("room_messages").select(MESSAGE_COLUMNS).eq("room_id", seat.room.id);
   if (after) query = query.gt("id", after).order("id", { ascending: true }).limit(200);
-  else query = (before ? query.lt("id", before) : query).order("id", { ascending: false }).limit(PAGE + 1);
+  else query = (before ? query.lt("id", before) : query).order("id", { ascending: false }).limit(size + 1);
   const { data, error } = await query;
   if (error) return no(500, "Those messages didn't load. Try again.");
   const rows = (data ?? []) as unknown as MessageRow[];
-  const more = after ? rows.length === 200 : rows.length > PAGE;
-  const page = after ? rows : rows.slice(0, PAGE).reverse();
+  const more = after ? rows.length === 200 : rows.length > size;
+  const page = after ? rows : rows.slice(0, size).reverse();
   const shown = page.filter((m) => !m.user_id || !hidden.has(m.user_id));
   const people = await peopleOf(db, shown.flatMap((m) => m.user_id ?? []));
   // `from`: where this page starts, so one made wholly of somebody blocked can still be scrolled past.

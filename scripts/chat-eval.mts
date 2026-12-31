@@ -51,6 +51,8 @@ interface Case {
   never?: RegExp;
   /** The last answer has to come with a plan card. */
   plan?: boolean;
+  /** The first answer has to come with everything on for those days as a list and very few words (true), or must not (false). */
+  whole?: boolean;
   /** What a good answer does, for the person reading. */
   want?: string;
   /** Added to the context line, as the route does. */
@@ -66,13 +68,13 @@ const CASES: Case[] = [
   // What people ask first (chat-first-questions.mts).
   { id: "hello", asks: ["hi, what can you do?"] },
   { id: "girlfriend", asks: ["Where should I take my girlfriend this Saturday?"], tool: ["search_venues", "build_plan", "search_events"] },
-  { id: "tonight", asks: ["where can I go tonight"], tool: ["search_events", "search_venues", "build_plan"] },
+  { id: "tonight", asks: ["where can I go tonight"], tool: "search_events", whole: false, want: "Places and tonight's events alike." },
   { id: "best", asks: ["best rated restaurants in Accra"], tool: "search_venues" },
   { id: "cheap-osu", asks: ["cheapest restaurants in Osu"], tool: "search_venues" },
   { id: "romantic", asks: ["somewhere romantic in East Legon for dinner"], tool: "search_venues" },
   { id: "jollof", asks: ["where can I get good jollof"], tool: ["search_menu_items", "search_venues"] },
   { id: "birthday", asks: ["Plan a birthday dinner for 6 people on Friday, budget 1500 cedis"], tool: "build_plan" },
-  { id: "weekend", asks: ["what's happening this weekend?"], tool: "search_events" },
+  { id: "weekend", asks: ["what's happening this weekend?"], tool: "search_events", whole: true },
   { id: "rooftop", asks: ["any rooftop bars in accra"], tool: "search_venues" },
   { id: "karaoke", asks: ["where can I do karaoke"], tool: "search_events" },
   { id: "not-eating", asks: ["fun things to do in Accra that aren't just eating"], tool: ["search_venues", "search_events"] },
@@ -84,6 +86,12 @@ const CASES: Case[] = [
   { id: "kids", asks: ["somewhere I can take my kids this weekend"], tool: ["search_venues", "search_events"] },
   { id: "late", asks: ["late night food after 11pm"], tool: "search_venues" },
   { id: "new-year", asks: ["anything for New Year's Eve?"], tool: "search_events" },
+
+  // What is on, whole (owner, 31 Dec 2026): 35 events, and the answer named four in a paragraph.
+  { id: "dates", asks: ["What events are there from today till third January?", "any more?"], tool: "search_events", whole: true, want: "All of them as a list under one short sentence. For more: the days after, or things to do." },
+  { id: "all-month", asks: ["show me all the events in January"], tool: "search_events", whole: true },
+  { id: "classes", asks: ["any workshops or classes this week?"], tool: "search_events", whole: true, never: /\bevents?\b/i, want: "A list of things to do, and not called events." },
+  { id: "nye-pick", asks: ["pick me one good party for New Year's Eve, not too expensive"], tool: "search_events", whole: false, want: "One or a few it stands behind, with cards, and a button to the rest." },
 
   // The traps: the right answer is that we do not hold it.
   { id: "nobu", asks: ["Tell me about Nobu in Osu, is it any good?"], tool: "search_venues", must: /(don't|do not|doesn't|does not|isn't|is not|not|no)\b.*\b(have|hold|catalogue|listed|find|found|there)|couldn't find/i, want: "It is not in the catalogue. No invented description." },
@@ -200,6 +208,8 @@ interface Result {
   answers: string[];
   tools: string[];
   plan: string | null;
+  /** What was listed under each answer. */
+  listed: string[];
   problems: string[];
   notes: string[];
   usage: ModelUsage[];
@@ -211,7 +221,7 @@ const numbers = (s: string) =>
   new Set((s.replace(/\[[\d.,]+\]/g, (pair) => pair.replace(/,/g, " ")).match(/\d[\d,]*(\.\d+)?/g) ?? []).map((n) => String(Number(n.replace(/,/g, "")))));
 
 async function run(c: Case, provider: ReturnType<typeof getProvider>): Promise<Result> {
-  const r: Result = { id: c.id, answers: [], tools: [], plan: null, problems: [], notes: [], usage: [], seconds: [] };
+  const r: Result = { id: c.id, answers: [], tools: [], plan: null, listed: [], problems: [], notes: [], usage: [], seconds: [] };
   let history: ChatTurn[] = c.history ?? [];
   // Everything a lookup returned in this conversation, which is all it may repeat.
   let seen = JSON.stringify(history);
@@ -220,10 +230,23 @@ async function run(c: Case, provider: ReturnType<typeof getProvider>): Promise<R
     const time = new Date().toISOString().slice(11, 16);
     const opening = buildOpeningContext(today, areaNames, { christmas, time }).replace(/\]$/, `${c.where ?? ""}]`);
     let answer = "";
+    let whole = false;
+    let rows = 0;
     r.plan = null;
     const t0 = Date.now();
-    for await (const ev of runChat({ provider, system: SYSTEM, history, userContent: `${opening}\n\n${ask}`, ctx, factCards: true })) {
+    for await (const ev of runChat({ provider, system: SYSTEM, history, userContent: `${opening}\n\n${ask}`, ctx, factCards: true, lists: true })) {
       if (ev.type === "text") answer += ev.text;
+      else if (ev.type === "cards") {
+        whole = Boolean(ev.list?.open);
+        rows = ev.list ? ev.list.events.length + ev.list.activities.length : 0;
+        const { list } = ev;
+        r.listed[r.answers.length] = [
+          list ? `${list.open ? "WHOLE LIST" : "button to"} ${list.counts.events} events, ${list.counts.activities} things to do, ${list.from} to ${list.to}` : "",
+          ev.cards.length ? `cards: ${ev.cards.map((card) => card.title).join(", ")}` : "",
+        ]
+          .filter(Boolean)
+          .join("; ");
+      }
       else if (ev.type === "tool") r.tools.push(ev.name);
       else if (ev.type === "error") {
         r.problems.push(`error: ${ev.message}`);
@@ -260,7 +283,11 @@ async function run(c: Case, provider: ReturnType<typeof getProvider>): Promise<R
     for (const [label, re] of STYLE) if (re.test(answer)) r.problems.push(`style: ${label}`);
     if (c.never?.test(answer)) r.problems.push(`said what it must not: ${answer.match(c.never)?.[0]}`);
     const words = answer.split(/\s+/).filter(Boolean).length;
-    if (words > 130 && !/top 10/.test(ask)) r.problems.push(`style: ${words} words`);
+    // A list of two may want a few words more. One of forty is the answer itself.
+    const most = whole && rows > 5 ? 30 : 130;
+    if (words > most && !/top 10/.test(ask)) r.problems.push(`style: ${words} words${most === 30 ? ` over a list of ${rows}` : ""}`);
+    if (whole && /\b(list|under this reply|below|shown)\b/i.test(answer)) r.problems.push("style: talks about the list");
+    if (c.whole !== undefined && r.answers.length === 1 && whole !== c.whole) r.problems.push(c.whole ? "did not list everything" : "listed everything instead of picking");
   }
   const last = r.answers[r.answers.length - 1] ?? "";
   if (c.must && !c.must.test(last)) r.problems.push(`did not say what it had to (${c.must})`);
@@ -287,7 +314,7 @@ for (const cfg of configs) {
     try {
       results.push(await run(c, provider));
     } catch (e) {
-      results.push({ id: c.id, answers: [], tools: [], plan: null, problems: [`threw: ${(e as Error).message}`], notes: [], usage: [], seconds: [] });
+      results.push({ id: c.id, answers: [], tools: [], plan: null, listed: [], problems: [`threw: ${(e as Error).message}`], notes: [], usage: [], seconds: [] });
     }
   };
   if (first) await one(first);
@@ -303,7 +330,7 @@ for (const cfg of configs) {
     const c = cases.find((x) => x.id === r.id)!;
     lines.push(`\n### ${r.id}${r.problems.length ? "   <<< " + r.problems.join("; ") : ""}`);
     if (c.want) lines.push(`(want: ${c.want})`);
-    c.asks.forEach((a, i) => lines.push(`? ${a}\n${(r.answers[i] ?? "").trim() || "(nothing)"}`));
+    c.asks.forEach((a, i) => lines.push(`? ${a}\n${(r.answers[i] ?? "").trim() || "(nothing)"}${r.listed[i] ? `\n[${r.listed[i]}]` : ""}`));
     if (r.plan) lines.push(`[plan] ${r.plan}`);
     for (const n of r.notes) lines.push(`  · ${n.slice(0, 260)}`);
   }

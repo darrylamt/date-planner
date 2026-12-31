@@ -12,11 +12,13 @@ import {
   messagesBefore,
   newId,
   say,
+  setPin,
   takeBack,
   votePoll,
   type Answer,
   type MessageMeta,
   type Person,
+  type Pin,
   type RoomDetails,
   type RoomMessage,
   type RoomPage,
@@ -85,6 +87,8 @@ interface Room {
   sending: Promise<unknown>;
   /** The first read, which anything else waits for. */
   opening: Promise<void> | null;
+  /** An older page on its way. */
+  older: Promise<void> | null;
   /** Which tap each vote is on, so an answer to an earlier one is ignored. */
   votes: Map<number, number>;
   all: () => Promise<void>;
@@ -142,6 +146,7 @@ function roomOf(id: string): Room {
     beats: 0,
     sending: Promise.resolve(),
     opening: null,
+    older: null,
     votes: new Map<number, number>(),
   } as unknown as Room;
   room.all = oneAtATime(() => readAll(room));
@@ -213,7 +218,15 @@ function patch(room: Room, id: number, change: (m: RoomMessage) => RoomMessage) 
 
 function drop(room: Room, id: number) {
   room.dropped.add(id);
-  if (room.state.messages.some((m) => m.id === id)) set(room, { messages: room.state.messages.filter((m) => m.id !== id) });
+  const { messages, details } = room.state;
+  if (messages.some((m) => m.id === id)) set(room, { messages: messages.filter((m) => m.id !== id) });
+  // A pin comes off with the note that says so, and with the message it is on.
+  if (details?.pins?.some((p) => p.id === id || p.message.id === id)) putPins(room, details.pins);
+}
+
+/** What is pinned now, less anything that has gone since it was read. */
+function putPins(room: Room, pins: Pin[] | undefined) {
+  if (room.state.details) set(room, { details: { ...room.state.details, pins: pins?.filter((p) => !room.dropped.has(p.id) && !room.dropped.has(p.message.id)) } });
 }
 
 const byId = (people: Person[]) => Object.fromEntries(people.map((p) => [p.id, { id: p.id, name: p.name, photo: p.photo }]));
@@ -251,12 +264,14 @@ async function readAll(room: Room) {
   const { messages: _m, more: _more, from: _from, ...details } = r;
   room.readTo = Math.max(room.readTo, r.me.read);
   set(room, { status: "ready", why: null, details, ...takePage(room, r, since), known: { ...room.state.known, ...byId([...r.left, ...r.people]) } });
+  if (r.pins?.length) putPins(room, r.pins);
 }
 
 async function readBrief(room: Room) {
   const r = await fetchRoomBrief(room.id);
   if (!r.ok) return refused(room, r);
   set(room, { details: r, known: { ...room.state.known, ...byId([...r.left, ...r.people]) } });
+  if (r.pins?.length) putPins(room, r.pins);
 }
 
 /** What was said since the newest message held. */
@@ -284,12 +299,11 @@ function briefSoon(room: Room) {
   );
 }
 
-export async function loadOlder(id: string) {
-  const room = roomOf(id);
-  const { more, from, loadingMore } = room.state;
-  if (!more || !from || loadingMore) return;
+async function readOlder(room: Room, far: boolean) {
+  const { more, from } = room.state;
+  if (!more || !from) return;
   set(room, { loadingMore: true });
-  const r = await messagesBefore(id, from);
+  const r = await messagesBefore(room.id, from, far);
   // Read afresh meanwhile, from somewhere else: this page would leave a hole.
   if (!r.ok || room.state.from !== from) return set(room, { loadingMore: false });
   const held = new Set(room.state.messages.map((m) => m.id));
@@ -300,6 +314,30 @@ export async function loadOlder(id: string) {
     from: r.from ?? from,
     known: { ...room.state.known, ...byId(r.people) },
   });
+}
+
+/** The page before what is held. Asked for while one is on its way, it is that one. */
+function older(room: Room, far = false): Promise<void> {
+  room.older ??= readOlder(room, far)
+    .catch(() => undefined)
+    .finally(() => {
+      room.older = null;
+    });
+  return room.older;
+}
+export const loadOlder = (id: string) => older(roomOf(id));
+
+/** Read back as far as one message, so it can be gone to. What to say when it cannot be; null when it is there. */
+export async function reachBack(id: string, message: number): Promise<string | null> {
+  const room = roomOf(id);
+  for (let page = 0; page < 25; page++) {
+    const { messages, more, from } = room.state;
+    if (messages.some((m) => m.id === message)) return null;
+    if (!more || !from || from <= message) return "That message isn't here any more.";
+    await older(room, true);
+    if (room.state.from === from) return "That didn't load. Try again.";
+  }
+  return "That's too far back to go to.";
 }
 
 /* ── the live line ────────────────────────────────────────────────────── */
@@ -333,6 +371,8 @@ function pickUp(room: Room) {
       const held = room.state.messages.find((x) => x.id === m.id);
       // Only what changed may be in it, so it is laid over what is held.
       if (held) put(room, [{ ...held, ...m, body: m.body ?? held.body, meta: m.meta ?? held.meta } as RoomMessage]);
+      // Pinned from further back than is held: it may have been taken away.
+      else if (room.state.details?.pins?.some((p) => p.message.id === m.id)) briefSoon(room);
       else if (m.id > newestIn(room.state.messages)) void room.after();
     })
     // Not filtered, because a deletion says only which one: any that are not held here are nothing to do with this group.
@@ -531,6 +571,25 @@ export async function vote(id: string, message: RoomMessage, options: number[]):
     patch(room, message.id, (m) => ({ ...m, meta: { ...m.meta, votes: message.meta.votes } }));
     void room.all();
   }
+  return r;
+}
+
+/** Keep a message at the top of the chat for everybody, or stop. Shown at once; put back if it did not save. */
+export async function pinMessage(id: string, message: RoomMessage, on: boolean): Promise<Answer<{ pins: Pin[] }>> {
+  const room = roomOf(id);
+  const before = room.state.details?.pins ?? [];
+  const others = before.filter((p) => p.message.id !== message.id);
+  // Its note is not written yet, so it has no number.
+  putPins(room, on ? [{ id: 0, message }, ...others] : others);
+  const r = await setPin(id, message.id, on);
+  if (!r.ok) {
+    putPins(room, before);
+    return r;
+  }
+  // The notes of whatever came off go too, where nothing live will say so.
+  for (const p of before) if (!r.pins.some((now) => now.id === p.id)) drop(room, p.id);
+  putPins(room, r.pins);
+  if (!room.live) void room.after();
   return r;
 }
 

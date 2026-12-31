@@ -1,5 +1,5 @@
 import { supabase } from "./supabase";
-import type { ChatCard, Itinerary, PlanInputs } from "./types";
+import type { ChatCard, ChatList, Itinerary, PlanInputs } from "./types";
 import { nativeOptional } from "./nativeOptional";
 
 /**
@@ -44,10 +44,11 @@ export type ChatEvent =
   | { type: "tool"; name: string; label: string }
   /** A real itinerary, sent beside the prose so the card is never retyped. */
   | { type: "plan"; itinerary: Itinerary; inputs: PlanInputs }
-  /** The places, events and films the reply named, as cards under it. */
-  | { type: "cards"; cards: ChatCard[] }
+  /** The places, events and films the reply named, as cards under it, and everything on for the days asked about. */
+  | { type: "cards"; cards: ChatCard[]; list?: ChatList }
   | { type: "text"; text: string }
-  | { type: "done" }
+  /** Which stored messages the question and its answer became. */
+  | { type: "done"; asked?: string; answered?: string }
   | { type: "error"; message: string };
 
 /** Thrown so the screen can show a paywall rather than an error. */
@@ -98,7 +99,8 @@ export async function* streamChat(opts: {
       ...(deviceId ? { "x-duro-device": deviceId } : {}),
     },
     body: JSON.stringify({
-      cards: 2,
+      // 3: this build draws a list of what is on (EventsList). 2 was guide facts as cards.
+      cards: 3,
       // This build draws a "Share my location" button where a reply asks for one (SHARE_LOCATION).
       asks_location: 1,
       message: opts.message,
@@ -164,7 +166,7 @@ function parseEvents(buffer: string): { events: ChatEvent[]; rest: string } {
 export interface StoredMessage {
   id: string;
   role: "user" | "assistant";
-  content: { type: string; text?: string; cards?: ChatCard[] }[];
+  content: { type: string; text?: string; cards?: ChatCard[]; list?: ChatList; pinned?: string }[];
   created_at: string;
 }
 
@@ -177,16 +179,16 @@ export interface StoredMessage {
  * the model needed, not what the person said.
  */
 export async function fetchConversation(conversationId: string): Promise<
-  { role: "user" | "assistant"; text: string; at: string; cards?: ChatCard[] }[]
+  { id: string; role: "user" | "assistant"; text: string; at: string; cards?: ChatCard[]; list?: ChatList; pinned: string | null }[]
 > {
-  const { data } = await supabase
-    .from("messages")
-    .select("id, role, content, created_at")
-    .eq("conversation_id", conversationId)
-    .order("created_at", { ascending: true });
+  // A question and its answer are stored at the same moment, so only seq says which came first (0051).
+  const inOrder = (column: "seq" | "created_at") => supabase.from("messages").select("id, role, content, created_at").eq("conversation_id", conversationId).order(column, { ascending: true });
+  let { data, error } = await inOrder("seq");
+  if (error) ({ data } = await inOrder("created_at"));
 
   return ((data ?? []) as StoredMessage[])
     .map((m) => ({
+      id: m.id,
       role: m.role,
       at: m.created_at,
       text: (m.content ?? [])
@@ -195,8 +197,27 @@ export async function fetchConversation(conversationId: string): Promise<
         .join(""),
       // The cards that went with the reply, kept on it by the server (chat/cards.ts).
       cards: (m.content ?? []).flatMap((b) => (b.type === "cards" && Array.isArray(b.cards) ? b.cards : [])),
+      list: (m.content ?? []).find((b) => b.type === "cards" && b.list)?.list,
+      pinned: (m.content ?? []).find((b) => b.pinned)?.pinned ?? null,
     }))
     .filter((m) => m.text.trim().length > 0);
+}
+
+/** Keep one of their messages at the top of the chat, or stop. What to say when it did not save; null when it did. */
+export async function pinChatMessage(id: string, on: boolean): Promise<string | null> {
+  try {
+    const { data } = await supabase.auth.getSession();
+    const res = await fetch(`${BASE}/api/chat/pins`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${data.session?.access_token ?? ""}` },
+      body: JSON.stringify({ message: id, on }),
+    });
+    if (res.ok) return null;
+    const said = (await res.json().catch(() => null)) as { message?: string } | null;
+    return said?.message ?? "That didn't save. Try again.";
+  } catch {
+    return "We couldn't reach Duro!. Check your connection and try again.";
+  }
 }
 
 /** The most recent thread, so the tab reopens where it was left. */

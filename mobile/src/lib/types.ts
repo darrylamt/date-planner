@@ -891,6 +891,48 @@ export interface ChatCard {
   phones?: string[];
 }
 
+/**
+ * One line of a list of what is on (ChatList): a night on its day, or
+ * something to do on the first day it can be done.
+ */
+export interface ChatListRow {
+  /** Its own page in the app. Null for a venue's weekly night, which opens the venue. */
+  id: string | null;
+  title: string;
+  /** YYYY-MM-DD. */
+  date: string;
+  /** HH:MM. Null when no time is on file. */
+  start: string | null;
+  /** The place and its area: "Bella Dolce Vita, Osu". */
+  where: string | null;
+  /** Cedis a person. 0 is free, null is not recorded. */
+  price: number | null;
+  image: string | null;
+  /** When it is on, for what is on more than the one day: "Every Thursday", "Most days", "From Sat 2 Jan". */
+  note?: string;
+  /** "Ladies only" or "Men only": a night nobody else can come to. */
+  who?: string;
+  venue_id?: string;
+}
+
+/**
+ * Everything on for the days somebody asked Durobot about, which the app
+ * draws under the reply as a list by day (chat/eventList.ts, 31 Dec 2026).
+ */
+export interface ChatList {
+  /** The days asked about, first and last: YYYY-MM-DD. */
+  from: string;
+  to: string;
+  /** They asked what is on, so it is shown whole. Otherwise it waits behind a button, under the few Durobot suggested. */
+  open: boolean;
+  /** How many different things each kind holds. One on three days is three rows and counts once. */
+  counts: { events: number; activities: number };
+  /** Nights of their own and venues' weekly nights, by day. */
+  events: ChatListRow[];
+  /** Classes, tours and the rest: once each, on the first of their days. */
+  activities: ChatListRow[];
+}
+
 export interface PriceConfidence {
   /** True when every stop was priced from a menu or a stated rate. */
   exact: boolean;

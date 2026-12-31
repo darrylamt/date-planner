@@ -7,6 +7,7 @@ import { tidyName } from "../nudges";
 import { fold } from "../fold";
 import { createCatalogClient } from "../supabase/server";
 import { VENUE_SELECT } from "../venueColumns";
+import { clock } from "./eventList";
 import { describePrice, menusFor } from "./tools/shared";
 
 /*
@@ -117,13 +118,6 @@ export function cardCandidates(tool: string, content: unknown): Candidate[] {
   return out;
 }
 
-/** "19:30" as "7:30pm". */
-function clock(hhmm: string): string {
-  const [h, m] = hhmm.split(":").map(Number);
-  if (!Number.isFinite(h)) return hhmm;
-  return `${h % 12 || 12}${m ? `:${String(m).padStart(2, "0")}` : ""}${h < 12 ? "am" : "pm"}`;
-}
-
 /** The ways a name is written in a reply: whole, or without "- Osu" or "(main branch)". */
 function namesOf(name: string): string[] {
   const whole = fold(name).replace(/\s+/g, " ").trim();
@@ -192,18 +186,48 @@ export function factCard(f: Fact): ChatCard {
 const keyOf = (c: Candidate) => (c.kind === "venue" ? c.id : c.kind === "night" ? `night:${c.venueId}` : `${c.kind}:${c.title.toLowerCase()}`);
 const nameOf = (c: Candidate) => (c.kind === "venue" ? c.name : c.kind === "night" ? c.venue : c.kind === "fact" ? c.title : c.title);
 
-/** The candidates the reply names, in the order it names them. */
-export function namedIn(text: string, all: Candidate[]): Candidate[] {
+/**
+ * The candidates the reply names, in the order it names them.
+ *
+ * `whole` is a reply over a whole list of what is on. There an event counts
+ * only when it is picked out in bold: "cocktail classes" is not the Cocktail
+ * Class.
+ */
+export function namedIn(text: string, all: Candidate[], whole = false): Candidate[] {
   const candidates = all.filter((c) => c.kind !== "fact");
+  const bold = fold([...text.matchAll(/\*\*([^*\n]+)\*\*/g)].map((m) => m[1]).join(" | "));
   // Accents aside, so a reply that writes "A La Lune" still finds "À La Lune".
   const said = fold(text).replace(/\*+/g, "");
   const found = new Map<string, { at: number; c: Candidate }>();
   for (const c of candidates) {
-    const at = Math.min(...namesOf(nameOf(c)).map((n) => said.indexOf(n)).filter((i) => i >= 0));
+    const onList = c.kind === "event" || c.kind === "night";
+    const at = Math.min(...namesOf(nameOf(c)).filter((n) => !whole || !onList || bold.includes(n)).map((n) => said.indexOf(n)).filter((i) => i >= 0));
     if (!Number.isFinite(at)) continue;
     const key = keyOf(c);
     // An event and a weekly night at one venue both match its name: the event is the more particular.
     if (!found.has(key) || found.get(key)!.at > at) found.set(key, { at, c });
+  }
+  /*
+   * An event named by where it is: "**Front/Back** has an Amapiano night from
+   * 22:00" (31 Dec 2026). Its card is still the one they want. Not where the
+   * place was looked up for itself, and of two nights there, the one whose
+   * title the reply has more words of.
+   */
+  const lookedUp = new Set(candidates.flatMap((c) => (c.kind === "venue" ? [c.id] : [])));
+  const there = new Map<string, Extract<Candidate, { kind: "event" }>[]>();
+  for (const c of candidates) {
+    if (c.kind !== "event" || !c.venueId || lookedUp.has(c.venueId)) continue;
+    const events = there.get(c.venueId) ?? [];
+    // Two searches in one message bring the same night twice.
+    if (!events.some((e) => keyOf(e) === keyOf(c))) there.set(c.venueId, [...events, c]);
+  }
+  for (const events of there.values()) {
+    if (events.some((c) => found.has(keyOf(c)))) continue;
+    const at = Math.min(...namesOf(events[0].venue ?? "").filter((n) => bold.includes(n)).map((n) => said.indexOf(n)).filter((i) => i >= 0));
+    if (!Number.isFinite(at)) continue;
+    const told = (c: (typeof events)[number]) => fold(c.title).split(/[^a-z0-9]+/).filter((w) => w.length >= 5 && said.includes(w)).length;
+    const [first, second] = [...events].sort((a, b) => told(b) - told(a));
+    if (!second || told(first) > told(second)) found.set(keyOf(first), { at, c: first });
   }
   const ordered = [...found.values()].sort((a, b) => a.at - b.at).map((x) => x.c);
   // A venue already shown through its event is not shown again as a plain venue.

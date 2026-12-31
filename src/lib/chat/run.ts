@@ -1,6 +1,7 @@
-import { CHAT_TOOLS, planFrom, runTool, type ToolContext } from "./tools";
+import { CHAT_TOOLS, listFrom, planFrom, runTool, type ToolContext } from "./tools";
 import { buildCards, cardCandidates, factCard, namedIn, usedFacts } from "./cards";
-import type { ChatCard } from "../types";
+import { holdsMore, joinLists, listCards } from "./eventList";
+import type { ChatCard, ChatList } from "../types";
 import { isOutOfCredit } from "../outage";
 import {
   MAX_TOKENS,
@@ -40,8 +41,8 @@ export type ChatEvent =
    * assistant only has to say what it is.
    */
   | { type: "plan"; itinerary: unknown; inputs: unknown }
-  /** The places, events and films the reply names, as cards under it (cards.ts). */
-  | { type: "cards"; cards: ChatCard[] }
+  /** The places, events and films the reply names, as cards under it (cards.ts), and everything on for the days asked about (eventList.ts). */
+  | { type: "cards"; cards: ChatCard[]; list?: ChatList }
   | { type: "text"; text: string }
   | { type: "done"; turns: ChatTurn[]; usage: ModelUsage[] }
   /**
@@ -65,6 +66,9 @@ const TOOL_LABEL: Record<string, string> = {
   ghana_guide: "Checking the guide",
 };
 
+/** How much of a whole list an app gets as cards when it is from before lists: a row of them, swiped sideways. */
+const OLD_APP_CARDS = 20;
+
 export async function* runChat(opts: {
   provider: Provider;
   system: string;
@@ -75,6 +79,8 @@ export async function* runChat(opts: {
   ctx: ToolContext;
   /** The app draws guide facts as cards (it sent cards: 2). Older apps would show them as films. */
   factCards?: boolean;
+  /** The app draws a list of what is on (it sent cards: 3). Older apps get the start of it as cards. */
+  lists?: boolean;
 }): AsyncGenerator<ChatEvent> {
   const { provider, system, ctx } = opts;
 
@@ -95,6 +101,9 @@ export async function* runChat(opts: {
   let reservationLogged = false;
   // Everything this message's tools found that could be a card; the reply decides which are.
   const candidates: ReturnType<typeof cardCandidates> = [];
+  // And every event its searches matched, whether the reply names it or not.
+  const lists: ChatList[] = [];
+  let planned = false;
   for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
     let reply;
     try {
@@ -177,14 +186,27 @@ export async function* runChat(opts: {
      * kept on the reply (a "cards" block, which history strips before the
      * model reads it back), so they are there when the conversation reopens.
      */
-    if (text && candidates.length) {
+    if (text && (candidates.length || lists.length)) {
+      const found = joinLists(lists);
+      const asked = Boolean(found?.open);
+      const named = namedIn(text, candidates, asked);
+      const onList = (c: (typeof named)[number]) => c.kind === "event" || c.kind === "night";
+      // Under a whole list, an event gets a card of its own only where the reply is about one or two of them.
+      const picked = asked && named.filter(onList).length > 2 ? named.filter((c) => !onList(c)) : named;
       const cards = [
         ...(opts.factCards ? usedFacts(text, candidates).map(factCard) : []),
-        ...(await buildCards(ctx.catalog, namedIn(text, candidates)).catch(() => [] as ChatCard[])),
+        ...(await buildCards(ctx.catalog, picked).catch(() => [] as ChatCard[])),
       ];
-      if (cards.length) {
-        yield { type: "cards", cards };
-        assistantTurn.content = [...assistantTurn.content, { type: "cards", cards } as unknown as ChatBlock];
+      // Nothing twice: a list of two, both on cards already, is not drawn again. And where a plan was the answer, nothing more is offered.
+      const list = found && (asked || !planned) && holdsMore(found, cards) ? found : null;
+      if (list && asked && !opts.lists) {
+        const shown = new Set(cards.map((c) => c.event_id).filter(Boolean));
+        cards.push(...listCards(list, OLD_APP_CARDS).filter((c) => !c.event_id || !shown.has(c.event_id)));
+      }
+      const kept = { type: "cards" as const, cards, ...(list && opts.lists ? { list } : {}) };
+      if (cards.length || kept.list) {
+        yield kept;
+        assistantTurn.content = [...assistantTurn.content, kept as unknown as ChatBlock];
       }
     }
     if (!calls.length) {
@@ -233,6 +255,9 @@ export async function* runChat(opts: {
         // renders the card.
         const plan = planFrom(outcome.content);
         if (plan) plans.push(plan);
+        // What a search for events matched, all of it, goes the same way (eventList.ts).
+        const list = listFrom(outcome.content);
+        if (list) lists.push(list);
         if (!outcome.isError) candidates.push(...cardCandidates(call.name, outcome.content));
 
         results.push({
@@ -245,6 +270,7 @@ export async function* runChat(opts: {
     );
 
     for (const plan of plans) {
+      planned = true;
       yield { type: "plan", itinerary: plan.itinerary, inputs: plan.inputs };
     }
 

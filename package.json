@@ -29,6 +29,7 @@
     "chat:ask": "tsx scripts/chat-smoke.ts",
     "chat:first": "tsx scripts/chat-first-questions.mts",
     "chat:eval": "tsx scripts/chat-eval.mts",
+    "list:check": "tsx scripts/event-list-check.ts",
     "grant": "tsx scripts/grant-pro.ts",
     "planner:smoke": "tsx scripts/planner-smoke.ts",
     "contrast": "node scripts/contrast-audit.mjs",

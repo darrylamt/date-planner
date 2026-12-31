@@ -5,6 +5,7 @@ import { Text } from "../Text";
 import { Symbol } from "../Symbol";
 import { Rise } from "../motion";
 import { ChatCards, SentCard } from "../chat/ChatCards";
+import { EventsList, SeeAll } from "../chat/EventsList";
 import { ChatText } from "../chat/ChatText";
 import { FACE, TypingBubble } from "../chat/Typing";
 import { DurobotOrb } from "../redesign/DurobotOrb";
@@ -119,6 +120,8 @@ export interface RowProps {
   quoted: RoomMessage | null;
   /** Came in while the screen was open. */
   fresh: boolean;
+  /** Kept at the top of the chat. */
+  pinned: boolean;
   onLongPress: (m: RoomMessage) => void;
   onQuote: (id: number) => void;
   onVote: ((m: RoomMessage, options: number[]) => void) | null;
@@ -140,7 +143,7 @@ export const MessageRow = memo(function MessageRow(props: RowProps) {
   return rises ? <Rise distance={10}>{body}</Rise> : body;
 });
 
-function Row({ m, me, first, last, person, people, quoted, onLongPress, onQuote, onVote, onOpenPlan }: RowProps) {
+function Row({ m, me, first, last, person, people, quoted, pinned, onLongPress, onQuote, onVote, onOpenPlan }: RowProps) {
   const c = useTheme();
   const duro = byDuro(m);
   const mine = m.user_id === me && !duro;
@@ -150,8 +153,17 @@ function Row({ m, me, first, last, person, people, quoted, onLongPress, onQuote,
   };
 
   if (m.kind === "system") {
+    // "Kofi pinned a message" goes to the message.
+    const about = m.meta.message;
     return (
-      <Text variant="caption1" tone="tertiary" center style={{ marginVertical: space.sm, marginHorizontal: space.xl }}>
+      <Text
+        variant="caption1"
+        tone="tertiary"
+        center
+        onPress={about ? () => onQuote(about) : undefined}
+        accessibilityRole={about ? "button" : undefined}
+        style={{ marginVertical: space.sm, marginHorizontal: space.xl }}
+      >
         {m.body}
       </Text>
     );
@@ -207,7 +219,7 @@ function Row({ m, me, first, last, person, people, quoted, onLongPress, onQuote,
     content = m.body ? (
       <View style={{ gap: 3, alignSelf: "stretch", alignItems: "flex-start" }}>
         <Bubble mine={false} first={first} last={false} onLongPress={long} label={`${from}, ${clock(m.created_at)}. ${m.body}`}>
-          <ChatText text={m.body} tone="label" selectable={false} />
+          <ChatText text={m.body} tone="label" />
         </Bubble>
         {card}
       </View>
@@ -222,7 +234,7 @@ function Row({ m, me, first, last, person, people, quoted, onLongPress, onQuote,
         <Bubble mine={mine} first={first} last={last && !sent} onLongPress={long} label={`${mine ? "You" : from}, ${clock(m.created_at)}. ${inBrief(m)}`}>
           {quote}
           {m.kind === "duro" ? (
-            <ChatText text={m.body} tone={mine ? "onTint" : "label"} selectable={false} />
+            <ChatText text={m.body} tone={mine ? "onTint" : "label"} />
           ) : m.body ? (
             <Said text={m.body} tone={mine ? "onTint" : "label"} onLongPress={long} />
           ) : null}
@@ -239,6 +251,7 @@ function Row({ m, me, first, last, person, people, quoted, onLongPress, onQuote,
   }
 
   const cards = !hidden && m.kind !== "text" && m.meta.cards?.length ? m.meta.cards : null;
+  const list = !hidden && m.kind !== "text" ? m.meta.list : undefined;
   const wide = m.kind === "poll" || (m.kind === "plan" && m.meta.plan) ? undefined : "82%";
 
   return (
@@ -253,10 +266,14 @@ function Row({ m, me, first, last, person, people, quoted, onLongPress, onQuote,
         <View style={{ flexShrink: 1, maxWidth: wide, width: wide ? undefined : "100%", alignItems: mine ? "flex-end" : "flex-start" }}>{content}</View>
       </View>
       {cards ? <ChatCards cards={cards} inset={mine ? 0 : FACE + space.sm} /> : null}
-      {last ? (
-        <Text variant="caption2" tone="tertiary" style={{ marginTop: 3, marginLeft: mine ? 0 : FACE + space.sm + space.xs, alignSelf: mine ? "flex-end" : "flex-start" }}>
-          {clock(m.created_at)}
-        </Text>
+      {list ? list.open ? <EventsList list={list} whole={false} /> : <SeeAll list={list} inset={FACE + space.sm} /> : null}
+      {last || pinned ? (
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 3, marginTop: 3, marginLeft: mine ? 0 : FACE + space.sm + space.xs, alignSelf: mine ? "flex-end" : "flex-start" }}>
+          {pinned ? <Symbol name="pin.fill" size={9} color={c.textTertiary} /> : null}
+          <Text variant="caption2" tone="tertiary">
+            {clock(m.created_at)}
+          </Text>
+        </View>
       ) : null}
     </View>
   );

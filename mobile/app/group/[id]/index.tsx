@@ -9,6 +9,7 @@ import { Button } from "../../../src/components/Button";
 import { Toast } from "../../../src/components/Toast";
 import { AiConsentSheet } from "../../../src/components/AiConsentSheet";
 import { DayDivider } from "../../../src/components/chat/Typing";
+import { PinnedBar, Wash } from "../../../src/components/chat/PinnedBar";
 import { GroupMark } from "../../../src/components/groups/Face";
 import { MessageRow, NewHere, OutgoingRow, sameRun, whoSaid } from "../../../src/components/groups/MessageRow";
 import { NoGroup } from "../../../src/components/groups/NoGroup";
@@ -49,6 +50,8 @@ import {
   justArrived,
   loadOlder,
   markRead,
+  pinMessage,
+  reachBack,
   removeMessage,
   rereadDetails,
   sendAgain,
@@ -154,24 +157,70 @@ export default function GroupChat() {
     [messages, outbox, me]
   );
 
-  const toBottom = useCallback((animated = true) => {
-    list.current?.scrollToOffset({ offset: 0, animated });
-    setMissedBelow(0);
+  /*
+   * A jump to a message is aimed twice. The rows on the way are only measured
+   * as they are drawn, so a far one lands near it, and the second look puts it
+   * in the middle. Not once they have moved the list themselves.
+   */
+  const latest = useRef(items);
+  latest.current = items;
+  const second = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const letGo = useCallback(() => {
+    if (second.current) clearTimeout(second.current);
+    second.current = null;
   }, []);
+  useEffect(() => letGo, [letGo]);
+
+  const toBottom = useCallback(
+    (animated = true) => {
+      letGo();
+      list.current?.scrollToOffset({ offset: 0, animated });
+      setMissedBelow(0);
+    },
+    [letGo]
+  );
 
   /** Once what was just sent has its place in the list: scrolled any sooner, it lands above what it added. */
   const landed = useCallback(() => void setTimeout(() => toBottom(), 60), [toBottom]);
 
+  // Going to one message, a quoted or a pinned one. Whatever is older than what is held is read in first.
+  const [goingTo, setGoingTo] = useState<number | null>(null);
+  const [lit, setLit] = useState<{ id: number; at: number } | null>(null);
   const goTo = useCallback(
     (messageId: number) => {
-      const at = items.findIndex((x) => x.kind === "message" && x.m.id === messageId);
-      if (at < 0) {
-        void loadOlder(id);
-        return setToast("That's further back. Loading it now; tap again in a moment.");
-      }
-      list.current?.scrollToIndex({ index: at, animated: true, viewPosition: 0.5 });
+      setGoingTo(messageId);
+      void reachBack(id, messageId).then((why) => {
+        if (!why) return;
+        setGoingTo((g) => (g === messageId ? null : g));
+        setToast(why);
+      });
     },
-    [items, id]
+    [id]
+  );
+  useEffect(() => {
+    if (goingTo === null) return;
+    const index = items.findIndex((x) => x.kind === "message" && x.m.id === goingTo);
+    if (index < 0) return;
+    setGoingTo(null);
+    setLit({ id: goingTo, at: Date.now() });
+    list.current?.scrollToIndex({ index, animated: true, viewPosition: 0.5 });
+    letGo();
+    second.current = setTimeout(() => {
+      const now = latest.current.findIndex((x) => x.kind === "message" && x.m.id === goingTo);
+      if (now >= 0) list.current?.scrollToIndex({ index: now, animated: true, viewPosition: 0.5 });
+    }, 1000);
+  }, [goingTo, items, letGo]);
+
+  /* ── what is pinned ───────────────────────────────────────────────── */
+
+  // As the message is now, where it is held: it may have changed since the pins were read.
+  const pins = useMemo(() => (details?.pins ?? []).map((p) => byId.get(p.message.id) ?? p.message).filter((m) => m.status === "visible"), [details?.pins, byId]);
+  const pin = useCallback(
+    (m: RoomMessage, on: boolean) =>
+      void pinMessage(id, m, on).then((r) => {
+        if (!r.ok) setToast(r.message);
+      }),
+    [id]
   );
 
   /* ── what can be done with a message ──────────────────────────────── */
@@ -239,6 +288,13 @@ export default function GroupChat() {
               },
             ]
           : []),
+        ...(visible && canWrite
+          ? [
+              pins.some((p) => p.id === m.id)
+                ? { text: "Unpin", icon: "pin.slash.fill" as const, onPress: () => pin(m, false) }
+                : { text: "Pin", icon: "pin.fill" as const, onPress: () => pin(m, true) },
+            ]
+          : []),
         ...(visible && m.kind === "poll" && !m.meta.closed && canWrite && (mine || canRun)
           ? [
               {
@@ -286,7 +342,7 @@ export default function GroupChat() {
       // From under the finger that held it, with the words it is about.
       chooseAction({ title: mine ? "Your message" : byDuro(m) ? "Duro" : (known[m.user_id ?? ""]?.name ?? "Message"), message: visible ? inBrief(m) : undefined, from: "touch", actions });
     },
-    [canRun, canWrite, id, known, me, reply, report]
+    [canRun, canWrite, id, known, me, pin, pins, reply, report]
   );
 
   const onVote = useCallback(
@@ -367,6 +423,14 @@ export default function GroupChat() {
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: c.background }} behavior={Platform.OS === "ios" ? "padding" : undefined} keyboardVerticalOffset={insets.top + 44}>
       {header}
       {season === "christmas" ? <FestivePattern /> : null}
+      <PinnedBar
+        pins={pins.map((m) => ({ key: String(m.id), who: byDuro(m) ? "Duro" : m.user_id === me ? "You" : firstName(known[m.user_id ?? ""]?.name ?? "Someone"), text: inBrief(m) }))}
+        onOpen={(key) => goTo(Number(key))}
+        onHold={(key) => {
+          const m = pins.find((p) => String(p.id) === key);
+          if (m) menu(m);
+        }}
+      />
       <FlatList
         ref={list}
         style={{ flex: 1 }}
@@ -381,6 +445,7 @@ export default function GroupChat() {
         onEndReachedThreshold={0.6}
         onEndReached={() => void loadOlder(id)}
         scrollEventThrottle={64}
+        onScrollBeginDrag={letGo}
         onScroll={(e) => {
           const y = e.nativeEvent.contentOffset.y;
           const bottom = y < 90;
@@ -420,6 +485,7 @@ export default function GroupChat() {
           const isNew = m.id === newFrom;
           return (
             <View>
+              {lit?.id === m.id ? <Wash at={lit.at} /> : null}
               {newDay ? <DayDivider iso={m.created_at} /> : null}
               {isNew ? <NewHere /> : null}
               <MessageRow
@@ -431,6 +497,7 @@ export default function GroupChat() {
                 people={people}
                 quoted={m.reply_to ? (byId.get(m.reply_to) ?? null) : null}
                 fresh={justArrived(id, m.id)}
+                pinned={pins.some((p) => p.id === m.id)}
                 onLongPress={menu}
                 onQuote={goTo}
                 onVote={canWrite ? onVote : null}

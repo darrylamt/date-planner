@@ -35,6 +35,8 @@ export const REPORTS_TO_HIDE = 2;
 export const MESSAGE_MAX = 2000;
 /** Messages sent to a phone at a time. */
 export const PAGE = 50;
+/** Messages a group keeps at the top of its chat. One more takes the oldest one's place. */
+export const PINS = 5;
 /**
  * The group plan's entitlement in RevenueCat, spelled the same in the app
  * (mobile/src/lib/purchases.ts). It is not Pro's: the webhook keeps the two
@@ -214,10 +216,44 @@ export const roomLink = (code: string) => `${SITE_URL}/g/${code}`;
  *
  * `who` is everybody it names. A note is nobody's message, so deleting an
  * account would leave their name behind in it: forgetIn() finds it by this.
+ * `about` is the message it is about. True once it is there.
  */
-export async function note(db: SupabaseClient, roomId: string, body: string, event: string, who: string[] = []): Promise<void> {
-  const { error } = await db.from("room_messages").insert({ room_id: roomId, kind: "system", body: body.slice(0, 300), meta: { event, ...(who.length ? { who } : {}) } });
+export async function note(db: SupabaseClient, roomId: string, body: string, event: string, who: string[] = [], about?: number): Promise<boolean> {
+  const { error } = await db
+    .from("room_messages")
+    .insert({ room_id: roomId, kind: "system", body: body.slice(0, 300), meta: { event, ...(who.length ? { who } : {}), ...(about ? { message: about } : {}) } });
   if (error) console.error("could not leave a note in a group", event, error.message);
+  return !error;
+}
+
+export interface Pin {
+  /** The note that says so: "Kofi pinned a message". */
+  id: number;
+  message: MessageRow;
+}
+
+/**
+ * What a group has pinned, newest first (owner, 31 Dec 2026).
+ *
+ * A pin is the note it leaves in the chat, pointing at the message it is
+ * about, and taking the pin off takes the note away. So nothing is written on
+ * the message, where votes are being counted (room_tally), and every phone
+ * hears of both the way it hears of anything said. A message that is taken
+ * away or hidden stops being pinned with it.
+ */
+export async function pinsOf(db: SupabaseClient, roomId: string): Promise<Pin[]> {
+  const { data } = await db.from("room_messages").select("id, meta").eq("room_id", roomId).eq("kind", "system").eq("meta->>event", "pinned").order("id", { ascending: false }).limit(50);
+  const notes = ((data ?? []) as { id: number; meta: { message?: number } }[]).filter((n) => Number.isSafeInteger(n.meta.message));
+  if (!notes.length) return [];
+  const { data: rows } = await db.from("room_messages").select(MESSAGE_COLUMNS).eq("room_id", roomId).eq("status", "visible").in("id", notes.map((n) => n.meta.message!));
+  const messages = new Map(((rows ?? []) as unknown as MessageRow[]).map((m) => [m.id, m]));
+  const pins: Pin[] = [];
+  for (const n of notes) {
+    const message = messages.get(n.meta.message!);
+    // Pinned by two people at the same moment, it is there once.
+    if (message && !pins.some((p) => p.message.id === message.id)) pins.push({ id: n.id, message });
+  }
+  return pins.slice(0, PINS);
 }
 
 /** The group by its name, for a line about it: "Kofi joined Lapaz Crew" (owner, 28 Dec 2026). */
