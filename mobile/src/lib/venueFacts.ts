@@ -15,6 +15,8 @@ export interface Facts {
   /** The dishes and drinks it serves, of the ones people look for (dishes.ts), and what else its description says of it. */
   menu: Record<string, string>;
   about: Record<string, string>;
+  /** Priced, with too little round it to build an outing of: its page does not offer to (1 Jan 2027). */
+  alone: string[];
 }
 
 /** They change when a menu does, so one read serves a visit. */
@@ -28,9 +30,9 @@ async function read(): Promise<Facts> {
   try {
     const res = await fetch(`${BASE}/api/venues/facts`, { signal: controller.signal });
     if (!res.ok) throw new Error(`facts: ${res.status}`);
-    const { prices, menu = {}, about = {} } = (await res.json()) as Partial<Facts>;
+    const { prices, menu = {}, about = {}, alone = [] } = (await res.json()) as Partial<Facts>;
     if (!prices || typeof prices !== "object") throw new Error("facts: not a list");
-    kept = { at: Date.now(), facts: { prices, menu, about } };
+    kept = { at: Date.now(), facts: { prices, menu, about, alone } };
     return kept.facts;
   } finally {
     clearTimeout(timer);
@@ -53,6 +55,9 @@ export function useFacts(): Facts | null {
   }, []);
   return facts;
 }
+
+/** What a place costs, if that has been read already this visit. */
+export const priceNow = (id: string | undefined): ListPrice | null => (id ? (kept?.facts.prices[id] ?? null) : null);
 
 /** "About GHS 158" claims to know it to the cedi. A plate of waakye is left alone: five cedis are a third of it. */
 const to5 = (n: number) => (n < 30 ? Math.round(n) : Math.round(n / 5) * 5);

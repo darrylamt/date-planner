@@ -11,6 +11,7 @@ import { FairyLights } from "../season/Christmas";
 import { GUTTER } from "../../theme";
 import { useLook } from "../../lib/appearance";
 import { setBillSource } from "../../lib/bill";
+import { keepFace } from "../../lib/data";
 import { eventPrice } from "../../lib/events";
 import { filmsNow, onNow, type HomeCard, type HomeDo, type HomeFeatured, type HomeFilm } from "../../lib/homeFeed";
 import { dayOf } from "../../lib/homePlan";
@@ -233,7 +234,10 @@ export const Featured = memo(function Featured({ places, minute }: { places: Hom
             accessibilityRole="button"
             accessibilityLabel={[p.name, p.area, p.paid ? "Promoted" : null].filter(Boolean).join(", ")}
             // The place's own page, never Instagram: a card that sends somebody to another app is one they do not come back from.
-            onPress={() => router.push(p.event ? `/event/${p.event}` : `/venue/${p.venue}`)}
+            onPress={() => {
+              if (!p.event) keepFace({ id: p.venue, name: p.name, type: null, area: p.area, city: null, image_url: p.image });
+              router.push(p.event ? `/event/${p.event}` : `/venue/${p.venue}`);
+            }}
             style={{ width: w, height: Math.round(w * 1.14), borderRadius: 28, overflow: "hidden", backgroundColor: look.second }}
           >
             {p.image ? <Image source={{ uri: smallPicture(p.image, photoSize) }} style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }} contentFit="cover" transition={200} recyclingKey={p.id} /> : null}

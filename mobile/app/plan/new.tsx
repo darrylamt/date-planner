@@ -63,7 +63,7 @@ import { PlanReveal } from "../../src/components/redesign/PlanReveal";
 import { DayPicker, ShapeNight } from "../../src/components/redesign/Questions2";
 import { AreaMapView } from "../../src/components/redesign/AreaMapView";
 import { Body, LookButton } from "../../src/components/look";
-import { isDriving } from "../../src/lib/budget";
+import { BUDGET_MAX, BUDGET_STEP, isDriving } from "../../src/lib/budget";
 import { registerForPush } from "../../src/lib/push";
 import { getAiConsent, setAiConsent } from "../../src/lib/aiConsent";
 import { AiConsentSheet } from "../../src/components/AiConsentSheet";
@@ -71,6 +71,9 @@ import { supabase } from "../../src/lib/supabase";
 import { record } from "../../src/lib/usage";
 import { fetchFilms, hoursRound, pickedFilm, shortTime, useFilms } from "../../src/lib/films";
 import { FilmStrip } from "../../src/components/films/FilmStrip";
+import { PlaceStrip } from "../../src/components/plan/PlaceStrip";
+import { fetchRoundPlace, openThatDay, useRoundPlace, whenOpen } from "../../src/lib/roundPlace";
+import { priceNow, priceOf } from "../../src/lib/venueFacts";
 import type { Area, GenerateResponse, Itinerary, PlanInputs } from "../../src/lib/types";
 import { SkeletonRows, SkeletonSteps } from "../../src/components/Skeleton";
 
@@ -90,8 +93,17 @@ function isOccasion(v: string): v is PlanInputs["occasion"] {
   return (OCCASION_IDS as readonly string[]).includes(v);
 }
 
-/** What a plan starts at until they set a budget: more for a night round a film, which has seats to pay for too. */
-const startingBudget = (i: Pick<PlanInputs, "occasion" | "partySize" | "film">) => defaultBudgetFor(i.occasion, i.partySize, Boolean(i.film));
+/**
+ * What a plan starts at until they set a budget: more for a night round a
+ * film, which has seats to pay for too, and for one round a place that costs
+ * more than usual, what they would spend there and half the usual for the rest.
+ */
+const startingBudget = (i: Pick<PlanInputs, "occasion" | "partySize" | "film" | "venueId">) => {
+  const usual = defaultBudgetFor(i.occasion, i.partySize, Boolean(i.film));
+  const there = priceNow(i.venueId);
+  if (!there) return usual;
+  return Math.max(usual, Math.min(BUDGET_MAX, Math.ceil((priceOf(there) * i.partySize + usual / 2) / BUDGET_STEP) * BUDGET_STEP));
+};
 
 const minutesOf = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 
@@ -137,6 +149,7 @@ export default function PlanNew() {
     film?: string;
     showing?: string;
     hours?: string;
+    place?: string;
     build?: string;
     more?: string;
   }>();
@@ -161,6 +174,8 @@ export default function PlanNew() {
   const presetFilm = /^[a-z0-9-]{1,120}$/.test(params.film ?? "") ? params.film : undefined;
   const presetShowing = presetFilm && /^[0-9a-f-]{36}$/i.test(params.showing ?? "") ? params.showing : undefined;
   const presetHours = /^\d{1,2}$/.test(params.hours ?? "") ? Math.min(12, Math.max(2, Number(params.hours))) : undefined;
+  // A place to build it around ("Plan around it" on its page, 1 Jan 2027).
+  const presetPlace = /^[0-9a-f-]{36}$/i.test(params.place ?? "") ? params.place : undefined;
 
   /**
    * Arriving from an occasion card means that question is answered, so the
@@ -178,6 +193,8 @@ export default function PlanNew() {
   const { film, showing, cinema } = pickedFilm(films.on, inputs.film, inputs.showing);
   const filmGone = Boolean(inputs.film && films.on && !showing);
   const filmDecides = Boolean(inputs.film && inputs.showing && !filmGone);
+  // The place they came from, when they did: where to go is answered while it stands, so it is not asked.
+  const place = useRoundPlace(inputs.venueId);
   const [phase, setPhase] = useState<Phase>(() => {
     if (!fromHome) return { name: "steps", step: 0 };
     return params.build === "1" ? { name: "loading" } : { name: "steps", step: firstOptional(fromHome) };
@@ -255,6 +272,23 @@ export default function PlanNew() {
             movie: true,
             ...(presetHours ? { hours: presetHours } : {}),
             ...(at?.area_id && at.area ? { areaIds: [at.area_id], areaNames: [at.area], surpriseMe: false } : { surpriseMe: true }),
+          };
+        }
+        /*
+         * Round a place: it is in the plan whatever else is, the rest is found
+         * near it, and the day and time start on ones it is open for. Its page
+         * has just read all this, so there is rarely a wait.
+         */
+        if (presetPlace) {
+          const at = await Promise.race([fetchRoundPlace(presetPlace).catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), 4000))]);
+          const usual = defaultInputs();
+          around = {
+            venueId: presetPlace,
+            ...(at ? whenOpen(at, usual.date, usual.startTime) : {}),
+            ...(at?.city ? { city: at.city } : {}),
+            // At a spa, which treatments is a question of its own.
+            ...(at?.type === "wellness" ? { wellness: true, wellnessKinds: [] } : {}),
+            ...(at?.areaId && at.area ? { areaIds: [at.areaId], areaNames: [at.area], surpriseMe: false } : { surpriseMe: true }),
           };
         }
         const base: PlanInputs = {
@@ -393,6 +427,8 @@ export default function PlanNew() {
       const data = await generatePlan(finalInputs);
 
       if (data.status === "ok") {
+        // Their place is shut at the time they gave, so it starts when it is open, and the plan says so: their answers agree with it.
+        if (data.moved) update({ startTime: data.moved.startTime });
         // A key for this plan, kept through swaps and saving, and its stops counted as shown (signals.ts).
         const itinerary = { ...data.itinerary, plan_key: newPlanKey() };
         trackStops("shown", itinerary, finalInputs.occasion);
@@ -461,7 +497,7 @@ export default function PlanNew() {
    * someone on a step that no longer applies.
    */
   const allSteps = questionsFor(inputs.occasion, occasionPreset);
-  const steps = filmDecides ? allSteps.filter((id) => id !== "area" && id !== "when") : allSteps;
+  const steps = filmDecides ? allSteps.filter((id) => id !== "area" && id !== "when") : inputs.venueId ? allSteps.filter((id) => id !== "area") : allSteps;
 
   /*
    * Each question reached, for where people stop (usage_events, 0097): the
@@ -592,6 +628,10 @@ export default function PlanNew() {
             void generate({ estimates: true });
           } else if (s.action === "clear_event_night") {
             void generate({ eventNight: false });
+          } else if (s.action === "set_date") {
+            if (s.date) void generate({ date: s.date });
+          } else if (s.action === "clear_venue") {
+            void generate({ venueId: undefined });
           } else {
             void generate({ surpriseMe: true, areaIds: [], areaNames: [] });
           }
@@ -712,6 +752,14 @@ export default function PlanNew() {
     if (allSteps.indexOf(stepId) > place) goTo(place);
   };
 
+  /** The same without the place: where to go is asked after all. */
+  const dropPlace = () => {
+    void Haptics.selectionAsync();
+    update({ venueId: undefined, areaIds: [], areaNames: [], surpriseMe: false, ...(place?.type === "wellness" ? { wellness: false } : {}) });
+    const where = allSteps.indexOf("area");
+    if (allSteps.indexOf(stepId) > where) goTo(where);
+  };
+
   /** A new start keeps the outing long enough for the film, and for whatever they added on top of it. */
   const setStart = (startTime: string) => {
     if (!film || !showing) return update({ startTime });
@@ -776,7 +824,8 @@ export default function PlanNew() {
               ? [{ label: "Film", value: film && showing ? `${film.title}, ${shortTime(showing.time)}${cinema ? ` at ${cinema.name}` : ""}` : (film?.title ?? "The one you picked") }]
               : []),
             { label: "Who", value: `${occasionLabel(inputs.occasion)} · ${inputs.partySize === 1 ? "just you" : `${inputs.partySize} people`}` },
-            ...(filmDecides ? [] : [{ label: "Where", value: whereText }]),
+            ...(inputs.venueId ? [{ label: "Around", value: place ? [place.name, place.area].filter(Boolean).join(", ") : "The place you picked" }] : []),
+            ...(filmDecides || inputs.venueId ? [] : [{ label: "Where", value: whereText }]),
             { label: "Budget", value: `GHS ${inputs.budget.toLocaleString()}` },
             { label: "When", value: `${longDate(inputs.date)}, ${time12(inputs.startTime)}` },
           ]}
@@ -813,6 +862,9 @@ export default function PlanNew() {
           ? `The film is at ${shortTime(showing!.time)}, so it comes first, and somewhere to eat after.`
           : `The film is at ${shortTime(showing!.time)}, so this leaves time to eat and get there first.`;
 
+  // Round a place, the day and the time are about when it is open.
+  const open = openThatDay(place, inputs.date);
+
   const extra = OCCASION_EXTRA[inputs.occasion];
   const TITLES: Record<StepId, { title: string; subtitle?: string }> = {
     occasion: { title: "What's the occasion?", subtitle: "It shapes everything after." },
@@ -823,8 +875,8 @@ export default function PlanNew() {
       title: "What's the budget?",
       subtitle: isDriving(inputs) ? "Everything, and no fares: you're driving." : "Food and rides included.",
     },
-    when: { title: "Which day?" },
-    timing: { title: "What time?", subtitle: timingLine },
+    when: { title: "Which day?", subtitle: open?.shut ? open.says : undefined },
+    timing: { title: "What time?", subtitle: open?.says ?? timingLine },
     details: { title: "Anything we should know?", subtitle: "All optional." },
     vibe: { title: "More like this, or that?" },
     shape: { title: "Shape the night", subtitle: "How many places, and what kind. Or leave it to us." },
@@ -915,7 +967,13 @@ export default function PlanNew() {
         onClose={closeQuestions}
         closeLabel={closeLabel}
         chips={chips}
-        note={inputs.film ? <FilmStrip film={film} showing={showing} cinema={cinema} gone={filmGone} onRemove={dropFilm} /> : null}
+        note={
+          inputs.film ? (
+            <FilmStrip film={film} showing={showing} cinema={cinema} gone={filmGone} onRemove={dropFilm} />
+          ) : inputs.venueId ? (
+            <PlaceStrip place={place} onRemove={dropPlace} />
+          ) : null
+        }
         title={TITLES[stepId].title}
         subtitle={TITLES[stepId].subtitle}
         scrollEnabled={!dragging}

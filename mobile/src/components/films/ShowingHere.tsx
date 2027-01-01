@@ -3,7 +3,9 @@ import { router } from "expo-router";
 import { Text } from "../Text";
 import { PressScale } from "../motion";
 import { FilmPoster } from "./FilmPoster";
-import { GUTTER, space } from "../../theme";
+import { Display } from "../look";
+import { EDGE } from "../venue/VenueTop";
+import { space } from "../../theme";
 import { dayName, shortTime, useFilms } from "../../lib/films";
 
 /**
@@ -19,11 +21,11 @@ export function ShowingHere({ venueId }: { venueId: string }) {
     .filter((x) => x.next);
   if (!cinema || !films.length) return null;
   return (
-    <View style={{ marginTop: space.xl, gap: space.md }}>
-      <Text variant="title2" style={{ paddingHorizontal: GUTTER }}>
+    <View style={{ marginTop: 24, gap: space.md }}>
+      <Display size={27} weight="800" style={{ lineHeight: 36, letterSpacing: -0.9, paddingHorizontal: EDGE }}>
         Showing now
-      </Text>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: GUTTER, gap: space.md }}>
+      </Display>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: EDGE, gap: space.md }}>
         {films.map(({ film, next }) => (
           <PressScale
             key={film.slug}

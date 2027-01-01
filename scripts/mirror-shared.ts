@@ -24,6 +24,7 @@ const FILES = [
   "eventKind.ts",
   "fold.ts",
   "format.ts",
+  "hours.ts",
   "planConstants.ts",
   "pickups.ts",
   "pronouns.ts",

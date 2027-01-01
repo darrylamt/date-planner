@@ -63,9 +63,12 @@ export function Body({
   color,
   center,
   numberOfLines,
+  onPress,
   style,
 }: {
   children: ReactNode;
+  /** A few words in a line that do something. */
+  onPress?: () => void;
   size?: number;
   weight?: "400" | "500" | "600" | "700";
   tone?: "primary" | "secondary" | "tertiary";
@@ -79,6 +82,8 @@ export function Body({
   return (
     <RNText
       numberOfLines={numberOfLines}
+      onPress={onPress}
+      accessibilityRole={onPress ? "button" : undefined}
       style={[
         {
           fontFamily: family,

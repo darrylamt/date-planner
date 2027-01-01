@@ -55,6 +55,11 @@ export const MATERIAL: Record<string, AndroidSymbol> = {
   "checkmark.circle.fill": "check_circle",
   "chevron.down": "keyboard_arrow_down",
   "checkmark.shield.fill": "verified_user",
+  // A place's page (venue/[id]).
+  "checkmark.shield": "verified_user",
+  location: "near_me",
+  "person.2": "group",
+  "hand.thumbsdown": "thumb_down",
   "chevron.left": "chevron_left",
   "chevron.left.circle.fill": "arrow_circle_left",
   "chevron.right": "chevron_right",

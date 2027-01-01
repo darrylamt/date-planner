@@ -1,5 +1,6 @@
 import { supabase } from "./supabase";
 import { DEFAULT_CITY, DEFAULT_NEAR_KM, focusesOf, wellnessAllowed } from "./planConstants";
+import { fetchRoundPlace } from "./roundPlace";
 import type { PlanInputs } from "./types";
 
 /*
@@ -108,9 +109,12 @@ export interface Tries {
   places: TryPlace[];
   /** How many there are altogether, for saying so; null when that is not known. */
   total: number | null;
-  /** What the plan is being built round, the film or the event they chose: it has its place already. */
-  picked: { name: string; sub: string; time: string | null; lat: number | null; lng: number | null } | null;
+  /** What the plan is being built round, the film, the event or the place they chose: it has its place already. */
+  picked: { name: string; sub: string; time: string | null; lat: number | null; lng: number | null; /** A place: which of the stops it is likely to be. */ role?: Role } | null;
 }
+
+/** The stop a place of each kind is, when the plan is built round it. */
+const ROLE_OF: Record<string, Role> = { restaurant: "meal", cafe: "cafe", dessert: "dessert", lounge: "lounge", activity: "activity", outdoor: "activity", wellness: "spa" };
 
 const KIND: Record<string, string> = {
   restaurant: "Restaurant",
@@ -159,7 +163,8 @@ async function placesFor(inputs: PlanInputs): Promise<Pick<Tries, "places" | "to
       ? read().in("area_id", inputs.areaIds)
       : read().eq("areas.city", inputs.city || DEFAULT_CITY));
   if (error) return NONE;
-  let rows = (data ?? []) as unknown as VenueRow[];
+  // The one it is built round is on the screen already, standing still.
+  let rows = ((data ?? []) as unknown as VenueRow[]).filter((r) => r.id !== inputs.venueId);
   // A small area: what is round it too, as the planner reaches past it.
   if (picked && rows.length > 0 && rows.length < 10) {
     const mid = (f: (r: VenueRow) => number | null) => rows.reduce((t, r) => t + Number(f(r) ?? 0), 0) / rows.length;
@@ -189,11 +194,15 @@ async function eventsFor(inputs: PlanInputs): Promise<Pick<Tries, "places" | "to
   };
 }
 
-/** The film or the event they are planning round, and where it is. */
+/** The film, the event or the place they are planning round, and where it is. */
 async function pickedFor(inputs: PlanInputs, film: FilmPick | null): Promise<Tries["picked"]> {
   if (film) {
     const at = film.venueId ? (await supabase.from("venues").select("lat, lng").eq("id", film.venueId).maybeSingle()).data : null;
     return { name: film.title, sub: ["Film", film.cinema].filter(Boolean).join(" · "), time: film.time, lat: at?.lat ?? null, lng: at?.lng ?? null };
+  }
+  if (!inputs.eventId && inputs.venueId) {
+    const p = await fetchRoundPlace(inputs.venueId);
+    return p ? { name: p.name, sub: [KIND[p.type], p.area].filter(Boolean).join(" · "), time: null, lat: p.lat, lng: p.lng, role: ROLE_OF[p.type] ?? "activity" } : null;
   }
   if (!inputs.eventId) return null;
   const { data } = await supabase.from("events").select("id, title, start_time, venues(name, lat, lng)").eq("id", inputs.eventId).maybeSingle();

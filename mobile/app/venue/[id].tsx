@@ -1,66 +1,47 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Animated, LayoutAnimation, Linking, Pressable, ScrollView, TextInput, View } from "react-native";
-import { PressScale, Rise } from "../../src/components/motion";
-import { Stack, useLocalSearchParams } from "expo-router";
-import { Image } from "expo-image";
+import { Linking, View, useWindowDimensions } from "react-native";
+import Animated, { useAnimatedRef, useAnimatedScrollHandler, useSharedValue } from "react-native-reanimated";
+import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
+import { StatusBar } from "expo-status-bar";
 import * as Haptics from "expo-haptics";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Text } from "../../src/components/Text";
-import { Symbol } from "../../src/components/Symbol";
-import { StopGallery } from "../../src/components/plan/StopGallery";
-import { LinearGradient } from "expo-linear-gradient";
+import { Body } from "../../src/components/look";
 import { Paywall } from "../../src/components/chat/Paywall";
-import { PaySafely } from "../../src/components/PaySafely";
-import { ItemSheet, availability } from "../../src/components/venue/ItemSheet";
-import { GUTTER, HAIRLINE, radius, space } from "../../src/theme";
-import { useTheme } from "../../src/lib/useTheme";
-import { notice } from "../../src/lib/pop";
-import { ghs, instagramUrl, uberRideLink } from "../../src/lib/format";
-import { priceLine, useFacts } from "../../src/lib/venueFacts";
-import { OCCASIONS } from "../../src/lib/planConstants";
-import { fetchMenu, fetchMyRecommendations, fetchPhotoCredit, fetchVenue, isFeaturedToday, setRecommendation, type VenueDetail } from "../../src/lib/data";
-import { Alert } from "react-native";
-import { router } from "expo-router";
-import { track } from "../../src/lib/signals";
-import { fetchAllowance } from "../../src/lib/chat";
-import { useAuth } from "../../src/lib/useAuth";
-import { VenueReviews } from "../../src/components/venue/VenueReviews";
-import { VENUE_KIND } from "../../src/lib/venueKinds";
-import type { MenuItem } from "../../src/lib/types";
-import type { SymbolViewProps } from "expo-symbols";
-import { SkeletonMenu, SkeletonVenue } from "../../src/components/Skeleton";
-import { MENUS_FREE_LABEL, SAY_MENUS_FREE_UNTIL, menusFree } from "../../src/lib/freeMenus";
-import { fold } from "../../src/lib/fold";
-import { useLook } from "../../src/lib/appearance";
-import { myStarIds, setStar } from "../../src/lib/stars";
-import { ProSheet } from "../../src/components/profile/ProSheet";
-import { SITE_URL } from "../../src/lib/site";
 import { ShowingHere } from "../../src/components/films/ShowingHere";
-import { shareLink } from "../../src/lib/share";
 import { useSendOrShare } from "../../src/components/groups/SendToGroupSheet";
-import { homeBackOption } from "../../src/components/HomeBack";
+import { PhotoViewer } from "../../src/components/plan/PhotoViewer";
+import { ProSheet } from "../../src/components/profile/ProSheet";
+import { GoodToKnow } from "../../src/components/venue/GoodToKnow";
+import { ItemSheet } from "../../src/components/venue/ItemSheet";
+import { BAR, VenueBar, VenueFoot, barAt, usePast } from "../../src/components/venue/VenueBar";
+import { HeldKind, VenueMenu, menuWords, useMenuState } from "../../src/components/venue/VenueMenu";
+import { VenueReviews } from "../../src/components/venue/VenueReviews";
+import { EDGE, VenueTop, topInk, topShape, type TopAction, type TopFacts } from "../../src/components/venue/VenueTop";
+import { VenueComing, VenueMissing } from "../../src/components/venue/VenueWaiting";
+import { useLook } from "../../src/lib/appearance";
+import { fetchAllowance } from "../../src/lib/chat";
+import { fetchMenu, fetchMyRecommendations, fetchPhotoCredit, fetchVenue, isFeaturedToday, isWhole, setRecommendation, venueSeen, type VenueDetail, type VenueFace } from "../../src/lib/data";
+import { instagramUrl, uberRideLink } from "../../src/lib/format";
+import { menusFree } from "../../src/lib/freeMenus";
+import { doorShort } from "../../src/lib/hours";
+import { fitName, withoutBranch } from "../../src/lib/nameFit";
+import { chooseAction, notice } from "../../src/lib/pop";
+import { keepRoundPlace } from "../../src/lib/roundPlace";
+import { shareLink } from "../../src/lib/share";
+import { track } from "../../src/lib/signals";
+import { SITE_URL } from "../../src/lib/site";
+import { myStarIds, setStar } from "../../src/lib/stars";
+import { startNewPlan } from "../../src/lib/startPlan";
+import type { MenuItem } from "../../src/lib/types";
+import { useAuth } from "../../src/lib/useAuth";
+import { priceLine, useFacts, type Facts } from "../../src/lib/venueFacts";
+import { VENUE_KIND } from "../../src/lib/venueKinds";
 
-// Links people see go to the site's own name (site.ts).
-const WEB_URL = SITE_URL;
-
-const CATEGORY_LABEL: Record<string, string> = {
-  main: "Mains",
-  starter: "Starters",
-  dessert: "Desserts",
-  drink: "Drinks",
-  activity: "Things to do",
-  other: "Extras",
-};
-/* An activity venue's list leads with what you do there, not with its snacks. */
-const FOOD_ORDER = ["main", "starter", "dessert", "drink", "activity", "other"];
-const ACTIVITY_ORDER = ["activity", "other", "main", "starter", "dessert", "drink"];
-/** Past this many items the menu gets a search box. */
-const SEARCHABLE = 20;
-const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-const BEST_FOR_LABEL: Record<string, string> = {
-  ...Object.fromEntries(OCCASIONS.map((o) => [o.id, o.title])),
-  casual_hangout: "Casual hangout",
-};
+const CINEMA = /silverbird|cinema/i;
+/** What hours.ts says of a place that never shuts. */
+const ALWAYS = "Open day and night";
+/** How long the prices are waited for before the page does without them. */
+const WAIT_FOR_PRICES = 2500;
 
 /** A Ghanaian number in the form wa.me wants. */
 function waNumber(raw: string | null): string | null {
@@ -70,73 +51,71 @@ function waNumber(raw: string | null): string | null {
   return d.length >= 10 ? d : null;
 }
 
+/** "Restaurant in La", "Spa in Ridge, Kumasi". Accra goes without saying. */
+function whatAndWhere(v: VenueFace): string {
+  const where = [v.area, v.city && v.city !== "Accra" && v.city !== v.area ? v.city : null].filter(Boolean).join(", ");
+  const kind = CINEMA.test(v.name) ? "Cinema" : v.type ? (VENUE_KIND[v.type] ?? "") : "";
+  return kind && where ? `${kind} in ${where}` : kind || where;
+}
+
+/** What is written across the top of a place with neither a photo nor a menu of its own: what it is known for, then where it is. */
+function saidOf(v: VenueDetail, facts: Facts | null): string[] {
+  const words = [facts?.about[v.id], facts?.menu[v.id]].flatMap((s) => s?.split(", ") ?? []);
+  const all = [...words, ...v.cuisines, ...v.vibe_tags].map((w) => w.replace(/_/g, " ").replace(/(^|\s)([a-z])/g, (_, gap: string, letter: string) => gap + letter.toUpperCase()));
+  const out: string[] = [];
+  // "Wing, wings" and "pool, swimming pool" are each said once.
+  for (const w of all) if (w.length > 2 && !out.some((o) => o.toLowerCase().includes(w.toLowerCase()) || w.toLowerCase().includes(o.toLowerCase()))) out.push(w);
+  return [...out.slice(0, 12), ...[v.area, v.city].filter((w): w is string => Boolean(w))];
+}
+
 /**
- * One venue, in full.
+ * One place, in full (owner, 1 Jan 2027, of the layouts shown to them: "i
+ * prefer this", and of the menu: "i like this menu style").
  *
- * Laid out in the order people use it: is this the place (pictures, name,
- * what it is, what it costs, open today), how do I get or book it (one row of
- * buttons), what is it like (a line of chips), and what do I order (the menu,
- * by category, each item opening its own sheet). Hours fold into one line
- * with the week behind it.
- *
- * The top is free for everybody: pictures, name, kind, price, rating, hours
- * today, the description, and the map and Uber buttons, because that is what
- * the list already promised and getting there is not a premium feature. Pro
- * opens the rest: the menu with prices and details, calling, booking and
- * messaging, and the notes on who it suits.
- *
- * Reviews and "most liked" arrive with the recommendations that fill them;
- * an empty heading is a promise the page cannot keep.
+ * In the order people use it: is this the place (its photo, its name, whether
+ * it is open, what it comes to), go (a plan built round it, a table, the way
+ * there), what to order (the menu by kind, each opening where it is), and what
+ * is good to know. Only what we hold is said, and a button that would lead
+ * nowhere is not there.
  */
 export default function VenuePage() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const c = useTheme();
   const look = useLook();
   const insets = useSafeAreaInsets();
+  const { width, height } = useWindowDimensions();
   const { session } = useAuth();
-  const [venue, setVenue] = useState<VenueDetail | null | undefined>(undefined);
-  const prices = useFacts()?.prices;
-  const [pro, setPro] = useState<boolean | null>(null);
-  /** On the Featured shelf today, which opens the page for everybody. */
-  const [featured, setFeatured] = useState<boolean | null>(null);
-  const [menu, setMenu] = useState<MenuItem[] | null>(null);
-  const [tab, setTab] = useState<string | null>(null);
-  const [query, setQuery] = useState("");
-  const [hoursOpen, setHoursOpen] = useState(false);
-  const [item, setItem] = useState<MenuItem | null>(null);
-  // Starred by this account (0103), and the Pro sheet when a free account is at its ten.
-  const [starred, setStarred] = useState(false);
-  const [proSheet, setProSheet] = useState(false);
-  const groups = useSendOrShare();
-  // A free-licensed cover's author and licence, shown on the photo as the licence asks (0105).
-  const [photoCredit, setPhotoCredit] = useState<string | null>(null);
-  useEffect(() => {
-    let on = true;
-    void fetchPhotoCredit(id).then((c) => on && setPhotoCredit(c));
-    return () => {
-      on = false;
-    };
-  }, [id]);
-  useEffect(() => {
-    let on = true;
-    void myStarIds().then((ids) => on && setStarred(ids.has(id)));
-    return () => {
-      on = false;
-    };
-  }, [id, session?.user.id]);
-  // Item -> whether this account's recommendation counts publicly.
-  const [mine, setMine] = useState<Map<string, boolean>>(new Map());
+  const top = insets.top;
 
+  /* ── the place ── */
+  // What the card it was tapped on already showed, until the rest is read.
+  const [venue, setVenue] = useState<VenueFace | VenueDetail | null>(() => venueSeen(id));
+  const [state, setState] = useState<"reading" | "read" | "gone" | "failed">("reading");
+  const [attempt, setAttempt] = useState(0);
+  const again = useCallback(() => setAttempt((n) => n + 1), []);
   useEffect(() => {
-    let active = true;
-    fetchVenue(id)
-      .then((v) => active && setVenue(v))
-      .catch(() => active && setVenue(null));
-    isFeaturedToday(id)
-      .then((f) => active && setFeatured(f))
-      .catch(() => active && setFeatured(false));
+    let on = true;
+    setState("reading");
+    fetchVenue(id).then(
+      (v) => {
+        if (!on) return;
+        if (v) setVenue(v);
+        setState(v ? "read" : "gone");
+      },
+      () => on && setState("failed")
+    );
     return () => {
-      active = false;
+      on = false;
+    };
+  }, [id, attempt]);
+  const whole = isWhole(venue) ? venue : null;
+
+  // A free-licensed cover's author and licence, shown on the photo as the licence asks (0105).
+  const [credit, setCredit] = useState<string | null>(null);
+  useEffect(() => {
+    let on = true;
+    void fetchPhotoCredit(id).then((said) => on && setCredit(said));
+    return () => {
+      on = false;
     };
   }, [id]);
 
@@ -146,38 +125,54 @@ export default function VenuePage() {
     return () => track("venue_viewed", id, { value: Math.min(Date.now() - opened, 3_600_000) });
   }, [id]);
 
-  const checkPro = useCallback(async () => {
-    const a = await fetchAllowance().catch(() => null);
-    setPro(a?.tier === "pro");
-  }, []);
-
+  /* ── its prices: with the place itself, or a moment after it, and never changing what is already on the screen ── */
+  const arriving = useFacts();
+  const [facts, setFacts] = useState<Facts | "none" | null>(arriving);
   useEffect(() => {
-    void checkPro();
-  }, [checkPro, session?.user.id]);
+    if (facts) return;
+    if (arriving) return setFacts(arriving);
+    const t = setTimeout(() => setFacts("none"), WAIT_FOR_PRICES);
+    return () => clearTimeout(t);
+  }, [arriving, facts]);
+  const known = facts === "none" ? null : facts;
+  const price = known?.prices[id] ?? null;
 
   /*
-   * Pro, the free months (see freeMenus), or a venue on the Featured shelf
-   * today: the full page in each case. The paywall below only ever shows to
-   * somebody who is none of these, and only once both answers are in.
+   * Menus are free for everybody, for good (freeMenus.ts). Were they ever not,
+   * Pro and the week's featured places open the page, and everybody else has
+   * the top of it and what Pro is.
    */
-  const freeMonth = menusFree();
-  const open = pro === true || freeMonth || featured === true;
-  const deciding = !open && (pro === null || featured === null);
+  const [paid, setPaid] = useState<boolean | null>(menusFree() ? true : null);
+  const checkPaid = useCallback(async () => {
+    if (menusFree()) return;
+    const [featured, allowance] = await Promise.all([isFeaturedToday(id).catch(() => false), fetchAllowance().catch(() => null)]);
+    setPaid(featured || allowance?.tier === "pro");
+  }, [id]);
+  useEffect(() => void checkPaid(), [checkPaid, session?.user.id]);
 
+  /* ── the menu, and what this account recommends on it ── */
+  const [menu, setMenu] = useState<MenuItem[] | null>(null);
+  const [menuFailed, setMenuFailed] = useState(false);
+  const [item, setItem] = useState<MenuItem | null>(null);
+  // Item -> whether this account's recommendation counts publicly.
+  const [mine, setMine] = useState<Map<string, boolean>>(new Map());
   useEffect(() => {
-    if (!open || menu) return;
-    let active = true;
-    fetchMenu(id)
-      .then((m) => {
-        if (!active) return;
+    if (!paid) return;
+    let on = true;
+    setMenuFailed(false);
+    fetchMenu(id).then(
+      (m) => {
+        if (!on) return;
         setMenu(m);
-        void fetchMyRecommendations(m.map((x) => x.id)).then((s) => active && setMine(s));
-      })
-      .catch(() => active && setMenu([]));
+        void fetchMyRecommendations(m.map((x) => x.id)).then((s) => on && setMine(s));
+      },
+      () => on && setMenuFailed(true)
+    );
     return () => {
-      active = false;
+      on = false;
     };
-  }, [open, id, menu]);
+  }, [paid, id, attempt]);
+  const kinds = useMenuState(menu, venue?.type);
 
   /*
    * Shown straight away and put back if the database says no: waiting on a
@@ -186,8 +181,7 @@ export default function VenuePage() {
   async function recommend(target: MenuItem, on: boolean) {
     const wasCounted = mine.get(target.id) ?? false;
     const apply = (mark: boolean | null, countDelta: number) => {
-      const fix = (m: MenuItem) =>
-        m.id === target.id ? { ...m, recommend_count: Math.max(0, (m.recommend_count ?? 0) + countDelta) } : m;
+      const fix = (m: MenuItem) => (m.id === target.id ? { ...m, recommend_count: Math.max(0, (m.recommend_count ?? 0) + countDelta) } : m);
       if (countDelta) {
         setMenu((cur) => (cur ? cur.map(fix) : cur));
         setItem((cur) => (cur ? fix(cur) : cur));
@@ -223,84 +217,17 @@ export default function VenuePage() {
     }
   }
 
-  const isActivity = venue?.type === "activity" || venue?.type === "outdoor";
-
-  const scrollY = useRef(new Animated.Value(0)).current;
-  const [nameInBar, setNameInBar] = useState(false);
-
-  const categories = useMemo(() => {
-    const order = isActivity ? ACTIVITY_ORDER : FOOD_ORDER;
-    const present = new Set((menu ?? []).map((m) => m.category));
-    return order.filter((k) => present.has(k as MenuItem["category"]));
-  }, [menu, isActivity]);
-
-  const current = tab && categories.includes(tab) ? tab : categories[0] ?? null;
-  // What people here liked, across the whole menu: the answer to "what should I get".
-  const liked = useMemo(
-    () =>
-      (menu ?? [])
-        .filter((m) => (m.recommend_count ?? 0) > 0)
-        .sort((a, b) => (b.recommend_count ?? 0) - (a.recommend_count ?? 0))
-        .slice(0, 8),
-    [menu]
-  );
-  const needle = fold(query.trim());
-  /*
-   * A search looks through the whole menu, not just the open tab: somebody
-   * typing "jollof" should not have to guess which heading it sits under.
-   */
-  const shown = useMemo(() => {
-    const all = menu ?? [];
-    const list = needle
-      ? all.filter((m) => fold(m.name).includes(needle) || fold(m.notes ?? "").includes(needle))
-      : all.filter((m) => m.category === current);
-    return [...list].sort((a, b) => Number(a.price_ghs) - Number(b.price_ghs));
-  }, [menu, needle, current]);
-
-  if (venue === undefined) {
-    return (
-      <SkeletonVenue />
-    );
-  }
-  if (venue === null) {
-    return (
-      <View style={{ flex: 1, backgroundColor: c.background, justifyContent: "center", padding: GUTTER }}>
-        <Text variant="body" tone="secondary" center>
-          We could not find this place. It may have closed or been taken down.
-        </Text>
-      </View>
-    );
-  }
-
-  const images = [venue.image_url, ...venue.gallery_urls].filter((u): u is string => Boolean(u));
-  // What the bill adds, said plainly where it is known.
-  const charges = [
-    venue.service_charge_pct ? `a ${venue.service_charge_pct}% service charge` : null,
-    venue.tax_added_pct ? `${venue.tax_added_pct}% VAT and levies` : null,
-  ].filter(Boolean) as string[];
-  const instagram = instagramUrl(venue.instagram_handle);
-  const dial = venue.phone?.replace(/[^\d+]/g, "") || null;
-  const whatsapp = waNumber(venue.whatsapp_phone);
-  const maps =
-    venue.google_maps_url ??
-    `https://maps.apple.com/?q=${encodeURIComponent(`${venue.name} ${venue.area ?? ""} ${venue.city ?? "Accra"}`)}`;
-  // The same figure its card on the Venues list has, from its menu.
-  const price = prices?.[venue.id] ?? null;
-
-  // Google's weekly lines read "Monday: 9:00 AM – 10:00 PM"; today's is the headline.
-  const todayName = WEEKDAYS[new Date().getDay()];
-  const todayLine = venue.opening_hours_text?.find((l) => l.startsWith(todayName));
-  const todayHours = todayLine ? todayLine.slice(todayLine.indexOf(":") + 1).trim() : null;
-
-  const actions: { icon: SymbolViewProps["name"]; label: string; onPress: () => void; pro?: boolean }[] = [];
-  if (dial) actions.push({ icon: "phone.fill", label: "Call", onPress: () => void Linking.openURL(`tel:${dial}`), pro: true });
-  if (venue.booking_url)
-    actions.push({ icon: "calendar.badge.plus", label: "Book", onPress: () => void Linking.openURL(venue.booking_url!), pro: true });
-  else if (whatsapp)
-    actions.push({ icon: "message.fill", label: "WhatsApp", onPress: () => void Linking.openURL(`https://wa.me/${whatsapp}`), pro: true });
-  actions.push({ icon: "map.fill", label: "Directions", onPress: () => void Linking.openURL(maps) });
-  actions.push({ icon: "car.fill", label: "Uber", onPress: () => void Linking.openURL(uberRideLink(venue)) });
-  if (instagram) actions.push({ icon: "camera.fill", label: "Instagram", onPress: () => void Linking.openURL(instagram), pro: true });
+  /* ── star it, share it ── */
+  // Starred by this account (0103), and the Pro sheet when a free account is at its ten.
+  const [starred, setStarred] = useState(false);
+  const [proSheet, setProSheet] = useState(false);
+  useEffect(() => {
+    let on = true;
+    void myStarIds().then((ids) => on && setStarred(ids.has(id)));
+    return () => {
+      on = false;
+    };
+  }, [id, session?.user.id]);
   const toggleStar = () => {
     const next = !starred;
     setStarred(next);
@@ -313,445 +240,227 @@ export default function VenuePage() {
       else notice("That didn't save", "Check your connection and try again.");
     });
   };
+  const groups = useSendOrShare();
   // A link that shows the name and a picture to anybody, and the place itself only in the app (/v/<id>).
-  const share = () => groups.offer({ kind: "venue", id, name: venue.name }, () => void shareLink(`${venue.name} on Duro!`, `${WEB_URL}/v/${id}`));
-  /* Star and Share, small (owner: "not as that big circle"): on the photo's top corner, or in the bar with no photo. */
-  const cornerIcons = (onPhoto: boolean) => (
-    <View style={{ flexDirection: "row", gap: 8 }}>
-      {[
-        { icon: (starred ? "star.fill" : "star") as SymbolViewProps["name"], label: starred ? "Unstar" : "Star", onPress: toggleStar, on: starred },
-        { icon: "square.and.arrow.up" as SymbolViewProps["name"], label: "Share", onPress: share, on: false },
-      ].map((b) => (
-        <Pressable
-          key={b.label}
-          accessibilityRole="button"
-          accessibilityLabel={b.label}
-          hitSlop={8}
-          onPress={b.onPress}
-          style={({ pressed }) => ({
-            width: 32,
-            height: 32,
-            borderRadius: 10,
-            alignItems: "center",
-            justifyContent: "center",
-            backgroundColor: onPhoto ? "rgba(0,0,0,0.38)" : "transparent",
-            opacity: pressed ? 0.7 : 1,
-          })}
-        >
-          <Symbol name={b.icon} size={15} weight="semibold" color={b.on ? look.primary : onPhoto ? "#FFFFFF" : c.accent} />
-        </Pressable>
-      ))}
-    </View>
-  );
-  // The same rule as the menu: the free months promise booking, so the buttons come with it.
-  const usable = actions.filter((a) => !a.pro || open);
+  const share = () => venue && groups.offer({ kind: "venue", id, name: venue.name }, () => void shareLink(`${venue.name} on Duro!`, `${SITE_URL}/v/${id}`));
 
-  const chips: { icon: SymbolViewProps["name"]; text: string }[] = [];
-  // First, because at a club it is the question. Unknown says nothing rather than "free".
-  // Not twice: a place you pay to walk into has it at the top, as its price.
-  if (venue.entry_fee_ghs != null && !(price && ("entry" in price || "free" in price)))
-    chips.push({ icon: "ticket", text: venue.entry_fee_ghs > 0 ? `Entry GHS ${venue.entry_fee_ghs}` : "Free entry" });
-  for (const b of venue.best_for) chips.push({ icon: "heart", text: BEST_FOR_LABEL[b] ?? b.replace(/_/g, " ") });
-  for (const t of venue.vibe_tags.slice(0, 4)) chips.push({ icon: "sparkles", text: t[0].toUpperCase() + t.slice(1) });
-  for (const k of venue.cuisines) chips.push({ icon: "fork.knife", text: k[0].toUpperCase() + k.slice(1) });
-  if (venue.dress_code) chips.push({ icon: "tshirt", text: venue.dress_code });
-  if (venue.max_party_size) chips.push({ icon: "person.3", text: `Groups up to ${venue.max_party_size}` });
-  if (venue.reservation_required) chips.push({ icon: "calendar", text: "Book ahead" });
-  // Only what somebody asked the venue. Null is "nobody has asked", not "no".
-  if (venue.has_vegetarian_options === true) chips.push({ icon: "leaf", text: "Vegetarian options" });
+  /* ── the top of the page ── */
+  const gallery = whole?.gallery_urls;
+  const cover = venue?.image_url ?? null;
+  const photos = useMemo(() => [...new Set([cover, ...(gallery ?? [])].filter((u): u is string => Boolean(u)))], [cover, gallery]);
+  const photo = photos.length > 0;
+  const face = venue ? { name: venue.name, area: venue.area, city: venue.city } : null;
+  const fitted = useMemo(
+    () => (face ? fitName(withoutBranch(face.name, face.area, face.city), look.id, width - EDGE * 2, Math.round(width * (photo ? 0.153 : 0.173))) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [face?.name, face?.area, face?.city, look.id, width, photo]
+  );
+  const shape = useMemo(() => (fitted ? topShape(fitted, photo, look.id, { width, height }) : null), [fitted, photo, look.id, width, height]);
+
+  // Ghana keeps GMT all year, so it is this time there wherever the phone is.
+  const now = new Date();
+  const weekday = now.getUTCDay();
+  const cinema = CINEMA.test(venue?.name ?? "");
+  const said = doorShort(whole?.opening_periods, weekday, now.getUTCHours() * 60 + now.getUTCMinutes());
+  // A cinema is open for its films, and those are on the page. One is kept as always open, so that a plan can have its late one.
+  const door = cinema && said?.says === ALWAYS ? null : said;
+  const topFacts = useMemo<TopFacts | null>(
+    () =>
+      whole && facts
+        ? {
+            door: door ? { open: door.open, says: door.says } : null,
+            price: price ? priceLine(price).replace(" a head", "") : null,
+            priceAloud: price ? priceLine(price) : null,
+            rating: whole.place_rating || null,
+            ratings: whole.place_rating_count,
+          }
+        : null,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [whole, facts, price, door?.open, door?.says]
+  );
+
+  const words = useMemo(() => {
+    if (photo || !whole || !facts || (paid && !menu && !menuFailed)) return null;
+    const dishes = menuWords(kinds.kinds);
+    return dishes.length >= 6 ? dishes : [...dishes, ...saidOf(whole, known)];
+  }, [photo, whole, facts, known, paid, menu, menuFailed, kinds.kinds]);
+
+  /* ── what can be done about it ── */
+  const { main, others } = useMemo((): { main: TopAction | null; others: TopAction[] } => {
+    if (!whole) return { main: null, others: [] };
+    const open = (url: string) => void Linking.openURL(url);
+    const maps = whole.google_maps_url ?? `https://maps.apple.com/?q=${encodeURIComponent(`${whole.name} ${whole.area ?? ""} ${whole.city ?? "Accra"}`)}`;
+    const dial = whole.phone?.replace(/[^\d+]/g, "") || null;
+    const whatsapp = waNumber(whole.whatsapp_phone);
+    const instagram = instagramUrl(whole.instagram_handle);
+
+    const go: TopAction = { key: "go", icon: "location", label: "Directions", onPress: () => (track("directions_tapped", id), open(maps)) };
+    const ways: TopAction[] = [];
+    if (paid && whole.booking_url) ways.push({ key: "book", icon: "calendar", label: "Book", onPress: () => (track("book_tapped", id), open(whole.booking_url!)) });
+    if (paid && dial) ways.push({ key: "call", icon: "phone", label: "Call", onPress: () => open(`tel:${dial}`) });
+    if (paid && whatsapp) ways.push({ key: "whatsapp", icon: "message", label: "WhatsApp", onPress: () => open(`https://wa.me/${whatsapp}`) });
+    // The best of them has a button of its own. The rest are behind the dots.
+    const first = ways.shift();
+    const rest: TopAction[] = [...ways, { key: "uber", icon: "car.fill", label: "Uber", onPress: () => open(uberRideLink(whole)) }];
+    if (paid && instagram) rest.push({ key: "instagram", icon: "camera.fill", label: "Instagram", onPress: () => (track("instagram_opened", id), open(instagram)) });
+    const more: TopAction =
+      rest.length === 1
+        ? rest[0]
+        : {
+            key: "more",
+            icon: "ellipsis",
+            label: "More",
+            onPress: () => chooseAction({ title: whole.name, from: "touch", actions: rest.map((a) => ({ text: a.label, icon: a.icon, onPress: a.onPress })) }),
+          };
+
+    // A price we hold and enough round it: a plan can be built with it in. An estimate is not something to plan on.
+    const plans = Boolean(price && !("from" in price) && !known?.alone.includes(id));
+    const plan: TopAction = {
+      key: "plan",
+      icon: "sparkles",
+      label: "Plan around it",
+      onPress: () => {
+        keepRoundPlace({ id, name: whole.name, type: whole.type, areaId: whole.area_id, area: whole.area, city: whole.city, photo: whole.image_url, lat: whole.lat, lng: whole.lng, hours: whole.opening_periods });
+        void startNewPlan(undefined, "venue", { venueId: id });
+      },
+    };
+    return plans ? { main: plan, others: [first, go, more].filter((a): a is TopAction => Boolean(a)) } : { main: go, others: [first, more].filter((a): a is TopAction => Boolean(a)) };
+  }, [whole, paid, price, known, id]);
+
+  /* ── scrolling ── */
+  const scroller = useAnimatedRef<Animated.ScrollView>();
+  const y = useSharedValue(0);
+  const x = useSharedValue(0);
+  const onScroll = useAnimatedScrollHandler({ onScroll: (e) => void (y.value = e.contentOffset.y) });
+  const under = top + BAR;
+  const past = usePast(y, shape ? barAt(shape, top) - 14 : 1e6);
+  const [searching, setSearching] = useState(false);
+  const onSearching = useCallback(
+    (on: boolean, at: number) => {
+      setSearching(on);
+      // Up under the header, so what it finds is above the keyboard.
+      if (on) requestAnimationFrame(() => scroller.current?.scrollTo({ y: Math.max(0, at - under), animated: true }));
+    },
+    [scroller, under]
+  );
+  const toKind = useCallback((at: number) => scroller.current?.scrollTo({ y: at - under, animated: false }), [scroller, under]);
+
+  // Opening a kind, a dish or the search is opening the menu, as the button on a plan's card is. Told once a visit.
+  const usedMenu = kinds.used || searching || item !== null;
+  const toldMenu = useRef(false);
+  useEffect(() => {
+    if (!usedMenu || toldMenu.current) return;
+    toldMenu.current = true;
+    track("menu_opened", id);
+  }, [usedMenu, id]);
+
+  const [viewing, setViewing] = useState<number | null>(null);
+  const [focused, setFocused] = useState(false);
+  useFocusEffect(
+    useCallback(() => {
+      setFocused(true);
+      return () => setFocused(false);
+    }, [])
+  );
+
+  // The phone's own clock: light on a photo and dark on gold, until the header is behind it.
+  const ink = topInk(look.id, photo);
+  const clock = venue && !past ? (ink === "#12100C" ? "dark" : "light") : look.scheme === "dark" ? "light" : "dark";
+  const bar = focused ? <StatusBar style={clock} animated /> : null;
+
+  if (state === "gone" || !venue || !fitted || !shape) {
+    return (
+      <>
+        {bar}
+        {state === "gone" ? <VenueMissing /> : state === "failed" ? <VenueMissing onRetry={again} /> : <VenueComing />}
+      </>
+    );
+  }
+
+  const sells = venue.type === "activity" || venue.type === "outdoor" || venue.type === "wellness";
+  // A castle whose door we know the price of has no menu to be working on, and nor does a hotel.
+  const empty = venue.type === "stay" || venue.type === "outdoor" || cinema || (price && ("free" in price || "entry" in price)) ? null : sells ? "We don't have their prices yet." : "We're working on getting their menu.";
 
   return (
-    <>
-      {/* The name moves up into the bar once it has scrolled out of sight. */}
-      <Stack.Screen options={{ title: nameInBar ? venue.name : "", headerRight: images.length ? undefined : () => cornerIcons(false), ...homeBackOption() }} />
+    <View style={{ flex: 1, backgroundColor: look.colors.background }}>
+      {bar}
+      <VenueBar past={past} shape={shape} top={top} width={width} y={y} x={x} name={venue.name} photo={cover ?? photos[0] ?? null} photos={photos.length} ink={ink} starred={starred} onStar={toggleStar} onShare={share} />
+      <HeldKind state={kinds} y={y} under={under} hidden={searching} onClose={toKind} />
+
       <Animated.ScrollView
-        style={{ flex: 1, backgroundColor: c.background }}
-        contentContainerStyle={{ paddingBottom: insets.bottom + space.xxl }}
+        ref={scroller}
+        onScroll={onScroll}
+        scrollEventThrottle={16}
+        contentInsetAdjustmentBehavior="never"
         keyboardDismissMode="on-drag"
         keyboardShouldPersistTaps="handled"
-        scrollEventThrottle={16}
-        onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], {
-          useNativeDriver: true,
-          listener: (e: { nativeEvent: { contentOffset: { y: number } } }) => {
-            const past = e.nativeEvent.contentOffset.y > (images.length ? 300 : 60);
-            if (past !== nameInBar) setNameInBar(past);
-          },
-        })}
+        indicatorStyle={look.scheme === "dark" ? "white" : "black"}
+        contentContainerStyle={{ paddingBottom: insets.bottom + 116 }}
       >
-        {/*
-          The photo stretches when pulled down and drifts at half speed as the
-          page scrolls, so the page feels like it has depth rather than being a
-          flat list that happens to start with a picture.
-        */}
-        {images.length ? (
-          <Animated.View
-            style={{
-              transform: [
-                { translateY: scrollY.interpolate({ inputRange: [-200, 0, 400], outputRange: [-100, 0, 200], extrapolateRight: "clamp" }) },
-                { scale: scrollY.interpolate({ inputRange: [-200, 0], outputRange: [1.5, 1], extrapolateRight: "clamp" }) },
-              ],
-            }}
-          >
-            <StopGallery images={images} alt={venue.name} />
-            <View style={{ position: "absolute", top: 12, right: GUTTER }}>{cornerIcons(true)}</View>
-            {photoCredit ? (
-              <Text
-                numberOfLines={1}
-                style={{
-                  position: "absolute",
-                  top: 20,
-                  left: GUTTER,
-                  right: 110,
-                  fontSize: 10,
-                  color: "rgba(255,255,255,0.88)",
-                  textShadowColor: "rgba(0,0,0,0.6)",
-                  textShadowRadius: 3,
-                }}
-              >
-                {photoCredit}
-              </Text>
-            ) : null}
-            {/* The photo fades into the page, and the name sits on the fade (redesign). */}
-            <LinearGradient
-              pointerEvents="none"
-              colors={["transparent", c.background]}
-              style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: 150 }}
-            />
-          </Animated.View>
-        ) : null}
-
-        {/* ── Is this the place ── */}
-        <Rise style={{ paddingHorizontal: GUTTER, paddingTop: space.lg, gap: space.xs, marginTop: images.length ? -84 : 0 }}>
-          <Text variant="eyebrow" tone="tint" uppercase>
-            {[VENUE_KIND[venue.type] ?? venue.type, venue.area].filter(Boolean).join(" · ")}
-          </Text>
-          <Text variant="largeTitle">{venue.name}</Text>
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm, marginTop: space.sm }}>
-            {price ? <Pill icon="banknote" text={priceLine(price)} /> : null}
-            {venue.place_rating ? (
-              <Pill
-                icon="star.fill"
-                text={`${venue.place_rating.toFixed(1)}${venue.place_rating_count ? ` (${venue.place_rating_count.toLocaleString()})` : ""}`}
-              />
-            ) : null}
-            {todayHours ? <Pill icon="clock" text={`Today ${todayHours}`} /> : null}
-          </View>
-        </Rise>
-
-        {/* ── Get there, book it ── */}
-        <Rise
-          delay={90}
-          style={{
-            flexDirection: "row",
-            justifyContent: "space-around",
-            marginHorizontal: GUTTER,
-            marginTop: space.lg,
-            paddingVertical: space.sm,
-          }}
-        >
-          {usable.map((a, i) => (
-            <PressScale
-              key={a.label}
-              onPress={a.onPress}
-              accessibilityRole="button"
-              accessibilityLabel={a.label}
-              to={0.88}
-              style={{ alignItems: "center", gap: space.xs, minWidth: 56 }}
-            >
-              <Rise delay={160 + i * 60} distance={10}>
-              <View
-                style={{
-                  width: 54,
-                  height: 54,
-                  borderRadius: 27,
-                  backgroundColor: i === 0 ? look.primary : look.tile,
-                  borderWidth: i === 0 ? 0 : 1,
-                  borderColor: look.tileEdge,
-                  alignItems: "center",
-                  justifyContent: "center",
-                }}
-              >
-                <Symbol name={a.icon} size={21} color={i === 0 ? look.onPrimary : c.text} />
-              </View>
-              </Rise>
-              <Text variant="caption" weight="600">
-                {a.label}
-              </Text>
-            </PressScale>
-          ))}
-        </Rise>
-
-        {/* Beside the ways to reach them: never pay over a call. */}
-        {usable.some((a) => a.label === "Call" || a.label === "WhatsApp" || a.label === "Book") ? (
-          <PaySafely where="venue" style={{ marginHorizontal: GUTTER, marginTop: space.lg }} />
-        ) : null}
-
-        {venue.description ? (
-          <Rise delay={180}>
-            <Text variant="body" style={{ paddingHorizontal: GUTTER, marginTop: space.lg }}>
-              {venue.description}
-            </Text>
-          </Rise>
-        ) : null}
+        <VenueTop
+          look={look}
+          name={venue.name}
+          what={whatAndWhere(venue)}
+          fitted={fitted}
+          shape={shape}
+          width={width}
+          top={top}
+          photos={photos}
+          credit={credit}
+          words={words}
+          facts={topFacts}
+          main={main}
+          others={others}
+          y={y}
+          x={x}
+          onPhoto={setViewing}
+        />
 
         {/* A cinema's page says what is on there (owner, 26 Dec 2026). */}
-        {/silverbird|cinema/i.test(venue.name) ? <ShowingHere venueId={id} /> : null}
+        {cinema ? <ShowingHere venueId={id} /> : null}
 
-        {deciding ? (
-          <SkeletonMenu rows={5} />
-        ) : !open ? (
-          <View style={{ paddingHorizontal: GUTTER, gap: space.md, marginTop: space.xl }}>
+        {!whole && state === "failed" ? (
+          <Body size={16} tone="secondary" style={{ paddingHorizontal: EDGE, paddingTop: 24 }}>
+            The rest of this page didn't load.{" "}
+            <Body size={16} weight="700" color={look.colors.accent} onPress={again}>
+              Try again
+            </Body>
+          </Body>
+        ) : paid === false ? (
+          <View style={{ paddingHorizontal: EDGE, paddingTop: 24 }}>
             {/* The paywall lists what is behind it, because "Unlock" alone asks somebody to pay for a surprise. */}
-            <Paywall tier="free" reason="venue" onPurchased={() => void checkPro()} />
+            <Paywall tier="free" reason="venue" onPurchased={() => void checkPaid()} />
           </View>
         ) : (
           <>
-            {/* Said where it is given, so the end of it is no surprise. */}
-            {SAY_MENUS_FREE_UNTIL && freeMonth && pro !== true ? (
-              <View
-                style={{
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: space.sm,
-                  marginHorizontal: GUTTER,
-                  marginTop: space.lg,
-                  paddingHorizontal: space.md,
-                  paddingVertical: space.sm,
-                  borderRadius: radius.row,
-                  backgroundColor: c.accentSoft,
-                }}
-              >
-                <Symbol name="gift.fill" size={15} color={c.accent} />
-                <Text variant="footnote" style={{ flex: 1, color: c.accent }}>
-                  Menus, hours and booking are free for everyone until {MENUS_FREE_LABEL}. Recommend what you love.
-                </Text>
-              </View>
+            <VenueMenu
+              state={kinds}
+              // It is sorted by what kind of place this is, which the card it was tapped on may not have said.
+              menu={venue.type ? menu : null}
+              failed={menuFailed}
+              onRetry={again}
+              title={sells ? "Prices" : "Menu"}
+              empty={empty}
+              service={whole?.service_charge_pct ?? null}
+              tax={whole?.tax_added_pct ?? null}
+              onItem={setItem}
+              searching={searching}
+              onSearching={onSearching}
+              tall={height - under}
+            />
+            {whole ? (
+              <>
+                <GoodToKnow venue={whole} weekday={weekday} hoursSaid={cinema && !door} doorSaid={Boolean(price && ("entry" in price || "free" in price))} reachable={Boolean(whole.phone || whole.whatsapp_phone || whole.booking_url)} callable={Boolean(whole.phone)} />
+                <VenueReviews venueId={id} venueName={whole.name} signedIn={Boolean(session && !session.user.is_anonymous)} />
+              </>
             ) : null}
-
-            {/* ── What it is like ── */}
-            {chips.length ? (
-              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm, paddingHorizontal: GUTTER, marginTop: space.lg }}>
-                {chips.map((ch, i) => (
-                  <Rise key={ch.text} delay={240 + i * 35} distance={8}>
-                    <Pill icon={ch.icon} text={ch.text} quiet />
-                  </Rise>
-                ))}
-              </View>
-            ) : null}
-
-            {/* ── Would you go back, and reviews (0120) ── */}
-            <View style={{ marginTop: space.xl }}>
-              <VenueReviews venueId={id} venueName={venue.name} signedIn={Boolean(session && !session.user.is_anonymous)} />
-            </View>
-
-            {/* ── What to order ── */}
-            <Rise delay={300} style={{ marginTop: space.xl }}>
-              <View
-                style={{
-                  flexDirection: "row",
-                  alignItems: "baseline",
-                  justifyContent: "space-between",
-                  paddingHorizontal: GUTTER,
-                }}
-              >
-                <Text variant="title2">{isActivity ? "Prices" : "Menu"}</Text>
-                {menu?.length ? (
-                  <Text variant="footnote" tone="secondary">
-                    {menu.length} item{menu.length === 1 ? "" : "s"}
-                  </Text>
-                ) : null}
-              </View>
-
-              {menu === null ? (
-                <SkeletonMenu />
-              ) : menu.length === 0 ? (
-                <Text variant="body" tone="secondary" style={{ paddingHorizontal: GUTTER, marginTop: space.sm }}>
-                  We're working on getting their menu.
-                </Text>
-              ) : (
-                <>
-                  {liked.length && !needle ? (
-                    <View style={{ marginTop: space.md }}>
-                      <Text variant="eyebrow" tone="secondary" uppercase style={{ paddingHorizontal: GUTTER }}>
-                        Most recommended
-                      </Text>
-                      <ScrollView
-                        horizontal
-                        showsHorizontalScrollIndicator={false}
-                        contentContainerStyle={{ paddingHorizontal: GUTTER, gap: space.sm, paddingTop: space.sm }}
-                      >
-                        {liked.map((m) => (
-                          <PressScale
-                            key={m.id}
-                            onPress={() => setItem(m)}
-                            style={{
-                              width: 150,
-                              borderRadius: radius.card,
-                              backgroundColor: c.backgroundElement,
-                              overflow: "hidden",
-                            }}
-                          >
-                            {m.image_url ? (
-                              <Image source={{ uri: m.image_url }} style={{ width: 150, height: 96 }} contentFit="cover" />
-                            ) : null}
-                            <View style={{ padding: space.md, gap: 2 }}>
-                              <Text variant="footnote" weight="600" numberOfLines={2}>
-                                {m.name}
-                              </Text>
-                              <Text variant="footnote" tabular>
-                                {ghs(Number(m.price_ghs))}
-                              </Text>
-                              <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-                                <Symbol name="hand.thumbsup.fill" size={11} color={c.accent} />
-                                <Text variant="caption" tone="tint">
-                                  {m.recommend_count}
-                                </Text>
-                              </View>
-                            </View>
-                          </PressScale>
-                        ))}
-                      </ScrollView>
-                    </View>
-                  ) : null}
-
-                  {menu.length > SEARCHABLE ? (
-                    <View
-                      style={{
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: space.sm,
-                        marginHorizontal: GUTTER,
-                        marginTop: space.md,
-                        height: 40,
-                        paddingHorizontal: space.md,
-                        borderRadius: radius.row,
-                        backgroundColor: c.backgroundElement,
-                      }}
-                    >
-                      <Symbol name="magnifyingglass" size={15} color={c.textSecondary} />
-                      <TextInput
-                        value={query}
-                        onChangeText={setQuery}
-                        placeholder={`Search ${menu.length} items`}
-                        placeholderTextColor={c.textSecondary}
-                        clearButtonMode="while-editing"
-                        autoCorrect={false}
-                        returnKeyType="search"
-                        style={{ flex: 1, color: c.text, fontSize: 16 }}
-                      />
-                    </View>
-                  ) : null}
-
-                  {!needle && categories.length > 1 ? (
-                    <ScrollView
-                      horizontal
-                      showsHorizontalScrollIndicator={false}
-                      contentContainerStyle={{ paddingHorizontal: GUTTER, gap: space.sm, paddingTop: space.md }}
-                    >
-                      {categories.map((k) => {
-                        const on = k === current;
-                        const n = menu.filter((m) => m.category === k).length;
-                        return (
-                          <PressScale
-                            key={k}
-                            onPress={() => setTab(k)}
-                            accessibilityState={{ selected: on }}
-                            to={0.92}
-                            style={{
-                              paddingHorizontal: space.md,
-                              paddingVertical: space.sm,
-                              borderRadius: radius.pill,
-                              backgroundColor: on ? c.accent : c.backgroundElement,
-                              shadowColor: c.accent,
-                              shadowOpacity: on ? 0.3 : 0,
-                              shadowRadius: 8,
-                              shadowOffset: { width: 0, height: 3 },
-                            }}
-                          >
-                            <Text variant="footnote" weight="600" tone={on ? "onTint" : "label"}>
-                              {CATEGORY_LABEL[k] ?? k} {n}
-                            </Text>
-                          </PressScale>
-                        );
-                      })}
-                    </ScrollView>
-                  ) : null}
-
-                  <View style={{ marginTop: space.sm }}>
-                    {/* Re-dealt with a stagger when the category or the search changes. */}
-                    {shown.map((m, i) => (
-                      <Rise key={m.id} delay={Math.min(i, 8) * 40} distance={10} trigger={`${current}|${needle}`}>
-                        <MenuRow item={m} first={i === 0} onPress={() => setItem(m)} />
-                      </Rise>
-                    ))}
-                    {needle && !shown.length ? (
-                      <Text variant="body" tone="secondary" style={{ paddingHorizontal: GUTTER, marginTop: space.md }}>
-                        Nothing on the menu matches “{query.trim()}”.
-                      </Text>
-                    ) : null}
-                  </View>
-
-                  <Text variant="caption" tone="tertiary" style={{ paddingHorizontal: GUTTER, marginTop: space.md }}>
-                    {charges.length
-                      ? `Menu prices. The bill here adds ${charges.join(" and ")}, and plans count it.`
-                      : "Menu prices. Some places add taxes or a service charge to the bill."}
-                  </Text>
-                </>
-              )}
-            </Rise>
-
-            {/* ── Hours, folded ── */}
-            <Pressable
-              onPress={() => {
-                // The week unfolds rather than appearing.
-                LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-                setHoursOpen(!hoursOpen);
-              }}
-              disabled={!venue.opening_hours_text?.length}
-              style={{
-                marginHorizontal: GUTTER,
-                marginTop: space.xl,
-                padding: space.lg,
-                borderRadius: radius.card,
-                backgroundColor: c.backgroundElement,
-                gap: space.sm,
-              }}
-            >
-              <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
-                <Symbol name="clock" size={16} color={c.accent} />
-                <Text variant="headline" style={{ flex: 1 }}>
-                  {venue.opening_hours_text?.length ? (todayHours ? `Today ${todayHours}` : "Opening hours") : "Hours"}
-                </Text>
-                {venue.opening_hours_text?.length ? (
-                  <Symbol name={hoursOpen ? "chevron.up" : "chevron.down"} size={13} color={c.textTertiary} />
-                ) : null}
-              </View>
-              {!venue.opening_hours_text?.length ? (
-                // Not "closed": nobody has recorded them.
-                <Text variant="footnote" tone="secondary">
-                  We do not have their hours. Worth calling before you go.
-                </Text>
-              ) : hoursOpen ? (
-                venue.opening_hours_text.map((line) => {
-                  const [day, ...rest] = line.split(":");
-                  const today = day === todayName;
-                  return (
-                    <View key={line} style={{ flexDirection: "row", justifyContent: "space-between", gap: space.md }}>
-                      <Text variant="footnote" weight={today ? "700" : "400"}>
-                        {day}
-                      </Text>
-                      <Text variant="footnote" tone={today ? "label" : "secondary"} weight={today ? "700" : "400"} tabular>
-                        {rest.join(":").trim()}
-                      </Text>
-                    </View>
-                  );
-                })
-              ) : null}
-            </Pressable>
           </>
         )}
       </Animated.ScrollView>
 
+      {topFacts ? <VenueFoot shape={shape} top={top} bottom={insets.bottom} y={y} main={main} others={others} hidden={searching} /> : null}
+
+      <PhotoViewer images={photos} start={viewing ?? 0} open={viewing !== null} onClose={() => setViewing(null)} alt={venue.name} />
       <ItemSheet
         item={item}
         venueName={venue.name}
@@ -760,93 +469,8 @@ export default function VenuePage() {
         favouriteOnly={item ? mine.get(item.id) === false : false}
         onRecommend={item ? (on) => void recommend(item, on) : undefined}
       />
-      <ProSheet visible={proSheet} onClose={() => setProSheet(false)} tier="free" onPurchased={() => (setProSheet(false), void checkPro())} />
+      <ProSheet visible={proSheet} onClose={() => setProSheet(false)} tier="free" onPurchased={() => (setProSheet(false), void checkPaid())} />
       {groups.sheet}
-    </>
-  );
-}
-
-/** One line on the menu: name, the start of its description, when it applies, the price. */
-function MenuRow({ item, first, onPress }: { item: MenuItem; first: boolean; onPress: () => void }) {
-  const c = useTheme();
-  const look = useLook();
-  const when = availability(item);
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={`${item.name}, ${ghs(Number(item.price_ghs))}`}
-      style={({ pressed }) => ({
-        flexDirection: "row",
-        alignItems: "center",
-        gap: space.md,
-        paddingHorizontal: GUTTER,
-        paddingVertical: space.md,
-        borderTopWidth: first ? 0 : HAIRLINE,
-        borderTopColor: look.tileEdge,
-        backgroundColor: pressed ? c.backgroundSunken : "transparent",
-      })}
-    >
-      <View style={{ flex: 1, gap: 2 }}>
-        <Text variant="headline">
-          {item.name}
-        </Text>
-        {item.notes ? (
-          <Text variant="footnote" tone="secondary" numberOfLines={2}>
-            {item.notes}
-          </Text>
-        ) : null}
-        {when ? (
-          <Text variant="caption" tone="tint">
-            {when}
-          </Text>
-        ) : null}
-        {(item.recommend_count ?? 0) > 0 ? (
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-            <Symbol name="hand.thumbsup.fill" size={11} color={c.accent} />
-            <Text variant="caption" tone="tint">
-              Recommended by {item.recommend_count} who went
-            </Text>
-          </View>
-        ) : null}
-        <Text variant="callout" weight="700" tabular style={{ marginTop: 4, color: look.colors.accent }}>
-          {ghs(Number(item.price_ghs))}
-        </Text>
-      </View>
-      {item.image_url ? (
-        <Image
-          source={{ uri: item.image_url }}
-          style={{ width: 84, height: 84, borderRadius: 20, backgroundColor: c.skeleton }}
-          contentFit="cover"
-          transition={150}
-        />
-      ) : null}
-      <Symbol name="chevron.right" size={12} color={c.textTertiary} />
-    </Pressable>
-  );
-}
-
-function Pill({ icon, text, quiet }: { icon: SymbolViewProps["name"]; text: string; quiet?: boolean }) {
-  const c = useTheme();
-  const look = useLook();
-  return (
-    <View
-      style={{
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 6,
-        paddingHorizontal: space.md,
-        paddingVertical: 6,
-        borderRadius: radius.pill,
-        backgroundColor: "transparent",
-        borderWidth: 1,
-        borderColor: quiet ? look.tileEdge : look.colors.borderStrong,
-      }}
-    >
-      <Symbol name={icon} size={12} color={quiet ? c.textSecondary : c.accent} />
-      <Text variant="footnote" tone={quiet ? "secondary" : "label"}>
-        {text}
-      </Text>
     </View>
   );
 }

@@ -15,11 +15,10 @@ import { radius, space } from "../theme";
 export const PAY_SAFELY =
   "Never pay a deposit or send money to anyone over a phone call. Book with the Reserve button: it takes you to the venue's own booking page, or sends your request through Duro.";
 
-/** On a venue's own page, which has Book and Call rather than Reserve. */
-const PAY_SAFELY_VENUE =
-  "Never pay a deposit or send money to anyone over a phone call. If a deposit is needed, pay it only on the venue's own booking page, or plan an outing here and tap Reserve.";
+/** On a venue's own page, under "Never send money over a call". It has Book and Call rather than Reserve. */
+export const PAY_SAFELY_VENUE = "If a deposit is needed, pay it only on the venue's own booking page, or plan an outing here and tap Reserve.";
 
-export function PaySafely({ style, where = "plan" }: { style?: StyleProp<ViewStyle>; where?: "plan" | "venue" }) {
+export function PaySafely({ style }: { style?: StyleProp<ViewStyle> }) {
   const c = useTheme();
   return (
     <View
@@ -42,7 +41,7 @@ export function PaySafely({ style, where = "plan" }: { style?: StyleProp<ViewSty
         <Text variant="footnote" weight="700" style={{ color: c.text }}>
           Book safely.{" "}
         </Text>
-        {where === "venue" ? PAY_SAFELY_VENUE : PAY_SAFELY}
+        {PAY_SAFELY}
       </Text>
     </View>
   );

@@ -7,4 +7,6 @@ export const VENUE_KIND: Record<string, string> = {
   activity: "Things to do",
   outdoor: "Outdoors",
   wellness: "Spa",
+  // The places a trip stays at, which have a page too.
+  stay: "Place to stay",
 };

@@ -1,13 +1,14 @@
-import { useCallback, useEffect, useState } from "react";
+import { memo, useCallback, useEffect, useState } from "react";
 import { Pressable, View } from "react-native";
 import { router } from "expo-router";
 import * as Haptics from "expo-haptics";
-import { Text } from "../Text";
+import { Body, Display } from "../look";
+import { PressScale } from "../motion";
 import { Symbol } from "../Symbol";
-import { Button } from "../Button";
-import { useTheme } from "../../lib/useTheme";
+import { EDGE } from "./VenueTop";
+import { useLook } from "../../lib/appearance";
 import { chooseAction, notice } from "../../lib/pop";
-import { GUTTER, HAIRLINE, radius, space } from "../../theme";
+import { HAIRLINE } from "../../theme";
 import { fetchVenueReviews, reviewAction, type VenueReview, type VenueReviews as Data } from "../../lib/api";
 import { ReviewSheet } from "./ReviewSheet";
 
@@ -21,8 +22,8 @@ const PRICE_LABEL: Record<string, string> = { yes: "Price about right", higher: 
  * post). Writing one opens ReviewSheet. Signed-out people can read; voting
  * and writing ask them to sign in.
  */
-export function VenueReviews({ venueId, venueName, signedIn }: { venueId: string; venueName: string; signedIn: boolean }) {
-  const c = useTheme();
+export const VenueReviews = memo(function VenueReviews({ venueId, venueName, signedIn }: { venueId: string; venueName: string; signedIn: boolean }) {
+  const c = useLook().colors;
   const [data, setData] = useState<Data | null>(null);
   const [all, setAll] = useState(false);
   const [writing, setWriting] = useState(false);
@@ -118,67 +119,75 @@ export function VenueReviews({ venueId, venueName, signedIn }: { venueId: string
   const mine = data?.reviews.find((r) => r.mine) ?? null;
   const shown = (data?.reviews ?? []).slice(0, all ? undefined : SHOWN);
   const s = data?.score;
+  // Nothing is said of a score nobody has given yet: the question is enough.
+  const score = !s?.votes ? null : s.percent < 0 ? `${s.votes} vote${s.votes === 1 ? "" : "s"} so far` : `${s.percent}% would go back, of ${s.votes}`;
 
   return (
-    <View style={{ paddingHorizontal: GUTTER, gap: space.md }}>
-      <Text variant="title2">Would you go back?</Text>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
+    <View style={{ marginHorizontal: EDGE, marginTop: 20, borderRadius: 24, backgroundColor: c.backgroundElement, paddingHorizontal: 18, paddingVertical: 16 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
         <View style={{ flex: 1 }}>
-          <Text variant="headline">
-            {!s ? "No votes yet" : s.percent < 0 ? `${s.votes} vote${s.votes === 1 ? "" : "s"} so far` : `${s.percent}% would go back`}
-          </Text>
-          <Text variant="footnote" tone="secondary">
-            {s && s.percent >= 0 ? `${s.votes} votes` : "Been here? Say if you'd go back."}
-          </Text>
+          <Display size={21} weight="800" style={{ lineHeight: 27, letterSpacing: -0.7 }}>
+            Would you go back?
+          </Display>
+          {score ? (
+            <Body size={14} tone="secondary" style={{ lineHeight: 19, marginTop: 1 }}>
+              {score}
+            </Body>
+          ) : null}
         </View>
         {[true, false].map((yes) => {
           const on = data?.myVote === yes;
           return (
-            <Pressable
+            <PressScale
               key={String(yes)}
+              to={0.9}
               accessibilityRole="button"
               accessibilityLabel={yes ? "I'd go back" : "I wouldn't go back"}
               accessibilityState={{ selected: on }}
               onPress={() => void vote(yes)}
-              style={{ width: 48, height: 48, borderRadius: 24, alignItems: "center", justifyContent: "center", backgroundColor: on ? c.accent : c.backgroundElement }}
+              style={{ width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center", backgroundColor: on ? c.accent : c.backgroundSelected }}
             >
-              <Symbol name={yes ? "hand.thumbsup.fill" : "hand.thumbsdown.fill"} size={20} color={on ? c.textOnBrand : c.text} />
-            </Pressable>
+              <Symbol name={yes ? (on ? "hand.thumbsup.fill" : "hand.thumbsup") : on ? "hand.thumbsdown.fill" : "hand.thumbsdown"} size={18} color={on ? c.textOnBrand : c.text} />
+            </PressScale>
           );
         })}
       </View>
 
       {note ? (
-        <Text variant="footnote" tone="secondary">
+        <Body size={14} tone="secondary" style={{ lineHeight: 19, marginTop: 10 }}>
           {note}
-        </Text>
+        </Body>
       ) : null}
 
       {shown.map((r) => (
-        <View key={r.id} style={{ padding: space.md, gap: 6, borderRadius: radius.card, backgroundColor: c.backgroundElement, borderWidth: HAIRLINE, borderColor: c.border }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
-            <Text variant="subheadline" weight="600" style={{ flex: 1 }}>
+        <View key={r.id} style={{ marginTop: 14, paddingTop: 14, borderTopWidth: HAIRLINE, borderTopColor: c.borderStrong, gap: 4 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+            <Body size={15} weight="600" style={{ flex: 1 }}>
               {r.author}
-              {r.visited ? <Text variant="footnote" tone="tint">{"  "}Went with Duro!</Text> : null}
-            </Text>
-            <Pressable accessibilityRole="button" accessibilityLabel="More" hitSlop={10} onPress={() => more(r)}>
+              {r.visited ? (
+                <Body size={13} weight="600" color={c.accent}>
+                  {"  "}Went with Duro!
+                </Body>
+              ) : null}
+            </Body>
+            <Pressable accessibilityRole="button" accessibilityLabel="More" hitSlop={12} onPress={() => more(r)} style={({ pressed }) => ({ opacity: pressed ? 0.5 : 1 })}>
               <Symbol name="ellipsis" size={18} color={c.textSecondary} />
             </Pressable>
           </View>
-          <Text variant="body">{r.body}</Text>
+          <Body size={15}>{r.body}</Body>
           {r.priceRight ? (
-            <Text variant="footnote" tone="secondary">
+            <Body size={13} tone="secondary">
               {PRICE_LABEL[r.priceRight]}
-            </Text>
+            </Body>
           ) : null}
           {!r.mine ? (
-            <View style={{ flexDirection: "row", gap: space.lg, marginTop: 2 }}>
+            <View style={{ flexDirection: "row", gap: 20, marginTop: 3 }}>
               {([1, -1] as const).map((v) => (
-                <Pressable key={v} accessibilityRole="button" accessibilityLabel={v === 1 ? "Useful" : "Not useful"} onPress={() => void react(r, v)} hitSlop={8} style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+                <Pressable key={v} accessibilityRole="button" accessibilityLabel={v === 1 ? "Useful" : "Not useful"} onPress={() => void react(r, v)} hitSlop={10} style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
                   <Symbol name={v === 1 ? "arrow.up" : "arrow.down"} size={14} color={r.myReact === v ? c.accent : c.textSecondary} weight="semibold" />
-                  <Text variant="footnote" style={{ color: r.myReact === v ? c.accent : c.textSecondary }}>
-                    {v === 1 ? r.ups : r.downs}
-                  </Text>
+                  <Body size={13} weight="600" color={r.myReact === v ? c.accent : c.textSecondary}>
+                    {String(v === 1 ? r.ups : r.downs)}
+                  </Body>
                 </Pressable>
               ))}
             </View>
@@ -187,14 +196,21 @@ export function VenueReviews({ venueId, venueName, signedIn }: { venueId: string
       ))}
 
       {(data?.reviews.length ?? 0) > SHOWN && !all ? (
-        <Button title={`See all ${data!.reviews.length} reviews`} kind="plain" onPress={() => setAll(true)} />
+        <Pressable accessibilityRole="button" hitSlop={6} onPress={() => setAll(true)} style={({ pressed }) => ({ marginTop: 14, opacity: pressed ? 0.6 : 1 })}>
+          <Body size={15} weight="600">{`See all ${data!.reviews.length} reviews`}</Body>
+        </Pressable>
       ) : null}
-      <Button
-        title={mine ? "Edit your review" : "Write a review"}
-        kind="gray"
-        icon="square.and.pencil"
+      <Pressable
+        accessibilityRole="button"
+        hitSlop={{ top: 6, bottom: 10, left: 6, right: 6 }}
         onPress={() => (signedIn ? setWriting(true) : needSignIn())}
-      />
+        style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", alignSelf: "flex-start", gap: 7, marginTop: 12, opacity: pressed ? 0.6 : 1 })}
+      >
+        <Symbol name="pencil" size={15} weight="medium" color={c.accent} />
+        <Body size={15} weight="600" color={c.accent}>
+          {mine ? "Edit your review" : "Write a review"}
+        </Body>
+      </Pressable>
 
       <ReviewSheet
         visible={writing}
@@ -209,4 +225,4 @@ export function VenueReviews({ venueId, venueName, signedIn }: { venueId: string
       />
     </View>
   );
-}
+});

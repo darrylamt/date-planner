@@ -36,12 +36,12 @@ async function replacing(go: () => void): Promise<void> {
 export async function startNewPlan(
   occasion?: PlanInputs["occasion"],
   entry?: PlanEntry,
-  /** A night already decided, like Halloween: the day (YYYY-MM-DD) and start (HH:MM). Round a film: which, the showing, and how long. */
-  preset?: { date?: string; start?: string; eventId?: string; film?: string; showing?: string; hours?: number }
+  /** A night already decided, like Halloween: the day (YYYY-MM-DD) and start (HH:MM). Round a film: which, the showing, and how long. Round a place: which. */
+  preset?: { date?: string; start?: string; eventId?: string; film?: string; showing?: string; hours?: number; venueId?: string }
 ): Promise<void> {
   // entry says which door this was (0085), so the Home redesign can be judged by use.
   const from = entry ? `&from=${entry}` : "";
-  const when = `${preset?.date ? `&date=${preset.date}` : ""}${preset?.start ? `&start=${encodeURIComponent(preset.start)}` : ""}${preset?.eventId ? `&event=${preset.eventId}` : ""}${preset?.film ? `&film=${preset.film}` : ""}${preset?.showing ? `&showing=${preset.showing}` : ""}${preset?.hours ? `&hours=${preset.hours}` : ""}`;
+  const when = `${preset?.date ? `&date=${preset.date}` : ""}${preset?.start ? `&start=${encodeURIComponent(preset.start)}` : ""}${preset?.eventId ? `&event=${preset.eventId}` : ""}${preset?.film ? `&film=${preset.film}` : ""}${preset?.showing ? `&showing=${preset.showing}` : ""}${preset?.hours ? `&hours=${preset.hours}` : ""}${preset?.venueId ? `&place=${preset.venueId}` : ""}`;
   const href = occasion
     ? `/plan/new?fresh=1&occasion=${occasion}${from}${when}`
     : `/plan/new?fresh=1${from}${when}`;

@@ -256,9 +256,23 @@ export function doorSays(periods: OpeningPeriod[] | null | undefined, weekday: n
     return until - now >= 1440 ? "Open now" : `Open until ${saidTime(until)}`;
   }
   const next = Math.min(...all.map(([from]) => (from > now ? from : from + WEEK)));
-  const inDays = Math.floor(next / 1440) - weekday;
-  const when = inDays === 0 ? "" : inDays === 1 ? "tomorrow " : `${DAY_NAMES[((Math.floor(next / 1440) % 7) + 7) % 7]} `;
+  // Midnight is said of the evening before it: "opens at midnight" is tonight, and "tomorrow at midnight" would be a day late.
+  const day = Math.floor((next - (next % 1440 === 0 ? 1 : 0)) / 1440);
+  const inDays = day - weekday;
+  const when = inDays === 0 ? "" : inDays === 1 ? "tomorrow " : `${DAY_NAMES[((day % 7) + 7) % 7]} `;
   return `Closed, opens ${when}at ${saidTime(next)}`;
+}
+
+/**
+ * The same in a few words, for a line that says other things too: "Open until
+ * 10 PM", "Opens at 5 PM", "Opens 9 AM tomorrow", "Opens Wed at 5 PM".
+ */
+export function doorShort(periods: OpeningPeriod[] | null | undefined, weekday: number, minuteOfDay: number): { open: boolean; says: string } | null {
+  const says = doorSays(periods, weekday, minuteOfDay);
+  if (!says) return null;
+  if (!says.startsWith("Closed, opens ")) return { open: true, says };
+  const short = says.replace("Closed, opens ", "Opens ").replace(/ tomorrow at (.+)$/, " $1 tomorrow");
+  return { open: false, says: short.replace(/ (Sun|Mon|Tue|Wed|Thu|Fri|Sat)[a-z]*day /, " $1 ") };
 }
 
 /** The whole week, for the venue form. */

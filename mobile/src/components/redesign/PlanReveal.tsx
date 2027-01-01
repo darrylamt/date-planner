@@ -209,14 +209,22 @@ export function PlanReveal({
     // As many as fit above the bar; the plan itself can scroll.
     const fit = Math.max(2, Math.floor((height - insets.top - mapH - 126 - (insets.bottom + 82) + 39) / 107));
     let roles = rolesFor(inputs);
-    if (picked) {
+    const role = tries?.picked?.role;
+    // A place they picked is the stop of its own kind, or the last that is not the meal.
+    const own = role ? ([roles.indexOf(role), roles.reduce((last, r, i) => (r === "meal" ? last : i), -1)].find((i) => i >= 0) ?? 0) : -1;
+    if (role) {
+      roles = roles.filter((_, i) => i !== own);
+    } else if (picked) {
       // One of the stops is the film or the event itself.
       const out = roles.indexOf(inputs.eventNight ? "event" : "activity");
       roles = roles.filter((_, i) => i !== (out < 0 ? roles.length - 1 : out));
     }
     const laid = layOut(roles.slice(0, fit - (picked ? 1 : 0)), tries, where, width, mapH);
     const out = laid.rows.map((options): Row => ({ options, face: null }));
-    if (picked) {
+    if (picked && role) {
+      // It stands where it will be while the others roll. When, the plan says.
+      out.splice(Math.min(own, out.length), 0, { options: [{ id: "picked", name: picked.name, sub: picked.sub, at: laid.pickedAt }], face: null });
+    } else if (picked) {
       const face: Face = { time: picked.time ? small(time12(picked.time.slice(0, 5))) : "", name: picked.name, sub: picked.sub, cost: null };
       // First when it starts with the outing, second when there is time for something before it.
       const first = !picked.time || minutesOf(picked.time) - minutesOf(inputs.startTime) < 60;

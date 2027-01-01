@@ -1,6 +1,7 @@
 import { supabase } from "./supabase";
 import { WELLNESS_KINDS, WELLNESS_TREATMENT_MIN_GHS, treatmentMatches, type WellnessKind } from "./planConstants";
 import { randomSlug } from "./format";
+import { parsePeriods, type OpeningPeriod } from "./hours";
 import type { Area, Itinerary, MenuItem, PlanInputs, SavedPlan } from "./types";
 
 /**
@@ -180,30 +181,27 @@ export async function fetchVenueContact(venueId: string): Promise<{
  * than a walk.
  */
 export async function fetchMenu(venueId: string): Promise<MenuItem[]> {
-  const { data: venue } = await supabase
-    .from("venues")
-    .select("menu_shared_from")
-    .eq("id", venueId)
-    .maybeSingle();
-
-  const owner = (venue as { menu_shared_from?: string | null } | null)?.menu_shared_from || venueId;
-
   /*
    * Every column, because the item sheet shows them all: duration, players,
    * age, when it is on sale, the picture. "*" is safe here where it is not on
    * venues: menu_items has a table-wide grant, and it keeps working on a
    * database that has not run a newer migration yet.
    *
-   * The branch's own dishes too. A branch can list something only its kitchen
-   * does, written on its own row, and reading only the owner's list hid it.
+   * Throws when it cannot be read: with no answer at all, a page said a place
+   * had no menu to somebody who had no connection.
    */
-  const { data } = await supabase
-    .from("menu_items")
-    .select("*")
-    .in("venue_id", owner === venueId ? [venueId] : [owner, venueId])
-    .order("category")
-    .order("name");
-  return (data ?? []) as MenuItem[];
+  const on = async (id: string) => {
+    const { data, error } = await supabase.from("menu_items").select("*").eq("venue_id", id).order("category").order("name");
+    if (error) throw error;
+    return (data ?? []) as MenuItem[];
+  };
+  // Both asked for at once. A dozen places use another branch's menu, and the other seven hundred need not wait to hear that they do not.
+  const [shared, own] = await Promise.all([supabase.from("venues").select("menu_shared_from").eq("id", venueId).maybeSingle(), on(venueId)]);
+  const owner = (shared.data as { menu_shared_from?: string | null } | null)?.menu_shared_from;
+  if (!owner || owner === venueId) return own;
+  // The branch's own dishes too: it can list something only its kitchen does.
+  const theirs = await on(owner);
+  return own.length ? [...theirs, ...own].sort((a, b) => a.category.localeCompare(b.category) || a.name.localeCompare(b.name)) : theirs;
 }
 
 export class SignInRequiredError extends Error {
@@ -516,6 +514,20 @@ export interface VenueListing {
   place_rating_count: number | null;
 }
 
+/*
+ * Places read already on this visit, from the list or their own page, so a
+ * page opens on its name and its photo while the rest is read (1 Jan 2027).
+ */
+const seen = new Map<string, VenueFace | VenueDetail>();
+/** What a card of a place shows of it. Home's has no kind. */
+export type VenueFace = Pick<VenueListing, "id" | "name" | "area" | "city" | "image_url"> & { type: string | null };
+export const venueSeen = (id: string): VenueFace | VenueDetail | null => seen.get(id) ?? null;
+export function keepFace(v: VenueFace): void {
+  if (!seen.has(v.id)) seen.set(v.id, v);
+}
+/** Everything its page shows, or only what a card does. */
+export const isWhole = (v: VenueFace | VenueDetail | null | undefined): v is VenueDetail => Boolean(v && "opening_periods" in v);
+
 /**
  * Every live venue, once, filtered on the phone.
  *
@@ -543,7 +555,7 @@ export async function listVenues(): Promise<VenueListing[]> {
   }
   return rows.map((v) => {
     const area = v.areas as { name: string; city: string | null } | null;
-    return {
+    const listing: VenueListing = {
       id: v.id as string,
       name: v.name as string,
       type: v.type as string,
@@ -559,11 +571,14 @@ export async function listVenues(): Promise<VenueListing[]> {
       place_rating: v.place_rating == null ? null : Number(v.place_rating),
       place_rating_count: v.place_rating_count == null ? null : Number(v.place_rating_count),
     };
+    if (!isWhole(seen.get(listing.id))) seen.set(listing.id, listing);
+    return listing;
   });
 }
 
 /** Everything a venue page shows. */
 export interface VenueDetail extends VenueListing {
+  area_id: string | null;
   description: string | null;
   best_for: string[];
   dress_code: string | null;
@@ -576,6 +591,8 @@ export interface VenueDetail extends VenueListing {
   lat: number | null;
   lng: number | null;
   opening_hours_text: string[] | null;
+  /** When it is open, in Google's shape (hours.ts). The better of the two: a venue that saves its own hours has only these. */
+  opening_periods: OpeningPeriod[] | null;
   place_rating: number | null;
   place_rating_count: number | null;
   reservation_required: boolean;
@@ -593,7 +610,7 @@ export async function fetchVenue(id: string): Promise<VenueDetail | null> {
   const { data, error } = await supabase
     .from("venues")
     .select(
-      "id, name, type, image_url, price_band, avg_cost_per_person_ghs, cuisines, vibe_tags, description, best_for, dress_code, gallery_urls, instagram_handle, phone, whatsapp_phone, booking_url, google_maps_url, lat, lng, opening_hours_text, place_rating, place_rating_count, reservation_required, min_party_size, max_party_size, has_vegetarian_options, service_charge_pct, tax_added_pct, entry_fee_ghs, areas(name, city)"
+      "id, name, type, image_url, price_band, avg_cost_per_person_ghs, cuisines, vibe_tags, area_id, description, best_for, dress_code, gallery_urls, instagram_handle, phone, whatsapp_phone, booking_url, google_maps_url, lat, lng, opening_hours_text, opening_periods, place_rating, place_rating_count, reservation_required, min_party_size, max_party_size, has_vegetarian_options, service_charge_pct, tax_added_pct, entry_fee_ghs, areas(name, city)"
     )
     .eq("id", id)
     .maybeSingle();
@@ -601,12 +618,13 @@ export async function fetchVenue(id: string): Promise<VenueDetail | null> {
   if (!data) return null;
   const v = data as Record<string, unknown>;
   const area = v.areas as { name: string; city: string | null } | null;
-  return {
+  const venue: VenueDetail = {
     id: v.id as string,
     name: v.name as string,
     type: v.type as string,
     area: area?.name ?? null,
     city: area?.city ?? null,
+    area_id: (v.area_id as string | null) ?? null,
     image_url: (v.image_url as string | null) ?? null,
     price_band: (v.price_band as string | null) ?? null,
     avg_cost_per_person_ghs: (v.avg_cost_per_person_ghs as number | null) ?? null,
@@ -624,6 +642,7 @@ export async function fetchVenue(id: string): Promise<VenueDetail | null> {
     lat: v.lat == null ? null : Number(v.lat),
     lng: v.lng == null ? null : Number(v.lng),
     opening_hours_text: (v.opening_hours_text as string[] | null) ?? null,
+    opening_periods: parsePeriods(v.opening_periods),
     place_rating: (v.place_rating as number | null) ?? null,
     place_rating_count: (v.place_rating_count as number | null) ?? null,
     reservation_required: Boolean(v.reservation_required),
@@ -634,6 +653,8 @@ export async function fetchVenue(id: string): Promise<VenueDetail | null> {
     tax_added_pct: v.tax_added_pct == null ? null : Number(v.tax_added_pct),
     entry_fee_ghs: v.entry_fee_ghs == null ? null : Number(v.entry_fee_ghs),
   };
+  seen.set(venue.id, venue);
+  return venue;
 }
 
 /* ── recommendations ─────────────────────────────────────────────────── */

@@ -142,27 +142,6 @@ export function SkeletonPlan() {
   );
 }
 
-/** A venue: the picture across the top, the name, what it is, then its rows. */
-export function SkeletonVenue() {
-  return (
-    <Page>
-      <Bone h={280} r={0} />
-      <View style={{ paddingHorizontal: GUTTER, paddingTop: space.lg, gap: space.md }}>
-        <Bone w="70%" h={28} r={8} />
-        <Bone w="45%" h={14} />
-        <View style={{ flexDirection: "row", gap: space.sm, marginTop: space.sm }}>
-          <Bone w={84} h={32} r={radius.pill} />
-          <Bone w={96} h={32} r={radius.pill} />
-          <Bone w={72} h={32} r={radius.pill} />
-        </View>
-        <Bone w="90%" h={13} style={{ marginTop: space.md }} />
-        <Bone w="80%" h={13} />
-      </View>
-      <SkeletonRows rows={4} thumb={0} />
-    </Page>
-  );
-}
-
 /** A conversation: a few bubbles from each side. */
 export function SkeletonChat() {
   const insets = useSafeAreaInsets();
