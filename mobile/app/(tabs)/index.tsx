@@ -24,7 +24,7 @@ import { DurobotOrb } from "../../src/components/redesign/DurobotOrb";
 import { TripsHome } from "../../src/components/redesign/TripsHome";
 import { GroupsHome } from "../../src/components/groups/GroupsHome";
 import { useGroups } from "../../src/lib/groupList";
-import { FIREWORKS, GIFTS, useSeason, type SeasonDay } from "../../src/lib/season";
+import { GIFTS, useSeason, type SeasonDay } from "../../src/lib/season";
 import { CandyCaneBand, ChristmasCard, festiveInk, Snowfall } from "../../src/components/season/Christmas";
 import { useBurst } from "../../src/components/Burst";
 import { useShake } from "../../src/lib/shake";
@@ -40,7 +40,6 @@ function greeting(lookId: string, day: SeasonDay = null): string {
   if (day === "christmas") return "Merry Christmas.";
   if (day === "boxing") return "Happy Boxing Day.";
   if (day === "nye") return "Last night of the year.";
-  if (day === "newyear") return "Happy New Year.";
   if (lookId === "kente") return "Akwaaba.";
   const h = new Date().getHours();
   return h < 12 ? "Good morning." : h < 17 ? "Good afternoon." : "Good evening.";
@@ -92,9 +91,9 @@ export default function Home() {
     const t = setTimeout(() => setStorm(0), 4500);
     return () => clearTimeout(t);
   }, [storm]);
-  // Christmas Day and New Year's Day: one burst on the first visit to Home that day.
+  // Christmas Day: one burst on the first visit to Home.
   useEffect(() => {
-    if (!christmas || (day !== "christmas" && day !== "newyear")) return;
+    if (!christmas || day !== "christmas") return;
     const key = `duro.season.burst.${new Date().getFullYear()}.${day}`;
     let t: ReturnType<typeof setTimeout> | undefined;
     void AsyncStorage.getItem(key).then((seen) => {
@@ -102,7 +101,7 @@ export default function Home() {
       void AsyncStorage.setItem(key, "1");
       t = setTimeout(() => {
         void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-        burst(width / 2, height * 0.4, day === "newyear" ? FIREWORKS : GIFTS, 24, 28);
+        burst(width / 2, height * 0.4, GIFTS, 24, 28);
       }, 700);
     });
     return () => {

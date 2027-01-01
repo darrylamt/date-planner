@@ -548,7 +548,7 @@ export default function Profile() {
           <Row
             icon="gift.fill"
             title="Christmas decorations"
-            subtitle="Snow, candy canes and a few surprises, until 2 January"
+            subtitle="Snow, candy canes and a few surprises, all December"
             trailing={
               <Toggle
                 value={!season.off}

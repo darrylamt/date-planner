@@ -6,8 +6,9 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
  * "lets build the christmas theme, ginger breads, candy canes, etc. some
  * easter eggs").
  *
- * Christmas runs from 1 December to 2 January on the phone's own calendar
- * and switches itself on and off with no update. It decorates and never
+ * Christmas is December, on the phone's own calendar, and switches itself on
+ * and off with no update. It ran on to 2 January until the owner turned it
+ * off on New Year's Day 2027: by then its time is past. It decorates and never
  * recolours: in the redesign the look is the identity, so Kente stays Kente
  * with a candy cane on it.
  *
@@ -19,15 +20,14 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 export type Season = "christmas" | null;
 
 /** The days inside the season that get their own words. */
-export type SeasonDay = "eve" | "christmas" | "boxing" | "nye" | "newyear" | null;
+export type SeasonDay = "eve" | "christmas" | "boxing" | "nye" | null;
 
-const PREVIEW_KEY = "duro.season.preview";
+/** A new name since 1 January 2027, so a preview left on from before that does not keep the season going. */
+const PREVIEW_KEY = "duro.season.preview.v2";
 const OFF_KEY = "duro.season.off";
 
-/** Inclusive: all of December, New Year's Day, and the 2nd for the stragglers. */
 export function isChristmas(at: Date = new Date()): boolean {
-  const m = at.getMonth() + 1;
-  return m === 12 || (m === 1 && at.getDate() <= 2);
+  return at.getMonth() === 11;
 }
 
 export function seasonDay(at: Date = new Date()): SeasonDay {
@@ -37,7 +37,6 @@ export function seasonDay(at: Date = new Date()): SeasonDay {
   if (m === 12 && d === 25) return "christmas";
   if (m === 12 && d === 26) return "boxing";
   if (m === 12 && d === 31) return "nye";
-  if (m === 1 && d === 1) return "newyear";
   return null;
 }
 
@@ -118,4 +117,3 @@ export function useSeason() {
 /** What the filled buttons throw, and the chat's "ho ho ho". */
 export const FESTIVE = ["🍬", "🎁", "🍪", "❄️", "⭐"];
 export const GIFTS = ["🎁", "🎄", "🍪", "🍬", "⛄", "❄️", "🔔"];
-export const FIREWORKS = ["🎆", "🎇", "✨", "🥂"];

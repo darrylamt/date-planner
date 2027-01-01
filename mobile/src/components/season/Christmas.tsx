@@ -186,8 +186,6 @@ function cardWords(day: SeasonDay, now = new Date()): { title: string; sub: stri
       return { title: "Happy Boxing Day", sub: "Leftovers, or out with everyone? Plan it." };
     case "nye":
       return { title: `Last night of ${year}`, sub: "See the year out somewhere good." };
-    case "newyear":
-      return { title: `Happy New Year!`, sub: `Start ${year} with a good one.` };
     default: {
       const left = daysToChristmas(now);
       if (left != null && left > 0) {
