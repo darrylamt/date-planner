@@ -58,8 +58,8 @@ export default function TabsLayout() {
 
   return (
     <NativeTabs tintColor={c.accent}>
-      {/* Home lets iOS inset its scroll view; the others pad for the status bar themselves. */}
-      <NativeTabs.Trigger name="index">
+      {/* Every tab leaves room for the clock and for this bar itself: Home's photo runs up behind the clock, and iOS would push it down. */}
+      <NativeTabs.Trigger name="index" disableAutomaticContentInsets>
         <NativeTabs.Trigger.Icon sf={{ default: "house", selected: "house.fill" }} md="home" />
         <NativeTabs.Trigger.Label>Home</NativeTabs.Trigger.Label>
       </NativeTabs.Trigger>

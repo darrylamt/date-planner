@@ -30,6 +30,7 @@ import {
   savePlan,
 } from "../../src/lib/data";
 import { clearDraft, loadDraft, saveDraft } from "../../src/lib/draft";
+import { handedAnswers } from "../../src/lib/startPlan";
 import {
   OCCASION_IDS,
   clampParty,
@@ -94,6 +95,18 @@ const startingBudget = (i: Pick<PlanInputs, "occasion" | "partySize" | "film">) 
 
 const minutesOf = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 
+/** The questions as they are asked: "How many places" is inside Shape the night (Questions2.tsx), not on its own. */
+function questionsFor(occasion: PlanInputs["occasion"], preset: boolean): StepId[] {
+  const asked = stepsFor(occasion, preset);
+  return asked.includes("shape") ? asked.filter((id) => id !== "stops") : asked;
+}
+/** Where the optional ones start, for somebody who has answered the rest. */
+function firstOptional(i: PlanInputs): number {
+  const all = questionsFor(i.occasion, false);
+  const at = all.findIndex((id) => isOptionalStep(id, i.occasion));
+  return at === -1 ? all.length - 1 : at;
+}
+
 type Phase =
   | { name: "steps"; step: number }
   | { name: "checkpoint" }
@@ -124,7 +137,15 @@ export default function PlanNew() {
     film?: string;
     showing?: string;
     hours?: string;
+    build?: string;
+    more?: string;
   }>();
+  /*
+   * From the photo on Home (1 Jan 2027), with every question answered on it:
+   * `build` builds the plan at once, `more` opens the optional questions first.
+   * Home has already asked about replacing a draft, and about AI.
+   */
+  const [fromHome] = useState(() => (params.build === "1" || params.more === "1" ? handedAnswers() : null));
   // Which entry point opened the planner, for counting (0085). Shape-checked, never trusted further.
   const entry = /^[a-z_]{1,32}$/.test(params.from ?? "") ? (params.from as PlanInputs["entry"]) : undefined;
   /*
@@ -147,7 +168,7 @@ export default function PlanNew() {
    */
   const occasionPreset = Boolean(params.occasion && isOccasion(params.occasion));
 
-  const [inputs, setInputs] = useState<PlanInputs>(defaultInputs);
+  const [inputs, setInputs] = useState<PlanInputs>(() => fromHome ?? defaultInputs());
   /*
    * The film they came from, when they did. The showing they picked is a day
    * and a place, so neither is asked while it stands (`filmDecides`); once it
@@ -157,7 +178,10 @@ export default function PlanNew() {
   const { film, showing, cinema } = pickedFilm(films.on, inputs.film, inputs.showing);
   const filmGone = Boolean(inputs.film && films.on && !showing);
   const filmDecides = Boolean(inputs.film && inputs.showing && !filmGone);
-  const [phase, setPhase] = useState<Phase>({ name: "steps", step: 0 });
+  const [phase, setPhase] = useState<Phase>(() => {
+    if (!fromHome) return { name: "steps", step: 0 };
+    return params.build === "1" ? { name: "loading" } : { name: "steps", step: firstOptional(fromHome) };
+  });
   const [areas, setAreas] = useState<Area[]>([]);
   const [areasFailed, setAreasFailed] = useState(false);
   const [cuisines, setCuisines] = useState<{ id: string; label: string }[]>([]);
@@ -171,7 +195,7 @@ export default function PlanNew() {
   const consentAnswer = useRef<((allowed: boolean) => void) | null>(null);
   const [shareSlug, setShareSlug] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [hydrated, setHydrated] = useState(false);
+  const [hydrated, setHydrated] = useState(Boolean(fromHome));
   // The reveal shows first (PlanReveal); the full plan, with swaps and menus, opens from it.
   const [full, setFull] = useState(false);
   /*
@@ -193,7 +217,9 @@ export default function PlanNew() {
       const startFresh = params.fresh === "1";
       const seeded = params.occasion;
 
-      if (startFresh) {
+      if (fromHome) {
+        if (params.build === "1") void generate();
+      } else if (startFresh) {
         // Home has already confirmed replacing any existing draft.
         await clearDraft();
         /*
@@ -434,9 +460,7 @@ export default function PlanNew() {
    * occasion mid-flow reshapes the remaining questions rather than leaving
    * someone on a step that no longer applies.
    */
-  const asked = stepsFor(inputs.occasion, occasionPreset);
-  // "How many places" is asked inside Shape the night (Questions2.tsx), not on its own.
-  const allSteps = asked.includes("shape") ? asked.filter((id) => id !== "stops") : asked;
+  const allSteps = questionsFor(inputs.occasion, occasionPreset);
   const steps = filmDecides ? allSteps.filter((id) => id !== "area" && id !== "when") : allSteps;
 
   /*
@@ -512,7 +536,8 @@ export default function PlanNew() {
             onPress={() => {
               setEditing({ inputs, itinerary: phase.itinerary });
               setFull(false);
-              setPhase({ name: "steps", step: totalSteps - 1 });
+              // Built from Home's photo they have not been asked anything yet, so it starts at the beginning.
+              setPhase({ name: "steps", step: fromHome ? 0 : totalSteps - 1 });
             }}
             hitSlop={12}
             accessibilityRole="button"
@@ -583,12 +608,25 @@ export default function PlanNew() {
     return themed(<ErrorState message={phase.message} onRetry={() => void generate()} />);
   }
 
+  const consentSheet = (
+    <AiConsentSheet
+      purpose={askingConsent ? "plan" : null}
+      onAnswer={(allowed) => {
+        setAskingConsent(false);
+        consentAnswer.current?.(allowed);
+        consentAnswer.current = null;
+      }}
+    />
+  );
+
   /*
    * Built and revealed on one screen, returned from one place so it stays the
    * same screen: the plan fills it in when it comes (owner, 27 Dec 2026).
    */
   if (phase.name === "loading" || (phase.name === "result" && !full)) {
     return (
+      <>
+      {consentSheet}
       <PlanReveal
         itinerary={phase.name === "result" ? phase.itinerary : null}
         inputs={inputs}
@@ -599,6 +637,7 @@ export default function PlanNew() {
         onOpenFull={() => setFull(true)}
         onClose={() => router.dismissTo("/")}
       />
+      </>
     );
   }
 
@@ -613,7 +652,7 @@ export default function PlanNew() {
           setShareSlug(null);
           void saveDraft({ itinerary: it, shareSlug: null });
         }}
-        onEdit={() => setPhase({ name: "steps", step: totalSteps - 1 })}
+        onEdit={() => setPhase({ name: "steps", step: fromHome ? 0 : totalSteps - 1 })}
         // Edit is the header's top left here (owner, 2 Dec 2026).
         hideEditButton
         onSave={handleSave}
@@ -626,7 +665,8 @@ export default function PlanNew() {
 
   /**
    * The questions' way out: back to the plan being edited, untouched, or home
-   * with the answers kept under In progress.
+   * with the answers kept under In progress. The optional ones opened from
+   * Home and left as they were are not a plan in progress: nothing was begun.
    */
   const closeQuestions = () => {
     if (editing) {
@@ -637,6 +677,7 @@ export default function PlanNew() {
       setEditing(null);
       return;
     }
+    if (fromHome) void saveDraft({ step: JSON.stringify(inputs) === JSON.stringify(fromHome) ? 0 : Math.max(1, step) });
     router.dismissTo("/");
   };
   const closeLabel = editing ? "Back to my plan" : "Close";
@@ -654,7 +695,12 @@ export default function PlanNew() {
   const stepIndex = Math.min(step, totalSteps - 1);
   const stepId = steps[stepIndex];
 
-  const goBack = () => (stepIndex === 0 ? router.back() : goTo(stepIndex - 1));
+  const goBack = () => {
+    if (stepIndex === 0) return router.back();
+    // The ones before these were answered on Home, and that is where they are changed.
+    if (params.more === "1" && fromHome && !editing && stepIndex === firstOptional(fromHome)) return closeQuestions();
+    goTo(stepIndex - 1);
+  };
 
   /** Planning without the film after all: the day and the place it decided are asked, starting with the place. */
   const dropFilm = () => {
@@ -713,17 +759,6 @@ export default function PlanNew() {
     if (stepIndex === optionalFrom - 1 && optionalFrom < totalSteps) return setPhase({ name: "checkpoint" });
     goTo(stepIndex + 1);
   };
-
-  const consentSheet = (
-    <AiConsentSheet
-      purpose={askingConsent ? "plan" : null}
-      onAnswer={(allowed) => {
-        setAskingConsent(false);
-        consentAnswer.current?.(allowed);
-        consentAnswer.current = null;
-      }}
-    />
-  );
 
   const whereText = inputs.surpriseMe
     ? "Anywhere good"

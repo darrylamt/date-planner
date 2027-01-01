@@ -291,6 +291,18 @@ export async function listPlans(): Promise<SavedPlan[]> {
   return (data ?? []) as SavedPlan[];
 }
 
+/** Their plans between two days, both included: Home asks for the ones about to happen, not for all of them. */
+export async function plansBetween(from: string, to: string): Promise<Pick<SavedPlan, "share_slug" | "inputs" | "itinerary">[]> {
+  const { data, error } = await supabase
+    .from("plans")
+    .select("share_slug, inputs, itinerary")
+    .gte("inputs->>date", from)
+    .lte("inputs->>date", to)
+    .limit(6);
+  if (error) throw error;
+  return (data ?? []) as Pick<SavedPlan, "share_slug" | "inputs" | "itinerary">[];
+}
+
 /**
  * Attach or change the note shown on a shared plan.
  *
@@ -460,88 +472,6 @@ export async function createReservation(input: {
   });
 
   if (error) throw error;
-}
-
-/**
- * A venue on the home screen's featured shelf.
- *
- * Flattened from the join, because the row is one card and a caller that has
- * to reach through `venues.areas.name` to render a subtitle is a caller that
- * will forget the null check on the day a venue has no area.
- */
-export interface FeaturedVenue {
-  id: string;
-  venue_id: string;
-  headline: string | null;
-  is_paid: boolean;
-  name: string;
-  description: string | null;
-  image_url: string | null;
-  instagram_handle: string | null;
-  area: string | null;
-  /** Set when the slot is for an event at the venue (0104): the card opens the event. */
-  event_id: string | null;
-}
-
-/**
- * What is featured today.
- *
- * Today rather than "this week": a run can start on a Thursday because that is
- * when the venue's event is, and asking for a calendar week would miss it. The
- * window is filtered in the query so the phone is never sent rows it would
- * throw away.
- *
- * Deliberately not read by the planner. A stop is chosen on fit alone, and the
- * moment a venue can buy its way into an itinerary the itinerary stops being
- * an answer.
- */
-export async function fetchFeatured(): Promise<FeaturedVenue[]> {
-  const today = new Date().toISOString().slice(0, 10);
-
-  const { data, error } = await supabase
-    .from("featured_venues")
-    .select(
-      "id, venue_id, event_id, headline, is_paid, sort, venues(name, description, image_url, instagram_handle, is_active, areas(name)), events(title, image_url, is_active)"
-    )
-    .lte("starts_on", today)
-    .gte("ends_on", today)
-    .order("sort");
-
-  if (error) throw error;
-
-  return (data ?? [])
-    .map((row: Record<string, unknown>) => {
-      const v = row.venues as
-        | {
-            name: string;
-            description: string | null;
-            image_url: string | null;
-            instagram_handle: string | null;
-            is_active: boolean;
-            areas: { name: string } | null;
-          }
-        | null;
-      if (!v) return null;
-      // A venue that has hidden itself, or been deactivated, must not keep
-      // appearing on the home screen because a run was booked before it did.
-      if (v.is_active === false) return null;
-      // A slot for an event at the venue (0104): its title and poster on the card; the tap still opens the venue.
-      const e = row.events as { title: string; image_url: string | null; is_active: boolean } | null;
-      const ev = e && e.is_active !== false ? e : null;
-      return {
-        id: row.id as string,
-        venue_id: row.venue_id as string,
-        headline: (row.headline as string | null) ?? null,
-        is_paid: Boolean(row.is_paid),
-        name: ev?.title ?? v.name,
-        description: v.description,
-        image_url: ev?.image_url ?? v.image_url,
-        instagram_handle: v.instagram_handle,
-        area: v.areas?.name ?? null,
-        event_id: ev ? ((row.event_id as string | null) ?? null) : null,
-      };
-    })
-    .filter((r): r is FeaturedVenue => r !== null);
 }
 
 /**

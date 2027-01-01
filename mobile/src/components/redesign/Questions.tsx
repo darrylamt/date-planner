@@ -248,7 +248,7 @@ const valueAt = (f: number) => Math.round((BUDGET_MAX * f * f) / BUDGET_STEP) * 
 const turnFor = (v: number) => Math.sqrt(Math.max(0, Math.min(BUDGET_MAX, v)) / BUDGET_MAX);
 
 /** A rough sense of what the money buys, per head. Said as a guide, never a promise. */
-function budgetHint(budget: number, party: number, driving: boolean): string {
+export function budgetHint(budget: number, party: number, driving: boolean): string {
   if (budget <= 0) return "Free places only.";
   const head = budget / Math.max(1, party);
   const rides = driving ? "" : ", rides included";
