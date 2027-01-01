@@ -1,158 +1,270 @@
-import { useCallback, useState } from "react";
-import {
-  ActivityIndicator,
-  Linking,
-  Pressable,
-  ScrollView,
-  TextInput,
-  View,
-} from "react-native";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ActivityIndicator, Linking, Pressable, View, useWindowDimensions } from "react-native";
+import Animated, { useAnimatedScrollHandler, useSharedValue } from "react-native-reanimated";
 import Constants from "expo-constants";
+import * as Haptics from "expo-haptics";
+import { StatusBar } from "expo-status-bar";
 import * as Updates from "expo-updates";
 import { router, useFocusEffect } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Text } from "../src/components/Text";
-import { Button } from "../src/components/Button";
-import { Group, Row } from "../src/components/List";
-import { BirthdayRow } from "../src/components/profile/BirthdayRow";
-import { Symbol } from "../src/components/Symbol";
-import { Toast } from "../src/components/Toast";
-import { Toggle } from "../src/components/Toggle";
-import { GUTTER, radius, space, type as typeScale } from "../src/theme";
-import { useTheme } from "../src/lib/useTheme";
-import { useAuth, signOut } from "../src/lib/useAuth";
-import { useAppearance } from "../src/lib/appearance";
-import { useLook } from "../src/lib/appearance";
-import { LookPicker } from "../src/components/redesign/LookPicker";
-import { useSeason } from "../src/lib/season";
-import { BILLER, CANCEL_WHERE, REVIEW_URL, STORE } from "../src/lib/store";
 import { IssueSheet } from "../src/components/IssueSheet";
-import { getAiConsent, setAiConsent } from "../src/lib/aiConsent";
-import { nudgesOn, setNudges } from "../src/lib/nudges";
-import { isVisitor, setVisitor } from "../src/lib/visitor";
+import { Body, LookButton } from "../src/components/look";
+import { Heading, Line, SwitchLine } from "../src/components/profile/Lines";
+import { ProCard, type Allowance } from "../src/components/profile/ProCard";
+import { ProfileBar, ProfileTop, meShape, type Pill } from "../src/components/profile/ProfileTop";
 import { ProSheet } from "../src/components/profile/ProSheet";
+import { About, BirthdayField, MONTHS, NameField, isToday, unfold } from "../src/components/profile/You";
+import { LookPicker } from "../src/components/redesign/LookPicker";
+import { Toast } from "../src/components/Toast";
+import { barAt, usePast } from "../src/components/venue/VenueBar";
+import { EDGE, topInk } from "../src/components/venue/VenueTop";
+import { countSavedPlans, deleteAccount, fetchProfile, profileSeen, updateBirthday, updateDisplayName, uploadAvatar, type Profile as AccountProfile } from "../src/lib/account";
+import { getAiConsent, setAiConsent } from "../src/lib/aiConsent";
+import { useLook } from "../src/lib/appearance";
 import { fetchAllowance } from "../src/lib/chat";
 import { clearDraft, loadDraft } from "../src/lib/draft";
-import { chooseAction, notice } from "../src/lib/pop";
-import { resetOnboarding } from "../src/lib/onboarding";
-import {
-  countSavedPlans,
-  deleteAccount,
-  fetchProfile,
-  updateDisplayName,
-  uploadAvatar,
-  type Profile as AccountProfile,
-} from "../src/lib/account";
-import { Image } from "expo-image";
+import { fitName } from "../src/lib/nameFit";
 import { nativeOptional } from "../src/lib/nativeOptional";
+import { nudgesOn, setNudges } from "../src/lib/nudges";
+import { resetOnboarding } from "../src/lib/onboarding";
+import { chooseAction, notice } from "../src/lib/pop";
+import { useSeason } from "../src/lib/season";
 import { resetLearning } from "../src/lib/signals";
 import { SITE_URL } from "../src/lib/site";
+import { myStarIds } from "../src/lib/stars";
+import { BILLER, CANCEL_WHERE, REVIEW_URL, STORE } from "../src/lib/store";
+import { signOut, useAuth } from "../src/lib/useAuth";
+import { isVisitor, setVisitor } from "../src/lib/visitor";
 
 /*
- * Added after the build on TestFlight, so it is resolved defensively. An
- * older binary receiving this bundle gets null and simply cannot change its
- * picture, rather than crashing the whole Profile screen on open.
+ * Resolved defensively: a binary without it gets null and simply cannot change
+ * the picture, rather than crashing this whole screen on open.
  */
-const ImagePicker = nativeOptional<typeof import("expo-image-picker")>(() =>
-  require("expo-image-picker")
-);
+const ImagePicker = nativeOptional<typeof import("expo-image-picker")>(() => require("expo-image-picker"));
 
-// Links people see go to the site's own name (site.ts).
-const WEB_URL = SITE_URL;
 const SUPPORT_EMAIL = "support@duroplans.com";
+/** What Apple gives somebody who hides their address. It means nothing to them. */
+const HIDDEN_EMAIL = /@privaterelay\.appleid\.com$/i;
+const NOT_SAVED = "That didn't save. Check your connection and try again.";
 
+/** What was theirs the last time, so it is there at once when the page opens again. By account. */
+let kept: { id: string; plans: number; stars: number } | null = null;
+let keptPro: { id: string; allowance: Allowance | null } | null = null;
+
+const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+
+/** The letter that stands for them: the first in their name, or in their email when it starts with something else. */
+const initialOf = (...from: string[]) => [...from.join("")].find((ch) => ch.toLowerCase() !== ch.toUpperCase())?.toUpperCase() ?? "D";
+
+/**
+ * Somebody's own page (owner, 1 Jan 2027: "the profile side where users can
+ * change their birth dates and stuff").
+ *
+ * In the order people use it: who they are, and changing it where it stands;
+ * Pro; how the app looks; what it does for them; help; and the way out. Every
+ * line here is one that was on it before.
+ */
 export default function Profile() {
-  const c = useTheme();
   const look = useLook();
+  const c = look.colors;
   const insets = useSafeAreaInsets();
-  const { session, anonymous } = useAuth();
+  const { width, height } = useWindowDimensions();
+  const { session, loading, anonymous } = useAuth();
+  const season = useSeason();
+  const top = insets.top;
   /*
    * An account, as opposed to a session. Somebody who bought Pro without
-   * registering has a session and no account, and should see Sign in here,
-   * not a nameless identity card with a Sign out button that would orphan
-   * the subscription they just paid for.
+   * registering has a session and no account, and should be offered Sign in
+   * here, not a nameless page with a Log out button that would orphan the
+   * subscription they just paid for.
    */
   const hasAccount = Boolean(session) && !anonymous;
+  const uid = hasAccount ? session?.user.id : undefined;
 
-  const [showBuild, setShowBuild] = useState(false);
+  /* ── what is read when the page is opened, or come back to ── */
+  const [read, setRead] = useState<AccountProfile | null>(null);
+  const me = read ?? profileSeen(uid);
+  const [counted, setCounted] = useState<typeof kept>(null);
+  const counts = counted ?? (uid && kept?.id === uid ? kept : null);
+  // Undefined until it is known: with no account there is none, and somebody who bought Pro without one has theirs.
+  const who = session?.user.id;
+  const [paid, setPaid] = useState(keptPro);
+  const allowance = who ? (paid?.id === who ? paid.allowance : undefined) : loading ? undefined : null;
+  const readPaid = useCallback(async () => {
+    if (!who) return;
+    const a = await fetchAllowance().catch(() => null);
+    // A read that did not go through leaves what is known.
+    keptPro = { id: who, allowance: a ?? (keptPro?.id === who ? keptPro.allowance : null) };
+    setPaid(keptPro);
+  }, [who]);
   const [hasDraft, setHasDraft] = useState(false);
-  const [planCount, setPlanCount] = useState<number | null>(null);
-
-  /*
-   * "Built in" is the app binary from TestFlight; anything newer arrived as an
-   * over-the-air update. Updates.createdAt is null on a build running its own
-   * bundled code, which is exactly the case worth naming out loud.
-   */
-  const buildLine = Updates.createdAt
-    ? `Updated ${Updates.createdAt.toLocaleDateString("en-GB", {
-        day: "numeric",
-        month: "short",
-      })}, ${Updates.createdAt.toLocaleTimeString("en-GB", {
-        hour: "2-digit",
-        minute: "2-digit",
-      })}`
-    : "Running the installed build";
-  const [profile, setProfile] = useState<AccountProfile | null>(null);
-  const [editingName, setEditingName] = useState(false);
-  const [nameDraft, setNameDraft] = useState("");
-  const [uploading, setUploading] = useState(false);
-  const [issueOpen, setIssueOpen] = useState(false);
   const [aiAllowed, setAiAllowed] = useState(false);
-  // Weekend ideas (nudges.ts): null when signed out or before the server has them.
-  const [nudges, setNudgesState] = useState<boolean | null>(null);
-  // "I'm visiting Ghana" (visitor.ts).
-  const [visitor, setVisitorState] = useState(false);
-  const [proOpen, setProOpen] = useState(false);
-  const [allowance, setAllowance] = useState<Awaited<ReturnType<typeof fetchAllowance>>>(null);
-  const [busy, setBusy] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
-  const season = useSeason();
+  // Weekend ideas (nudges.ts): null when signed out.
+  const [nudges, setNudgesOn] = useState<boolean | null>(null);
+  const [visitor, setVisitorOn] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useFocusEffect(
     useCallback(() => {
-      let active = true;
-      void loadDraft().then((d) => active && setHasDraft(Boolean(d?.inputs)));
-      void getAiConsent().then((v) => active && setAiAllowed(v === "granted"));
-      void nudgesOn().then((v) => active && setNudgesState(v));
-      void isVisitor().then((v) => active && setVisitorState(v));
-      if (session) {
-        void countSavedPlans().then((n) => active && setPlanCount(n));
-        void fetchProfile().then((p) => active && setProfile(p));
-        void fetchAllowance().then((a) => active && setAllowance(a));
+      let on = true;
+      void loadDraft().then((d) => on && setHasDraft(Boolean(d?.inputs)));
+      void getAiConsent().then((v) => on && setAiAllowed(v === "granted"));
+      void nudgesOn().then((v) => on && setNudgesOn(v));
+      void isVisitor().then((v) => on && setVisitorOn(v));
+      if (uid) {
+        void fetchProfile().then((p) => on && p && setRead(p));
+        void Promise.all([countSavedPlans(), myStarIds()]).then(([plans, stars]) => {
+          kept = { id: uid, plans, stars: stars.size };
+          if (on) setCounted(kept);
+        });
       } else {
-        setPlanCount(null);
-        setProfile(null);
-        setAllowance(null);
+        setRead(null);
+        setCounted(null);
       }
+      void readPaid();
       return () => {
-        active = false;
+        on = false;
       };
-    }, [session])
+      // Asked again by "Try again" as well.
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [uid, readPaid, attempt])
   );
 
-  const open = (path: string) => {
-    if (!WEB_URL) {
-      setToast("Could not open that.");
-      return;
-    }
-    void Linking.openURL(`${WEB_URL}${path}`);
-  };
+  const [toast, setToast] = useState<string | null>(null);
+  const toastDone = useCallback(() => setToast(null), []);
+  const [proOpen, setProOpen] = useState(false);
+  const [issueOpen, setIssueOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [showBuild, setShowBuild] = useState(false);
 
+  /* ── their name and their birthday, each opening where it is ── */
+  const [open, setOpen] = useState<"name" | "birthday" | null>(null);
+  const [typed, setTyped] = useState<string | null>(null);
+  // While the field is open: what is in it, and what was there before.
+  const naming = useRef<{ now: string; was: string } | null>(null);
+
+  /** The field has been left, by whichever way. Told twice when the keyboard's own Done closes it. */
+  function keepName() {
+    const field = naming.current;
+    if (!field) return;
+    naming.current = null;
+    unfold();
+    setOpen((o) => (o === "name" ? null : o));
+    setTyped(null);
+    const next = field.now.trim();
+    // Emptied is not a name: what was there stays.
+    if (!next || next === field.was) return;
+    if (me) setRead({ ...me, displayName: next });
+    void updateDisplayName(next).then((ok) => {
+      if (!ok) setRead((p) => (p?.displayName === next ? { ...p, displayName: field.was } : p));
+      setToast(ok ? "Name saved." : NOT_SAVED);
+    });
+  }
+  // Gone from the page with the field still open: what they typed is kept all the same.
+  useEffect(
+    () => () => {
+      const field = naming.current;
+      const next = field?.now.trim();
+      if (field && next && next !== field.was) void updateDisplayName(next);
+    },
+    []
+  );
+
+  // One after the other, so the last one chosen is the one that stays.
+  const saving = useRef<Promise<unknown>>(Promise.resolve());
+  const waiting = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const latest = useRef(0);
+  function keepBirthday(day: number | null, month: number | null, done: boolean) {
+    if (!me) return;
+    setRead({ ...me, birthDay: day, birthMonth: month });
+    clearTimeout(waiting.current);
+    const n = ++latest.current;
+    const save = () => {
+      saving.current = saving.current.then(async () => {
+        const ok = await updateBirthday(day, month);
+        if (n !== latest.current) return;
+        if (!ok) {
+          // As it was last saved.
+          const was = profileSeen(uid);
+          if (was) setRead(was);
+          setToast(NOT_SAVED);
+        } else if (done) setToast(day ? "Birthday saved." : "Birthday removed.");
+      });
+    };
+    // A month by itself is usually on its way to a day.
+    if (done) save();
+    else waiting.current = setTimeout(save, 900);
+    if (!done) return;
+    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    // Long enough to see the day taken.
+    setTimeout(() => {
+      unfold();
+      setOpen((o) => (o === "birthday" ? null : o));
+    }, 280);
+  }
+
+  function toggle(what: "name" | "birthday") {
+    if (open === "name") keepName();
+    unfold();
+    const next = open === what ? null : what;
+    setOpen(next);
+    if (next === "name" && me) {
+      naming.current = { now: me.displayName, was: me.displayName };
+      setTyped(me.displayName);
+    }
+  }
+
+  /* ── their photo ── */
+  const [uploading, setUploading] = useState(false);
+  const [picked, setPicked] = useState<string | null>(null);
+  async function pickPhoto() {
+    if (!ImagePicker) return setToast("Update the app to change your picture.");
+    /*
+     * Asked for as they tap and not when the page opens. Asking before there
+     * is a reason is how an app gets denied once and then has no way back
+     * without a trip to Settings.
+     */
+    const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!perm.granted) return setToast("Photo access is off. Turn it on in Settings to set a picture.");
+    const chosen = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ["images"],
+      allowsEditing: true,
+      aspect: [1, 1],
+      // Compressed on the way out: it fills the width of a phone at most, and a modern camera's 4 MB is bandwidth nobody benefits from.
+      quality: 0.7,
+    });
+    const uri = chosen.canceled ? null : chosen.assets?.[0]?.uri;
+    if (!uri) return;
+    // There at once, while it goes up.
+    setPicked(uri);
+    setUploading(true);
+    const url = await uploadAvatar(uri);
+    setUploading(false);
+    if (!url) {
+      setPicked(null);
+      return setToast("That picture did not upload.");
+    }
+    setRead((p) => (p ? { ...p, avatarUrl: url } : p));
+    setToast("Picture updated.");
+  }
+  // Another account's page is not this one's photo.
+  useEffect(() => setPicked(null), [uid]);
+
+  /* ── the way out ── */
   /**
-   * Deleting an account is irreversible and is required to be reachable from
-   * inside the app, so it asks twice: once for intent, once for certainty.
+   * Deleting an account cannot be undone, and has to be possible from inside
+   * the app, so it asks twice: once for intent, once for certainty.
    */
   function confirmDelete() {
     chooseAction({
       title: "Delete account?",
-      message:
       /*
        * Apple's account-deletion guidance, for apps that sell subscriptions:
        * say that billing continues through Apple until it is cancelled.
-       * Deleting the row here stops nothing at Apple, and somebody who
-       * assumed it did would be charged again next month.
+       * Deleting the row here stops nothing at Apple, and somebody who assumed
+       * it did would be charged again next month.
        */
-        `Your account, saved plans and conversations go for good. This cannot be undone.\n\nIf you have a subscription from ${STORE}, ${BILLER} keeps billing until you cancel it ${CANCEL_WHERE}.`,
+      message: `Your account, saved plans and conversations go for good. This cannot be undone.\n\nIf you have a subscription from ${STORE}, ${BILLER} keeps billing until you cancel it ${CANCEL_WHERE}.`,
       actions: [
         {
           text: "Delete account",
@@ -168,9 +280,8 @@ export default function Profile() {
       ],
     });
   }
-
   async function runDelete() {
-    setBusy(true);
+    setDeleting(true);
     try {
       const why = await deleteAccount();
       if (why) {
@@ -181,564 +292,261 @@ export default function Profile() {
       await signOut();
       router.replace("/");
     } finally {
-      setBusy(false);
+      setDeleting(false);
     }
   }
 
-  async function pickAvatar() {
-    if (!ImagePicker) {
-      setToast("Update the app to change your picture.");
-      return;
-    }
-
-    /*
-     * Permission is requested at the moment of tapping rather than on load.
-     * Asking before there is a reason is how an app gets denied once and then
-     * has no way back without a trip to Settings.
-     */
-    const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!perm.granted) {
-      setToast("Photo access is off. Turn it on in Settings to set a picture.");
-      return;
-    }
-
-    const picked = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ["images"],
-      allowsEditing: true,
-      aspect: [1, 1],
-      // Compressed on the way out: an avatar renders at 96 points and a
-      // 4MB upload from a modern camera is bandwidth nobody benefits from.
-      quality: 0.7,
+  const askClear = () =>
+    chooseAction({
+      title: "Clear the plan in progress?",
+      message: "Saved plans are not affected.",
+      actions: [
+        {
+          text: "Clear plan",
+          icon: "trash",
+          destructive: true,
+          onPress: async () => {
+            await clearDraft();
+            setHasDraft(false);
+          },
+        },
+      ],
     });
-    if (picked.canceled || !picked.assets?.[0]?.uri) return;
+  /*
+   * Plans lean towards what someone keeps and away from what they swap out
+   * (taste, on the server). This is the way to make them stop: it deletes what
+   * this phone, and the account if signed in, has told Duro.
+   */
+  const askReset = () =>
+    chooseAction({
+      title: "Reset what Duro has learned?",
+      message: "Your plans lean towards places and dishes like the ones you keep, and away from ones you swap out. This forgets all of it. Saved plans are not affected.",
+      actions: [
+        {
+          text: "Reset",
+          icon: "wand.and.stars",
+          destructive: true,
+          onPress: async () => {
+            const ok = await resetLearning();
+            notice(ok ? "Done" : "That didn't go through", ok ? "Your next plans start fresh." : "Check your connection and try again.");
+          },
+        },
+      ],
+    });
 
-    setUploading(true);
-    const url = await uploadAvatar(picked.assets[0].uri);
-    setUploading(false);
+  /* ── the top of the page ── */
+  const photo = hasAccount ? (picked ?? me?.avatarUrl ?? null) : null;
+  // Theirs as they type it. Nothing until it is known who is here.
+  const name = loading ? null : hasAccount ? typed?.trim() || me?.displayName || null : "Keep your plans";
+  const email = me?.email || session?.user.email || "";
+  const birthday = isToday(me?.birthDay ?? null, me?.birthMonth ?? null);
+  const line = !hasAccount ? "You can plan without an account." : birthday ? "Happy birthday" : HIDDEN_EMAIL.test(email) ? "Signed in with Apple" : email;
+  const fitted = useMemo(() => (name ? fitName(name, look.id, width - EDGE * 2, Math.round(width * (photo ? 0.153 : 0.173))) : null), [name, look.id, width, photo]);
+  const shape = useMemo(() => meShape(fitted, Boolean(photo), hasAccount ? 46 : 54, { width, height, top }), [fitted, photo, hasAccount, width, height, top]);
+  const ch = hasAccount ? initialOf(name ?? "", email) : "D";
+  const plans = counts?.plans ?? 0;
+  const stars = counts?.stars ?? 0;
+  const pills = useMemo<Pill[]>(() => {
+    // Told when as well, so asking for the same list twice shows it twice.
+    const to = (view: "list" | "starred") => router.push({ pathname: "/(tabs)/saved", params: { view, at: String(Date.now()) } });
+    const all: Pill[] = [{ key: "photo", icon: "camera.fill", label: photo ? "Change your photo" : "Add photo", bare: Boolean(photo), solid: true, busy: uploading, onPress: () => void pickPhoto() }];
+    // None of either is not worth saying.
+    if (plans) all.push({ key: "plans", label: plural(plans, "plan"), onPress: () => to("list") });
+    if (stars) all.push({ key: "stars", label: `${stars} starred`, onPress: () => to("starred") });
+    return all;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [Boolean(photo), uploading, plans, stars]);
+  const signIn = useMemo(() => (hasAccount || loading ? null : { icon: "person.crop.circle" as const, label: "Sign in", onPress: () => router.push("/login") }), [hasAccount, loading]);
 
-    if (!url) {
-      setToast("That picture did not upload.");
-      return;
-    }
-    setProfile((cur) => (cur ? { ...cur, avatarUrl: url } : cur));
-    setToast("Picture updated.");
-  }
+  const y = useSharedValue(0);
+  const onScroll = useAnimatedScrollHandler({ onScroll: (e) => void (y.value = e.contentOffset.y) });
+  const past = usePast(y, barAt(shape, top) - 14);
+  const [focused, setFocused] = useState(false);
+  useFocusEffect(
+    useCallback(() => {
+      setFocused(true);
+      return () => setFocused(false);
+    }, [])
+  );
+  // The phone's own clock: light on a photo and dark on gold, until the header is behind it.
+  const ink = topInk(look.id, Boolean(photo));
+  const clock = !past ? (ink === "#12100C" ? "dark" : "light") : look.scheme === "dark" ? "light" : "dark";
 
-  async function saveName() {
-    const next = nameDraft.trim();
-    setEditingName(false);
-    if (!next || next === profile?.displayName) return;
-
-    const ok = await updateDisplayName(next);
-    if (ok) {
-      setProfile((cur) => (cur ? { ...cur, displayName: next } : cur));
-      /*
-       * Confirmed out loud. There is no Save button here, the name is written
-       * when the field loses focus, and a silent write leaves someone
-       * wondering whether tapping away threw their change out.
-       */
-      setToast("Name saved.");
-    } else {
-      setToast("Could not save that name.");
-    }
-  }
+  /*
+   * "Installed" is the app as it came from the store; anything newer arrived
+   * as an update over the air. Updates.createdAt is null on a build running its
+   * own code, which is exactly the case worth naming out loud.
+   */
+  const built = Updates.createdAt
+    ? `Updated ${Updates.createdAt.toLocaleDateString("en-GB", { day: "numeric", month: "short" })}, ${Updates.createdAt.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`
+    : "Running the installed build";
+  const visit = (path: string) => void Linking.openURL(`${SITE_URL}${path}`);
 
   return (
-    <ScrollView
-      style={{ flex: 1, backgroundColor: c.background }}
-      contentContainerStyle={{
-        // Pushed from Home now, under a navigation bar that already carries
-        // the title and the way back.
-        paddingTop: space.md,
-        paddingBottom: insets.bottom + space.xxl,
-      }}
-    >
+    <View style={{ flex: 1, backgroundColor: c.background }}>
+      {focused ? <StatusBar style={clock} animated /> : null}
+      <ProfileBar past={past} shape={shape} top={top} y={y} ink={ink} photo={photo} title={hasAccount ? (name ?? "You") : "Settings"} ch={hasAccount ? ch : null} />
 
-      {hasAccount ? (
-        <>
-          {/*
-            The identity card, which is what a settings screen opens with on
-            iOS. The avatar is the first letter of the email rather than an
-            upload: there is no photo to show, and a grey silhouette says
-            "unfinished" where a monogram says "you".
-          */}
-          <View style={{ paddingHorizontal: GUTTER, marginBottom: space.lg }}>
-            <View
-              style={{
-                // A centred hero (redesign, 3 Nov 2026): the face, the name, and what is theirs.
-                alignItems: "center",
-                gap: space.sm,
-                paddingTop: space.md,
-              }}
-            >
-              <Pressable onPress={pickAvatar} disabled={uploading}>
-                <View
-                  style={{
-                    width: 104,
-                    height: 104,
-                    borderRadius: 52,
-                    backgroundColor: look.primary,
-                    borderWidth: 3,
-                    borderColor: look.primary,
-                    alignItems: "center",
-                    justifyContent: "center",
-                    overflow: "hidden",
-                  }}
-                >
-                  {uploading ? (
-                    <ActivityIndicator size="small" color="#FFFFFF" />
-                  ) : profile?.avatarUrl ? (
-                    <Image
-                      source={{ uri: profile.avatarUrl }}
-                      style={{ width: 98, height: 98, borderRadius: 49 }}
-                      contentFit="cover"
-                    />
-                  ) : (
-                    <Text variant="largeTitle" style={{ color: look.onPrimary }}>
-                      {(profile?.displayName ?? "?").slice(0, 1).toUpperCase()}
-                    </Text>
-                  )}
-                </View>
-                {/* A camera badge, because a tappable avatar with no
-                    affordance is one nobody discovers. */}
-                <View
-                  style={{
-                    position: "absolute",
-                    right: -2,
-                    bottom: -2,
-                    width: 30,
-                    height: 30,
-                    borderRadius: 15,
-                    backgroundColor: c.background,
-                    borderWidth: 1,
-                    borderColor: look.tileEdge,
-                    alignItems: "center",
-                    justifyContent: "center",
-                  }}
-                >
-                  <Symbol name="camera.fill" size={13} color={c.text} />
-                </View>
-              </Pressable>
+      <Animated.ScrollView
+        onScroll={onScroll}
+        scrollEventThrottle={16}
+        contentInsetAdjustmentBehavior="never"
+        automaticallyAdjustKeyboardInsets
+        keyboardDismissMode="on-drag"
+        keyboardShouldPersistTaps="handled"
+        indicatorStyle={look.scheme === "dark" ? "white" : "black"}
+        contentContainerStyle={{ paddingBottom: insets.bottom + 28 }}
+      >
+        <ProfileTop look={look} shape={shape} width={width} name={name} fitted={fitted} line={line} ch={ch} photo={photo} pills={pills} main={signIn} onName={hasAccount && me && !me.partial && open !== "name" ? () => toggle("name") : undefined} y={y} />
 
-              <View style={{ alignItems: "center", gap: 2, marginTop: space.xs }}>
-                {editingName ? (
-                  <TextInput
-                    value={nameDraft}
-                    onChangeText={setNameDraft}
-                    onBlur={saveName}
-                    onSubmitEditing={saveName}
-                    autoFocus
-                    maxLength={60}
-                    returnKeyType="done"
-                    placeholder="Your name"
-                    placeholderTextColor={c.textTertiary}
-                    style={{
-                      color: c.text,
-                      fontSize: typeScale.title1.fontSize,
-                      fontFamily: look.display["700"],
-                      textAlign: "center",
-                      minWidth: 200,
-                      paddingVertical: 0,
-                    }}
-                  />
-                ) : (
-                  <Pressable
-                    onPress={() => {
-                      setNameDraft(profile?.displayName ?? "");
-                      setEditingName(true);
-                    }}
-                    style={{ flexDirection: "row", alignItems: "center", gap: space.xs }}
-                  >
-                    <Text variant="title1" numberOfLines={1}>
-                      {profile?.displayName ?? "You"}
-                    </Text>
-                    <Symbol name="pencil" size={13} color={c.textTertiary} />
-                  </Pressable>
-                )}
-                <Text variant="footnote" tone="secondary" numberOfLines={1} center>
-                  {profile?.email ?? session?.user.email ?? ""}
-                </Text>
-              </View>
-
-              {planCount === null ? null : (
-                <Pressable
-                  onPress={() => router.push("/(tabs)/saved")}
-                  accessibilityRole="button"
-                  style={({ pressed }) => ({
-                    marginTop: space.sm,
-                    height: 36,
-                    paddingHorizontal: 16,
-                    borderRadius: 18,
-                    borderWidth: 1,
-                    borderColor: look.tileEdge,
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: 6,
-                    opacity: pressed ? 0.7 : 1,
-                  })}
-                >
-                  <Symbol name="bookmark.fill" size={12} color={look.colors.accent} />
-                  <Text variant="footnote" weight="600">
-                    {`${planCount} saved plan${planCount === 1 ? "" : "s"}`}
-                  </Text>
-                </Pressable>
-              )}
-            </View>
+        {/* Only for somebody signed in: what is here is kept with an account. */}
+        {!hasAccount ? null : !me ? (
+          <View style={{ height: 124 }} />
+        ) : me.partial ? (
+          <Body size={16} tone="secondary" style={{ paddingHorizontal: EDGE, paddingTop: 22, paddingBottom: 8 }}>
+            Your details didn't load.{" "}
+            <Body size={16} weight="700" color={c.accent} onPress={() => setAttempt((n) => n + 1)}>
+              Try again
+            </Body>
+          </Body>
+        ) : (
+          <View style={{ paddingTop: 8 }}>
+            <About title="Name" value={me.displayName} missing="Add it" open={open === "name"} onPress={() => toggle("name")} line={false}>
+              <NameField
+                value={typed ?? ""}
+                onType={(now) => {
+                  setTyped(now);
+                  if (naming.current) naming.current.now = now;
+                }}
+                onDone={keepName}
+              />
+            </About>
+            <About title="Birthday" value={me.birthDay && me.birthMonth ? `${me.birthDay} ${MONTHS[me.birthMonth - 1]}` : null} missing="Add it" open={open === "birthday"} onPress={() => toggle("birthday")}>
+              <BirthdayField day={me.birthDay} month={me.birthMonth} onChange={keepBirthday} onRemove={() => keepBirthday(null, null, true)} />
+            </About>
           </View>
-        </>
-      ) : (
-        <View style={{ paddingHorizontal: GUTTER, marginBottom: space.xxl }}>
-          <View
-            style={{
-              backgroundColor: c.backgroundElement,
-              borderRadius: 12,
-              padding: space.xl,
-              alignItems: "center",
-            }}
-          >
-            <Symbol name="person.crop.circle" size={40} color={c.textSecondary} />
-            <Text variant="headline" center style={{ marginTop: space.md }}>
-              Sign in to save plans
-            </Text>
-            <Text
-              variant="footnote"
-              tone="secondary"
-              center
-              style={{ marginTop: space.xs, marginBottom: space.lg }}
-            >
-              Planning works without an account.
-            </Text>
-            <Button title="Sign in" onPress={() => router.push("/login")} />
-          </View>
+        )}
+
+        {/*
+          Shown signed out too, because the answer to "what does this cost"
+          should not need an account first, and buying it does not either.
+        */}
+        <ProCard allowance={allowance} onPress={() => setProOpen(true)} style={hasAccount ? undefined : { marginTop: 24 }} />
+
+        {/* Chosen from pictures of it: every screen works the same in each. */}
+        <Heading>Look</Heading>
+        <View style={{ paddingHorizontal: EDGE - 5, paddingTop: 3 }}>
+          <LookPicker />
         </View>
-      )}
 
-      {/*
-        Only for somebody signed in: a birthday is stored against an account,
-        and offering the field to a signed-out visitor would be offering
-        somewhere to type that goes nowhere.
-      */}
-      {hasAccount ? (
-        <Group header="About you">
-          <BirthdayRow
-            day={profile?.birthDay ?? null}
-            month={profile?.birthMonth ?? null}
-            onSaved={(birthDay, birthMonth) =>
-              setProfile((p) => (p ? { ...p, birthDay, birthMonth } : p))
-            }
-          />
-        </Group>
-      ) : null}
-
-      {/*
-        The only way to choose to subscribe.
-
-        The paywall used to have one door -- send five messages, be refused --
-        which meant somebody who simply wanted to pay could not, and a reviewer
-        signed in on an account that already had Pro could never reach the
-        purchase at all. Shown signed-out too, because the answer to "what does
-        this cost" should not require an account first.
-      */}
-      <Group header="Subscription">
-        <Row
-          icon="sparkles"
-          title="Duro Pro"
-          subtitle={
-            allowance?.tier === "pro"
-              ? "Subscribed"
-              : hasAccount && allowance
-                ? `Free · ${allowance.remaining} of ${allowance.allowance} messages left this month`
-                : "150 messages a month with Durobot"
-          }
-          chevron
-          /*
-           * Straight to the subscription, account or not.
-           *
-           * This sent anybody signed out to the sign-in screen first, which is
-           * the exact thing App Review rejected under 5.1.1(v): requiring
-           * registration to buy something that is not account-based.
-           */
-          onPress={() => setProOpen(true)}
-        />
-      </Group>
-
-      {/*
-        The other half of asking permission: being able to take it back.
-        Off means plans get a plain description and the assistant asks again
-        before anything is sent.
-      */}
-      {/*
-        The nudges' off switch, and their on switch: promotional, so they go
-        only to people who said yes here or when asked (nudges.ts). Shown with
-        an account, since they are sent to one.
-      */}
-      {hasAccount && nudges !== null ? (
-        <Group header="Notifications" footer="Plan reminders the evening before are sent either way.">
-          <Row
+        <Heading>Settings</Heading>
+        {/*
+          Promotional, so it goes only to people who said yes here or when
+          asked (nudges.ts). Shown with an account, since it is sent to one.
+        */}
+        {hasAccount && nudges !== null ? (
+          <SwitchLine
             icon="bell"
             title="Weekend ideas"
-            subtitle="What's on, what's new, and a nudge if it's been a while. At most twice a week."
-            trailing={
-              <Toggle
-                value={nudges}
-                onValueChange={(on) => {
-                  setNudgesState(on);
-                  void setNudges(on).then((r) => {
-                    if (!r.ok) {
-                      setNudgesState(!on);
-                      if (r.message) setToast(r.message);
-                    }
-                  });
-                }}
-                accessibilityLabel="Weekend ideas"
-              />
-            }
+            sub="Ideas and news, twice a week at most"
+            value={nudges}
+            onChange={(on) => {
+              setNudgesOn(on);
+              void setNudges(on).then((r) => {
+                if (r.ok) return on ? undefined : setToast("Off. Reminders for your plans still come.");
+                setNudgesOn(!on);
+                if (r.message) setToast(r.message);
+              });
+            }}
           />
-        </Group>
-      ) : null}
-
-      {/* Visitor prices (0106): castles and museums charge visitors from abroad more. */}
-      <Group header="Prices" footer="Castles, museums and parks charge visitors from abroad more than Ghanaians. Plans and trips use the right price.">
-        <Row
+        ) : null}
+        {/* Visitor prices (0106): castles and museums charge visitors from abroad more. */}
+        <SwitchLine
           icon="globe"
           title="I'm visiting Ghana"
-          subtitle="Show sights at their visitor price"
-          trailing={
-            <Toggle
-              value={visitor}
-              onValueChange={(on) => {
-                setVisitorState(on);
-                void setVisitor(on);
-              }}
-              accessibilityLabel="I'm visiting Ghana"
-            />
-          }
+          sub="Sights at their visitor price"
+          value={visitor}
+          onChange={(on) => {
+            setVisitorOn(on);
+            void setVisitor(on);
+          }}
         />
-      </Group>
-
-      <Group header="Privacy">
-        <Row
+        {/* The other half of asking: being able to take it back. Off means plans get a plain description, and Durobot asks again before anything is sent. */}
+        <SwitchLine
           icon="sparkles"
           title="Use AI (Anthropic's Claude)"
-          subtitle="For plan descriptions and the assistant. What you type is sent to Anthropic."
-          trailing={
-            <Toggle
-              value={aiAllowed}
-              onValueChange={(on) => {
-                setAiAllowed(on);
-                void setAiConsent(on ? "granted" : "declined");
-              }}
-              accessibilityLabel="Use AI"
-            />
-          }
+          sub="What you type is sent to Anthropic"
+          value={aiAllowed}
+          onChange={(on) => {
+            setAiAllowed(on);
+            void setAiConsent(on ? "granted" : "declined");
+          }}
         />
-      </Group>
+        {season.inDates || season.preview ? <SwitchLine icon="gift.fill" title="Christmas decorations" sub="All December" value={!season.off} onChange={(on) => season.setOff(!on)} /> : null}
 
-      {/* The look, chosen from pictures of it (LookPicker): every screen works the same in each. */}
-      <View style={{ paddingHorizontal: GUTTER, marginBottom: space.xxl, gap: space.sm }}>
-        <Text variant="caption" tone="secondary" weight="700" uppercase style={{ letterSpacing: 1, marginLeft: space.xs }}>
-          Look
-        </Text>
-        <LookPicker />
-      </View>
-
-      {/* In its dates (or the preview), Christmas can be turned off for anyone who would rather not. */}
-      {season.inDates || season.preview ? (
-        <Group header="Season">
-          <Row
-            icon="gift.fill"
-            title="Christmas decorations"
-            subtitle="Snow, candy canes and a few surprises, all December"
-            trailing={
-              <Toggle
-                value={!season.off}
-                onValueChange={(on) => season.setOff(!on)}
-                accessibilityLabel="Christmas decorations"
-              />
-            }
-          />
-        </Group>
-      ) : null}
-
-      <Group header="This device">
-        <Row
-          icon="sparkles"
+        <Heading>Help</Heading>
+        {/* Above the mail, and apart from it: this lands in a queue with the screen, the build and the error attached. */}
+        <Line icon="exclamationmark.bubble" title="Report a problem" onPress={() => setIssueOpen(true)} />
+        <Line icon="envelope" title="Contact us" onPress={() => void Linking.openURL(`mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent("Duro")}`)} />
+        <Line icon="star" title="Rate Duro" onPress={() => void Linking.openURL(REVIEW_URL)} />
+        <Line
+          icon="play.fill"
           title="Replay the intro"
           onPress={async () => {
             await resetOnboarding();
             router.replace("/onboarding");
           }}
         />
-        <Row
-          icon="trash"
-          iconColor={c.danger}
-          title="Clear in-progress plan"
-          subtitle={hasDraft ? undefined : "Nothing in progress"}
-          destructive
-          disabled={!hasDraft}
-          onPress={() =>
-            chooseAction({
-              title: "Clear in-progress plan?",
-              message: "Saved plans are not affected.",
-              actions: [
-                {
-                  text: "Clear plan",
-                  icon: "trash",
-                  destructive: true,
-                  onPress: async () => {
-                    await clearDraft();
-                    setHasDraft(false);
-                  },
-                },
-              ],
-            })
-          }
-        />
-        {/*
-          Plans lean towards what someone keeps and away from what they swap
-          out (taste, on the server). This is the way to make them stop: it
-          deletes what this phone, and the account if signed in, has told Duro.
-        */}
-        <Row
-          icon="wand.and.stars"
-          title="Reset what Duro has learned"
-          subtitle="Places and dishes you keep or swap out"
-          onPress={() =>
-            chooseAction({
-              title: "Reset what Duro has learned?",
-              message:
-                "Your plans lean towards places and dishes like the ones you keep, and away from ones you swap out. This forgets all of it. Saved plans are not affected.",
-              actions: [
-                {
-                  text: "Reset",
-                  icon: "wand.and.stars",
-                  destructive: true,
-                  onPress: async () => {
-                    const ok = await resetLearning();
-                    notice(
-                      ok ? "Done" : "That didn't go through",
-                      ok ? "Your next plans start fresh." : "Check your connection and try again."
-                    );
-                  },
-                },
-              ],
-            })
-          }
-        />
-      </Group>
+        <Line icon="wand.and.stars" title="Reset what Duro has learned" onPress={askReset} />
+        {hasDraft ? <Line icon="trash" title="Clear the plan in progress" onPress={askClear} /> : null}
 
-      <Group header="Support">
-        {/*
-          Above Contact us, and separate from it.
-
-          A mailto lands in an inbox, needs a mail app configured, and arrives
-          with none of what the app knew at the time. This lands in a queue
-          with the screen, the build and the error attached. The mail row
-          stays for everything that is a question rather than a fault.
-        */}
-        <Row
-          icon="exclamationmark.bubble"
-          title="Report a problem"
-          chevron
-          onPress={() => setIssueOpen(true)}
-        />
-        <Row
-          icon="envelope"
-          title="Contact us"
-          chevron
-          onPress={() =>
-            Linking.openURL(`mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent("Duro")}`)
-          }
-        />
-        <Row
-          icon="star"
-          title="Rate Duro"
-          chevron
-          onPress={() => Linking.openURL(REVIEW_URL)}
-        />
-      </Group>
-
-      <Group header="Legal">
-        <Row icon="hand.raised" title="Privacy" chevron onPress={() => open("/privacy")} />
-        <Row icon="doc.text" title="Terms of use" chevron onPress={() => open("/terms")} />
-      </Group>
-
-      {hasAccount ? (
-        <>
-          {/* A red row rather than a button: this is where iOS puts it, and
-              it should not sit next to Sign out looking equally routine. */}
-          <Group>
-            <Row
-              icon="person.crop.circle.badge.xmark"
-              iconColor={c.danger}
-              title="Delete account"
-              destructive
-              disabled={busy}
-              trailing={busy ? <ActivityIndicator size="small" color={c.danger} /> : undefined}
-              onPress={confirmDelete}
-            />
-          </Group>
-
-          {/*
-            A full-width pill rather than a list row, which is the one control
-            on this screen someone comes looking for deliberately.
-          */}
-          <View style={{ paddingHorizontal: GUTTER, marginTop: space.lg }}>
-            <Pressable
-              onPress={() => void signOut()}
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                justifyContent: "center",
-                gap: space.sm,
-                backgroundColor: c.backgroundElement,
-                borderRadius: radius.pill,
-                paddingVertical: space.md,
-              }}
-            >
-              <Symbol name="rectangle.portrait.and.arrow.right" size={18} color={c.danger} />
-              <Text variant="headline" style={{ color: c.danger }}>
-                Log out
-              </Text>
-            </Pressable>
+        <View style={{ paddingHorizontal: EDGE, paddingTop: 34, alignItems: "stretch" }}>
+          {hasAccount ? (
+            <>
+              <LookButton label="Log out" kind="outline" onPress={() => void signOut()} />
+              <Pressable accessibilityRole="button" disabled={deleting} onPress={confirmDelete} style={({ pressed }) => ({ height: 50, alignItems: "center", justifyContent: "center", marginTop: 6, opacity: pressed ? 0.6 : 1 })}>
+                {deleting ? (
+                  <ActivityIndicator size="small" color={c.danger} />
+                ) : (
+                  <Body size={16} weight="600" color={c.danger}>
+                    Delete account
+                  </Body>
+                )}
+              </Pressable>
+            </>
+          ) : null}
+          <View style={{ flexDirection: "row", justifyContent: "center", gap: 26, marginTop: hasAccount ? 14 : 0 }}>
+            <Body size={15} weight="600" tone="secondary" onPress={() => visit("/privacy")}>
+              Privacy
+            </Body>
+            <Body size={15} weight="600" tone="secondary" onPress={() => visit("/terms")}>
+              Terms of use
+            </Body>
           </View>
-        </>
-      ) : null}
-
-      {/*
-        Which build is actually running, not which one was published.
-        
-        Updates download in the background and apply on the next launch, so a
-        tester who has just been told a fix is out can be a launch behind it
-        with no way to tell. Every report of "I still cannot see it" has so far
-        been this, and answering it has meant guessing. The date is here rather
-        than the update's id because a person can compare a date to a message
-        they were sent; an id is only useful once something is already wrong,
-        so it sits behind a tap.
-      */}
-      <Pressable
-        onPress={() => setShowBuild((v) => !v)}
-        // Hidden: hold to preview Christmas outside its dates.
-        onLongPress={() => {
-          const on = !season.preview;
-          season.setPreview(on);
-          setToast(on ? "Christmas preview on 🎄" : "Christmas preview off");
-        }}
-        delayLongPress={800}
-        style={{ paddingHorizontal: GUTTER, marginTop: space.xxl }}
-      >
-        <Text variant="caption1" tone="tertiary" center>
-          Duro! {Constants.expoConfig?.version ?? ""} · Accra
-        </Text>
-        <Text variant="caption2" tone="tertiary" center style={{ marginTop: 2 }}>
-          {buildLine}
-        </Text>
-        {showBuild ? (
-          <Text variant="caption2" tone="tertiary" center style={{ marginTop: 2 }}>
-            {Updates.updateId ?? "no update id"}
-          </Text>
-        ) : null}
-      </Pressable>
+          {/*
+            Which version is running, and not which was published last. One
+            downloads behind what somebody is doing and is there the next time
+            they open the app, so a date they can hold against a message they
+            were sent settles most of "I still can't see it". The id is behind a
+            tap: it is of use once something is already wrong.
+          */}
+          <Pressable
+            onPress={() => setShowBuild((v) => !v)}
+            // Hidden: hold to see Christmas outside its dates.
+            onLongPress={() => {
+              const on = !season.preview;
+              season.setPreview(on);
+              setToast(on ? "Christmas preview on 🎄" : "Christmas preview off");
+            }}
+            delayLongPress={800}
+            style={{ marginTop: 16, paddingVertical: 6 }}
+          >
+            <Body size={13} tone="tertiary" center style={{ lineHeight: 18 }}>
+              {`Duro! ${Constants.expoConfig?.version ?? ""} · Accra\n${built}${showBuild ? `\n${Updates.updateId ?? "no update id"}` : ""}`}
+            </Body>
+          </Pressable>
+        </View>
+      </Animated.ScrollView>
 
       <ProSheet
         visible={proOpen}
@@ -746,25 +554,18 @@ export default function Profile() {
         accountless={!hasAccount}
         tier={allowance?.tier ?? "free"}
         /*
-         * Re-read rather than assume. The purchase tells RevenueCat, which
-         * tells our webhook, which writes the row the server gates on.
-         * Flipping the label locally would be a subscription the app
-         * believes in and the server does not.
+         * Read again and not assumed. The purchase tells RevenueCat, which
+         * tells our webhook, which writes the row the server gates on. Turning
+         * the label here would be a subscription the app believes in and the
+         * server does not.
          */
         onPurchased={() => {
-          void fetchAllowance().then(setAllowance);
+          void readPaid();
           setToast("Welcome to Duro Pro.");
         }}
       />
-
-      <IssueSheet
-        visible={issueOpen}
-        onClose={() => setIssueOpen(false)}
-        onDone={setToast}
-        context={{ screen: "profile" }}
-      />
-
-      <Toast message={toast} onDone={() => setToast(null)} />
-    </ScrollView>
+      <IssueSheet visible={issueOpen} onClose={() => setIssueOpen(false)} onDone={setToast} context={{ screen: "profile" }} />
+      <Toast message={toast} onDone={toastDone} lift={16} />
+    </View>
   );
 }

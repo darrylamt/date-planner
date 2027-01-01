@@ -52,7 +52,7 @@ export default function Plans() {
    * ?view= link (old calendar links redirect here) wins over the last view
    * chosen, which is remembered on the phone.
    */
-  const params = useLocalSearchParams<{ view?: string }>();
+  const params = useLocalSearchParams<{ view?: string; /** When it was asked for, so the same list asked for again is shown again. */ at?: string }>();
   const [view, setView] = useState<PlansView>("list");
   useEffect(() => {
     if (params.view === "calendar" || params.view === "list" || params.view === "starred") {
@@ -63,7 +63,7 @@ export default function Plans() {
     void AsyncStorage.getItem(VIEW_KEY)
       .then((v) => (v === "calendar" || v === "list" || v === "starred") && setView(v))
       .catch(() => undefined);
-  }, [params.view]);
+  }, [params.view, params.at]);
   const chooseView = (v: PlansView) => {
     setView(v);
     void AsyncStorage.setItem(VIEW_KEY, v).catch(() => undefined);

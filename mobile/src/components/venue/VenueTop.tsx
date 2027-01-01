@@ -53,19 +53,20 @@ export function topShape(fitted: Fitted, photo: boolean, look: LookId, screen: {
   const name = buttons - BUTTON - OVER_BUTTONS - FACTS - UNDER_NAME;
   return { height, photo: height - 72, words: name - fitted.lines * lineOf(fitted.size) - WHAT, name, buttons, round: narrow ? 50 : BUTTON, gap: narrow ? 8 : 10 };
 }
-const lineOf = (size: number) => Math.round(size * 0.96);
+/** How tall one line of a name that size is. */
+export const lineOf = (size: number) => Math.round(size * 0.96);
 
 /* ── the colours of it ────────────────────────────────────────────────── */
 
-const DARK: Record<LookId, string> = { kente: "8, 6, 3", night: "9, 7, 18", daylight: "8, 7, 10" };
+export const DARK: Record<LookId, string> = { kente: "8, 6, 3", night: "9, 7, 18", daylight: "8, 7, 10" };
 /** Behind a photo that has not come. */
-const DUSK: Record<LookId, [string, string, string]> = {
+export const DUSK: Record<LookId, [string, string, string]> = {
   kente: ["#4A3515", "#241B0F", "#12100C"],
   night: ["#452B78", "#1B1336", "#0C0A16"],
   daylight: ["#4A2034", "#1B1720", "#0B0B0F"],
 };
-/** With no photo: the field, what is written on it, and its buttons. */
-const FIELD: Record<LookId, { from: string; mid: string; to: string; ink: string; faint: string; round: string; button: string; onButton: string; open: string }> = {
+/** With no photo: the field, what is written on it, and its buttons. The top of somebody's own page is the same. */
+export const FIELD: Record<LookId, { from: string; mid: string; to: string; ink: string; faint: string; round: string; button: string; onButton: string; open: string }> = {
   kente: { from: "#F2C14E", mid: "#F2C14E", to: "#F2C14E", ink: "#12100C", faint: "rgba(18, 16, 12, 0.13)", round: "rgba(18, 16, 12, 0.13)", button: "#12100C", onButton: "#F2C14E", open: "#1F7A4D" },
   night: { from: "#6D4BC9", mid: "#3A2372", to: "#1B1336", ink: "#F5F3FF", faint: "rgba(255, 255, 255, 0.1)", round: "rgba(255, 255, 255, 0.18)", button: "#FFB547", onButton: "#170F2B", open: "#4ADE80" },
   daylight: { from: "#E11D48", mid: "#E11D48", to: "#E11D48", ink: "#FFFFFF", faint: "rgba(255, 255, 255, 0.17)", round: "rgba(255, 255, 255, 0.18)", button: "#FFFFFF", onButton: "#0B0B0F", open: "#FFFFFF" },
@@ -76,7 +77,7 @@ export const topInk = (look: LookId, photo: boolean) => (photo ? "#FFFFFF" : FIE
 
 /* ── the photos ───────────────────────────────────────────────────────── */
 
-const SHADOW: TextStyle = { textShadowColor: "rgba(0, 0, 0, 0.35)", textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 10 };
+export const SHADOW: TextStyle = { textShadowColor: "rgba(0, 0, 0, 0.35)", textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 10 };
 
 /** Which address each photo is best had from: the one the list it was tapped in has loaded, or one the size of the screen. */
 const source = new Map<string, string>();

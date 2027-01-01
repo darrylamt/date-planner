@@ -22,7 +22,7 @@ import { smallPicture } from "../../lib/smallPicture";
 /** Under the phone's own clock. */
 export const BAR = 44;
 
-interface Icon {
+export interface Icon {
   name: SymbolViewProps["name"];
   label: string;
   onPress: () => void;
@@ -31,7 +31,7 @@ interface Icon {
   disc?: string;
 }
 
-function IconButton({ icon, color, shadow }: { icon: Icon; color: string; shadow?: ViewStyle }) {
+export function IconButton({ icon, color, shadow }: { icon: Icon; color: string; shadow?: ViewStyle }) {
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={icon.label} onPress={icon.onPress} style={({ pressed }) => ({ width: 44, height: 44, alignItems: "center", justifyContent: "center", opacity: pressed ? 0.55 : 1 })}>
       {icon.disc ? <View style={{ position: "absolute", width: 36, height: 36, borderRadius: 18, backgroundColor: icon.disc }} /> : null}
@@ -56,7 +56,7 @@ export function usePast(y: SharedValue<number>, point: number): boolean {
 }
 
 /** Where the header has come in, from the top of the page: as the last of the name reaches it. */
-export const barAt = (shape: TopShape, top: number) => Math.max(1, shape.name - top - BAR - 8);
+export const barAt = (shape: Pick<TopShape, "name">, top: number) => Math.max(1, shape.name - top - BAR - 8);
 
 export function VenueBar({
   past,

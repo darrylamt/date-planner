@@ -4,9 +4,7 @@ const BASE = (process.env.EXPO_PUBLIC_API_URL ?? "").replace(/\/$/, "");
 
 /** How many plans this account has saved. Null-safe: 0 on any failure. */
 export async function countSavedPlans(): Promise<number> {
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = (await supabase.auth.getSession()).data.session?.user;
   if (!user) return 0;
 
   const { count, error } = await supabase
@@ -67,6 +65,19 @@ export interface Profile {
    */
   birthDay: number | null;
   birthMonth: number | null;
+  /** The read did not go through, so only what the phone itself holds is here: no birthday is not "no birthday". */
+  partial?: true;
+}
+
+/*
+ * The last one read, so a page opens on the right name and not on a guess at
+ * it from the email (1 Jan 2027). Kept by account, so nobody is ever shown
+ * somebody else's.
+ */
+let last: { id: string; profile: Profile } | null = null;
+export const profileSeen = (id: string | undefined): Profile | null => (id && last?.id === id ? last.profile : null);
+function keep(id: string, more: Partial<Profile>): void {
+  if (last?.id === id) last = { id, profile: { ...last.profile, ...more } };
 }
 
 /** A name to show when none has been set. Never the whole email address. */
@@ -79,19 +90,19 @@ export function nameFromEmail(email: string | null | undefined): string {
 }
 
 export async function fetchProfile(): Promise<Profile | null> {
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // Who is signed in is on the phone already. The read below is what checks it.
+  const user = (await supabase.auth.getSession()).data.session?.user;
   if (!user) return null;
 
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from("profiles")
     .select("display_name, avatar_url, email, birth_day, birth_month")
     .eq("id", user.id)
     .maybeSingle();
 
   const email = data?.email ?? user.email ?? "";
-  return {
+  if (error) return profileSeen(user.id) ?? { displayName: nameFromEmail(email), avatarUrl: null, email, birthDay: null, birthMonth: null, partial: true };
+  const profile: Profile = {
     displayName: data?.display_name?.trim() || nameFromEmail(email),
     avatarUrl: data?.avatar_url ?? null,
     email,
@@ -102,6 +113,8 @@ export async function fetchProfile(): Promise<Profile | null> {
     birthDay: (data as { birth_day?: number | null } | null)?.birth_day ?? null,
     birthMonth: (data as { birth_month?: number | null } | null)?.birth_month ?? null,
   };
+  last = { id: user.id, profile };
+  return profile;
 }
 
 /**
@@ -135,7 +148,9 @@ export async function updateBirthday(
     .eq("id", user.id)
     .select("id");
 
-  return !error && (data?.length ?? 0) > 0;
+  const ok = !error && (data?.length ?? 0) > 0;
+  if (ok) keep(user.id, { birthDay: clearing ? null : day, birthMonth: clearing ? null : month });
+  return ok;
 }
 
 export async function updateDisplayName(name: string): Promise<boolean> {
@@ -163,7 +178,9 @@ export async function updateDisplayName(name: string): Promise<boolean> {
     .eq("id", user.id)
     .select("id");
 
-  return !error && (data?.length ?? 0) > 0;
+  const ok = !error && (data?.length ?? 0) > 0;
+  if (ok) keep(user.id, { displayName: trimmed || nameFromEmail(user.email) });
+  return ok;
 }
 
 /**
@@ -216,7 +233,9 @@ export async function uploadAvatar(uri: string): Promise<string | null> {
       .eq("id", user.id)
       .select("id");
 
-    return error || !data?.length ? null : publicUrl;
+    if (error || !data?.length) return null;
+    keep(user.id, { avatarUrl: publicUrl });
+    return publicUrl;
   } catch {
     return null;
   }

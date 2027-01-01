@@ -292,7 +292,7 @@ function RootShell() {
             somewhere people go a few times ever, and its slot now holds
             Venues, which they use every week.
           */}
-          <Stack.Screen name="profile" options={{ title: "Settings" }} />
+          <Stack.Screen name="profile" options={{ title: "Settings", headerShown: false }} />
           {/* Its photo goes to the top of the screen, and it draws a header of its own once that has gone by. */}
           <Stack.Screen name="venue/[id]" options={{ title: "", headerShown: false }} />
           <Stack.Screen name="event/[id]" options={{ title: "" }} />

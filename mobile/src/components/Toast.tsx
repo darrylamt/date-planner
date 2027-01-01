@@ -9,7 +9,7 @@ import { useTheme } from "../lib/useTheme";
  * Transient confirmation. Floats above the action bar rather than blocking it,
  * because most of these messages follow an action the user is mid-flow on.
  */
-export function Toast({ message, onDone }: { message: string | null; onDone: () => void }) {
+export function Toast({ message, onDone, lift = 96 }: { message: string | null; onDone: () => void; /** How far off the foot of the screen: less where there is nothing down there to clear. */ lift?: number }) {
   const c = useTheme();
   const insets = useSafeAreaInsets();
   const anim = useRef(new Animated.Value(0)).current;
@@ -34,7 +34,7 @@ export function Toast({ message, onDone }: { message: string | null; onDone: () 
         position: "absolute",
         left: GUTTER,
         right: GUTTER,
-        bottom: insets.bottom + 96,
+        bottom: insets.bottom + lift,
         opacity: anim,
         transform: [{ translateY: anim.interpolate({ inputRange: [0, 1], outputRange: [16, 0] }) }],
       }}

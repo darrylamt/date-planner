@@ -37,7 +37,8 @@ const OTHERS: Record<LookId, Record<string, number>> = {
 /** The letters are set closer than they come, as all our large type is: this much of the size. */
 export const TIGHT = 0.035;
 
-function letter(ch: string, look: LookId): number {
+/** How wide one letter is, in thousandths of its size. */
+export function letter(ch: string, look: LookId): number {
   const code = ch.codePointAt(0)!;
   if (code >= 32 && code <= 126) return LETTERS[look][code - 32];
   for (const set in OTHERS[look]) if (set.includes(ch)) return OTHERS[look][set];

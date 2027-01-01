@@ -22,10 +22,13 @@ export function Toggle({
   value,
   onValueChange,
   accessibilityLabel,
+  track,
 }: {
   value: boolean;
   onValueChange: (on: boolean) => void;
   accessibilityLabel?: string;
+  /** What it is while it is off, where the usual would be lost on the page behind it. */
+  track?: string;
 }) {
   const c = useTheme();
   const dark = useIsDark();
@@ -60,7 +63,7 @@ export function Toggle({
           height: H,
           borderRadius: H / 2,
           padding: PAD,
-          backgroundColor: t.interpolate({ inputRange: [0, 1], outputRange: [c.backgroundSunken, c.accent] }),
+          backgroundColor: t.interpolate({ inputRange: [0, 1], outputRange: [track ?? c.backgroundSunken, c.accent] }),
         }}
       >
         <Animated.View
