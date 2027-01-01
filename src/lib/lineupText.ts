@@ -62,14 +62,15 @@ export function rangeLabel(from: string, to: string): string {
   return `${MONTH[a.getUTCMonth()].slice(0, 3)} – ${MONTH[b.getUTCMonth()].slice(0, 3)} ${b.getUTCFullYear()}`;
 }
 
-const CLOSING = [
+/** December's own tag goes only on a lineup with a December night in it: until 1 Jan 2027 it was on every one. */
+const closing = (december: boolean) => [
   "",
   "Plan the whole night around any of these, with real menu prices and the ride there: link in bio.",
   "",
-  "#Accra #ThingsToDoInAccra #AccraNightlife #DettyDecember #Ghana #DuroPlans",
+  `#Accra #ThingsToDoInAccra #AccraNightlife ${december ? "#DettyDecember " : ""}#Ghana #DuroPlans`,
 ];
 export function lineupCaption(title: string, from: string, to: string, items: LineupItem[]): string {
-  return [`${title} ${rangeLabel(from, to)}.`, "", ...items.map((i) => `${datesOf(i.first, i.last).date}: ${i.title}${i.where ? `, ${i.where}` : ""}`), ...CLOSING].join("\n");
+  return [`${title} ${rangeLabel(from, to)}.`, "", ...items.map((i) => `${datesOf(i.first, i.last).date}: ${i.title}${i.where ? `, ${i.where}` : ""}`), ...closing(items.some((i) => [i.first, i.last].some((d) => monthOf(d) === 11)))].join("\n");
 }
 
 /**
@@ -84,5 +85,5 @@ export function captionOfLines(title: string, eyebrow: string, rows: FlyerRow[])
   const first = name.split(" ")[0];
   // "December in Accra" with "December 2026" over it is said once: "December 2026 in Accra".
   const heading = !over ? name : MONTH.includes(first) && over.startsWith(first) ? over + name.slice(first.length) : `${name}, ${over}`;
-  return [`${heading}.`, "", ...rows.map((r) => [r.date.trim() ? `${r.date.trim()}: ` : "", r.title.trim(), where(r.sub) ? `, ${where(r.sub)}` : ""].join("")), ...CLOSING].join("\n");
+  return [`${heading}.`, "", ...rows.map((r) => [r.date.trim() ? `${r.date.trim()}: ` : "", r.title.trim(), where(r.sub) ? `, ${where(r.sub)}` : ""].join("")), ...closing(/\bDec/i.test([name, over, ...rows.map((r) => r.date)].join(" ")))].join("\n");
 }

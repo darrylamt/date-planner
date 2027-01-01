@@ -33,6 +33,8 @@ export interface Area {
   /** The area's middle, from its located venues (/api/areas, 2 Nov 2026). Absent with none located. */
   lat?: number;
   lng?: number;
+  /** How many places a plan could use there (/api/areas, 1 Jan 2027), for listing the busy ones first. */
+  places?: number;
 }
 
 export type NoiseLevel = "quiet" | "conversational" | "buzzy" | "loud";
@@ -448,6 +450,8 @@ export type PlanEntry =
   | "home_season"
   // The redesign's "Plan a night" (2 Nov 2026), which asks the occasion first.
   | "home_cta"
+  // The photo at the top of Home (1 Jan 2027): "Plan it" builds at once, with its tags as the answers.
+  | "home_photo"
   | "tab_plus"
   | "onboarding"
   | "quick_action"

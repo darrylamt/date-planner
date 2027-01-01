@@ -98,10 +98,11 @@ export async function pricedMenus(supabase: SupabaseClient): Promise<Set<string>
 
 /**
  * The areas with at least one venue a plan could use, for the app's
- * "where" lists. Listing an area with only unpriced venues in it offers a
+ * "where" lists, and how many such venues each has, so a list can start with
+ * the busy ones. Listing an area with only unpriced venues in it offers a
  * place that can only answer "we could not plan that".
  */
-export async function liveAreas(supabase: SupabaseClient): Promise<{ id: string; name: string; city: string }[]> {
+export async function liveAreas(supabase: SupabaseClient): Promise<{ id: string; name: string; city: string; places: number }[]> {
   const [{ data: areas }, venues, hasMenu, covers] = await Promise.all([
     supabase.from("areas").select("id, name, city").order("name"),
     fetchAllRows<PlannableFacts & { area_id: string | null }>((a, b) =>
@@ -118,10 +119,11 @@ export async function liveAreas(supabase: SupabaseClient): Promise<{ id: string;
     ),
   ]);
   const byDoor = new Set(covers.map((c) => c.venue_id));
-  const live = new Set(venues.filter((v) => v.area_id && isPlannable(v, hasMenu, byDoor)).map((v) => v.area_id!));
+  const live = new Map<string, number>();
+  for (const v of venues) if (v.area_id && isPlannable(v, hasMenu, byDoor)) live.set(v.area_id, (live.get(v.area_id) ?? 0) + 1);
   return ((areas ?? []) as { id: string; name: string; city: string | null }[])
     .filter((a) => live.has(a.id))
-    .map((a) => ({ id: a.id, name: a.name, city: a.city || "Accra" }));
+    .map((a) => ({ id: a.id, name: a.name, city: a.city || "Accra", places: live.get(a.id) ?? 0 }));
 }
 
 /** What areaCoverage needs to know about a place. Stays are never a stop on an outing: leave them out. */
