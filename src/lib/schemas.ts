@@ -87,6 +87,8 @@ export const planInputsSchema = z.object({
   eventNight: z.boolean().optional().catch(undefined),
   // Plan around this event (types.ts PlanInputs.eventId).
   eventId: z.string().uuid().optional().catch(undefined),
+  // Plan around this place (types.ts PlanInputs.venueId). Absent from older builds.
+  venueId: z.string().uuid().optional().catch(undefined),
   movieGenres: z.array(z.string().regex(/^[A-Za-z -]{1,24}$/)).max(12).optional().catch(undefined),
   // One film, and the showing of it they picked (types.ts PlanInputs.film). Absent from older builds.
   film: z.string().regex(/^[a-z0-9-]{1,120}$/).optional().catch(undefined),

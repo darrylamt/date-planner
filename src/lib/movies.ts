@@ -90,7 +90,8 @@ const FAMILY_GENRES = ["family", "animation"];
 
 export function filmByDefault(inputs: PlanInputs): boolean {
   // True was asked for (its own handling); false is a no.
-  if (inputs.movie !== undefined || inputs.eventNight || inputs.eventId) return false;
+  // Nor beside a place they chose: that is already the thing the outing is for (PlanInputs.venueId).
+  if (inputs.movie !== undefined || inputs.eventNight || inputs.eventId || inputs.venueId) return false;
   if ((inputs.city ?? DEFAULT_CITY) !== DEFAULT_CITY) return false;
   if (!FILM_DEFAULT_OCCASIONS.has(inputs.occasion)) return false;
   if (inputs.stops === 1 || inputs.hours < 4 || inputs.wellness) return false;

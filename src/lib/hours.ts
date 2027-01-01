@@ -56,6 +56,15 @@ export function parsePeriods(raw: unknown): OpeningPeriod[] | null {
     }
     periods.push(p as OpeningPeriod);
   }
+  /*
+   * Google writes "open 24 hours, every day" as one line: Sunday at midnight,
+   * and no close. Read like any other it was a place open on Sundays only, so
+   * 73 places were shut on the other six days to the planner, to Durobot and
+   * on their menu pages (found 1 Jan 2027). Our own way of saying it is seven
+   * lines, which everything here already understands.
+   */
+  const [only] = periods;
+  if (periods.length === 1 && !only.close && only.open.day === 0 && only.open.hour === 0 && only.open.minute === 0) return alwaysOpenPeriods();
   return periods.length ? periods : null;
 }
 

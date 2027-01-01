@@ -465,6 +465,8 @@ export type PlanEntry =
   | "repeat"
   // A film's page: "Plan a night around it" (26 Dec 2026).
   | "film"
+  // A place's page: "Plan around it" (1 Jan 2027).
+  | "venue"
   | "chat"
   | "deeplink";
 
@@ -582,6 +584,14 @@ export interface PlanInputs {
    * of the outing around it, as a spotlit event is (spotlight.ts).
    */
   eventId?: string;
+  /**
+   * A place this plan is built around ("Plan around it" on its page, 1 Jan
+   * 2027). It is in every plan that comes back, in a stop of its own kind,
+   * with the rest of the outing near it. When it cannot be (shut all that
+   * day, no price on file), the answer says so and nothing is put in its
+   * place.
+   */
+  venueId?: string;
   movieGenres?: string[];
   /**
    * One film and no other, by its slug ("dune-part-three"): "Plan a night
@@ -992,6 +1002,12 @@ export type GenerateResponse =
        * says so in its budget note; this is for the demand log.
        */
       reached?: { km: number; areas: string[] };
+      /**
+       * Set when the place they planned around (PlanInputs.venueId) is shut
+       * at the time they gave, so the outing starts when it can be had. The
+       * plan's notice says so; this keeps the app's own answers true to it.
+       */
+      moved?: { startTime: string };
     }
   | {
       status: "no_match";
@@ -999,8 +1015,11 @@ export type GenerateResponse =
       message: string;
       suggestions: {
         label: string;
-        action: "widen_area" | "raise_budget" | "clear_focus" | "clear_wellness" | "include_estimates" | "clear_event_night";
+        // set_date and clear_venue are for a plan around a place, which only a build that knows them can ask for (1 Jan 2027).
+        action: "widen_area" | "raise_budget" | "clear_focus" | "clear_wellness" | "include_estimates" | "clear_event_night" | "set_date" | "clear_venue";
         value?: number;
+        /** For set_date: YYYY-MM-DD. */
+        date?: string;
       }[];
     }
   | { status: "error"; message: string };

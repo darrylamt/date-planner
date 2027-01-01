@@ -84,6 +84,13 @@ export async function fetchCandidates(
   const bands = allowedBands(inputs.budget);
   const wantedTags = expandVibes(inputs.vibes);
   const wantsWellness = Boolean(inputs.wellness) && wellnessAllowed(inputs);
+  /*
+   * The place this plan is to be built around (PlanInputs.venueId). It is
+   * kept through every filter that is about choosing (the reach, the price
+   * band, the best fourteen) and none that is about whether it can be done:
+   * it still needs a price, and room for a party of this size.
+   */
+  const chosenPlace = (v: Venue) => v.id === inputs.venueId;
 
   /*
    * The city first, because every other filter happens inside it.
@@ -107,7 +114,8 @@ export async function fetchCandidates(
    * picked areas still score first, so a nearby place gets in on merit.
    */
   let pickedAreas: string[] = [];
-  const reachKm = inputs.surpriseMe ? 0 : inputs.near ? inputs.radiusKm || DEFAULT_NEAR_KM : inputs.radiusKm ?? DEFAULT_RADIUS_KM;
+  // Round a place nobody chose a distance: as far as "near me" looks.
+  const reachKm = inputs.surpriseMe ? 0 : inputs.near ? inputs.radiusKm || DEFAULT_NEAR_KM : inputs.radiusKm ?? (inputs.venueId ? DEFAULT_NEAR_KM : DEFAULT_RADIUS_KM);
   {
     const { data: allAreas, error: cityError } = await supabase.from("areas").select("id,city");
     if (cityError) {
@@ -368,7 +376,7 @@ export async function fetchCandidates(
    * Left in, a massage is just another activity to a type-blind shortlist,
    * and a family day or a table of eight friends could be sent to one.
    */
-  if (!wantsWellness) venues = venues.filter((v) => v.type !== "wellness");
+  if (!wantsWellness) venues = venues.filter((v) => v.type !== "wellness" || (chosenPlace(v) && wellnessAllowed(inputs)));
 
   /*
    * The reach. A venue is in if it is in a picked area, or within reachKm of
@@ -390,12 +398,16 @@ export async function fetchCandidates(
       const s = sums.get(areaId);
       return s ? { lat: s.lat / s.n, lng: s.lng / s.n } : null;
     };
+    // Round a place, the reach is from the place itself rather than the middle of its area.
+    const hub = venues.find((v) => chosenPlace(v) && v.lat != null && v.lng != null && pickedAreas.every((a) => a === v.area_id));
     const anchors = inputs.near
       ? [inputs.near]
-      : pickedAreas.map(middle).filter((p): p is { lat: number; lng: number } => p != null);
+      : hub
+        ? [{ lat: Number(hub.lat), lng: Number(hub.lng) }]
+        : pickedAreas.map(middle).filter((p): p is { lat: number; lng: number } => p != null);
     const picked = new Set(pickedAreas);
     venues = venues.filter((v) => {
-      if (picked.has(v.area_id)) return true;
+      if (picked.has(v.area_id) || chosenPlace(v)) return true;
       const at = v.lat != null && v.lng != null ? { lat: Number(v.lat), lng: Number(v.lng) } : middle(v.area_id);
       return at != null && anchors.some((a) => haversineKm(a, at) <= reachKm);
     });
@@ -419,7 +431,7 @@ export async function fetchCandidates(
     const centre = Object.entries(CITY_CENTRES).find(([name]) => name.toLowerCase() === want)?.[1];
     if (centre) {
       const core = Math.min(centre.radiusKm, ANYWHERE_KM);
-      venues = venues.filter((v) => v.lat == null || v.lng == null || haversineKm(centre, { lat: Number(v.lat), lng: Number(v.lng) }) <= core);
+      venues = venues.filter((v) => chosenPlace(v) || v.lat == null || v.lng == null || haversineKm(centre, { lat: Number(v.lat), lng: Number(v.lng) }) <= core);
     }
   }
 
@@ -461,6 +473,12 @@ export async function fetchCandidates(
       const { data } = await supabase.from("venues").select(`${columns.join(",")},areas(name)`).eq("is_active", true).in("id", missing);
       venues = [...venues, ...((data ?? []) as unknown as Venue[])];
     }
+  }
+
+  // And the place it is built around, from an area the plan was not given ("Only these"). Not one shut to this crew tonight.
+  if (inputs.venueId && !closedTonight.has(inputs.venueId) && !venues.some(chosenPlace)) {
+    const { data } = await supabase.from("venues").select(`${columns.join(",")},areas(name)`).eq("is_active", true).eq("id", inputs.venueId);
+    venues = [...venues, ...((data ?? []) as unknown as Venue[]).filter((v) => v.type !== "wellness" || wellnessAllowed(inputs))];
   }
 
   if (opts.excludeVenueIds?.length) {
@@ -544,6 +562,7 @@ export async function fetchCandidates(
   };
   venues = venues.filter(
     (v) =>
+      chosenPlace(v) ||
       bandOk(v) ||
       freeToVisit(v) ||
       v.entry_fee_ghs != null ||
@@ -774,9 +793,10 @@ export async function fetchCandidates(
    * with a menu, by two points, four at the meal (planner.ts, ESTIMATE_PENALTY).
    */
   picked = [...picked, ...scoredAll.filter((sc) => sc.v.estimate).slice(0, 8).map((sc) => sc.v)];
-  // Places somebody named (Durobot's build_plan): in the shortlist whatever their score, once past the filters.
-  if (opts.mustInclude?.length) {
-    picked = [...picked, ...scoredAll.filter((sc) => opts.mustInclude!.includes(sc.v.id) && !picked.includes(sc.v)).map((sc) => sc.v)];
+  // Places somebody named (Durobot's build_plan), and the one it is built around: in the shortlist whatever their score, once past the filters.
+  const must = [...(opts.mustInclude ?? []), ...(inputs.venueId ? [inputs.venueId] : [])];
+  if (must.length) {
+    picked = [...picked, ...scoredAll.filter((sc) => must.includes(sc.v.id) && !picked.includes(sc.v)).map((sc) => sc.v)];
   }
 
   /*

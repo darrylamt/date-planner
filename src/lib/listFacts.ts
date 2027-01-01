@@ -3,6 +3,7 @@ import { fetchAllRows } from "./fetchAll";
 import { FREE_TYPES, freeToVisit } from "./budget";
 import { describePrice, menuOwnerOf } from "./chat/tools/shared";
 import { knownFor, onMenu } from "./dishes";
+import { haversineKm } from "./transport";
 import type { MenuItem, Venue } from "./types";
 
 /**
@@ -19,11 +20,17 @@ export interface ListFacts {
   menu: Record<string, string>;
   /** And what a place's description says it is known for. */
   about: Record<string, string>;
+  /** Priced, with too little round it to build an outing of: its page does not offer to plan around it (1 Jan 2027). */
+  alone: string[];
 }
 
-const VENUE = "id, type, description, is_free, entry_fee_ghs, price_source, price_spread, avg_cost_per_person_ghs, menu_shared_from";
+/** As far as a plan goes for the rest of an outing round one place (aroundPlace.ts, ROUND_IT_KM). */
+const ROUND_KM = 15;
+const EATS = new Set(["restaurant", "cafe", "lounge"]);
+
+const VENUE = "id, type, description, is_free, entry_fee_ghs, price_source, price_spread, avg_cost_per_person_ghs, menu_shared_from, lat, lng";
 const DISH = "venue_id, name, category, price_ghs, covers_people";
-type VenueRow = Pick<Venue, "id" | "type" | "description" | "is_free" | "price_source" | "price_spread" | "avg_cost_per_person_ghs" | "menu_shared_from"> & { entry_fee_ghs: number | null };
+type VenueRow = Pick<Venue, "id" | "type" | "description" | "is_free" | "price_source" | "price_spread" | "avg_cost_per_person_ghs" | "menu_shared_from" | "lat" | "lng"> & { entry_fee_ghs: number | null };
 
 export function listPrice(v: VenueRow, menu: MenuItem[]): ListPrice | null {
   // Somewhere you pay to walk into is its entry, whatever else is sold inside.
@@ -47,7 +54,7 @@ export async function listFacts(db: SupabaseClient): Promise<ListFacts> {
     if (list) list.push(m);
     else menus.set(m.venue_id, [m]);
   }
-  const out: ListFacts = { prices: {}, menu: {}, about: {} };
+  const out: ListFacts = { prices: {}, menu: {}, about: {}, alone: [] };
   for (const v of venues) {
     const menu = menus.get(menuOwnerOf(v)) ?? [];
     const price = listPrice(v, menu);
@@ -56,6 +63,17 @@ export async function listFacts(db: SupabaseClient): Promise<ListFacts> {
     if (served) out.menu[v.id] = served;
     const about = knownFor(v.description);
     if (about) out.about[v.id] = about;
+  }
+  /*
+   * An outing is two stops or more with a meal in it, from places we can
+   * price. Kakum's canopy walk has none within an hour and Bolgatanga prices
+   * its markets and nowhere to eat: 18 of 255 on 1 Jan 2027.
+   */
+  const priced = venues.filter((v) => out.prices[v.id] && !("from" in out.prices[v.id]) && v.lat != null && v.lng != null);
+  const at = (v: VenueRow) => ({ lat: Number(v.lat), lng: Number(v.lng) });
+  for (const v of priced) {
+    const near = priced.filter((o) => o.id !== v.id && haversineKm(at(v), at(o)) <= ROUND_KM);
+    if (near.length < 2 || ![v, ...near].some((o) => EATS.has(o.type))) out.alone.push(v.id);
   }
   return out;
 }

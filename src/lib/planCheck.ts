@@ -138,6 +138,8 @@ export async function checkPlan(
       problems
         .filter((p) => {
           const ev = plan.stops[p.stop - 1].event;
+          // The place they asked for the outing to be built around (PlanInputs.venueId) is theirs to change, not the check's.
+          if (inputs.venueId && plan.stops[p.stop - 1].venue.id === inputs.venueId) return false;
           // A film asked for, and a spotlit night (spotlight.ts) offered on purpose: both stay; the person can swap it.
           return p.severity === "serious" && !(ev?.id.startsWith("movie:") && inputs.movie) && !(ev && SPOTLIGHT_EVENT_IDS.has(ev.id));
         })

@@ -17,7 +17,7 @@ import { createCatalogClient } from "./supabase/server";
 const HALF_A_DAY = 12 * 3600;
 
 /** What each place costs a head and what it serves (listFacts.ts). A menu added this morning is on the list by tonight. */
-export const placeFacts = unstable_cache(() => listFacts(createCatalogClient()), ["venue-list-facts-1"], { revalidate: HALF_A_DAY });
+export const placeFacts = unstable_cache(() => listFacts(createCatalogClient()), ["venue-list-facts-2"], { revalidate: HALF_A_DAY });
 
 /** Every place whose menu is worth a page (menuPage.ts). */
 export const menuList = unstable_cache(() => listedMenus(createCatalogClient()), ["listed-menus-1"], { revalidate: HALF_A_DAY });

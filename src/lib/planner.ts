@@ -81,6 +81,21 @@ const FALLBACK_TYPES: Record<Role, VenueType[]> = {
   wellness: [],
 };
 
+/** The stop a place takes when the outing is built around it (PlanInputs.venueId): its own kind. */
+const OWN_ROLE: Partial<Record<VenueType, Role>> = {
+  restaurant: "meal",
+  cafe: "cafe",
+  lounge: "lounge",
+  dessert: "dessert",
+  activity: "activity",
+  outdoor: "activity",
+  wellness: "wellness",
+};
+
+/** This many full plates on a café's or a bar's own menu, and it is somewhere to have the meal (ownRoles). */
+const CAFE_KITCHEN = 10;
+const BAR_KITCHEN = 15;
+
 /** Typical time spent, before travel. */
 const ROLE_MINUTES: Record<Role, number> = {
   meal: 80,
@@ -1522,7 +1537,13 @@ export function planOrders(
       // Its tags and type too (0096), so a taste for grilled fish reaches dishes not named that way.
       dishTaste(venue.tasteWords, `${m.name} ${(m.dish_tags ?? []).join(" ")} ${m.dish_type ?? ""}`.replace(/_/g, " "));
     const near = items.slice(Math.max(0, from - 2), from + WIDTH + 2);
-    const outsiders = near.filter((m) => rec(m) > 0 && !candidates.includes(m)).sort((a, b) => rec(b) - rec(a));
+    /*
+     * Near in price and not only on the list. Two places up a menu of six is
+     * its dearest dish, so Mood Bar's plainest dinner for two was its two
+     * platters at GHS 1,300 each, and it never fitted a budget (1 Jan 2027).
+     */
+    const ceiling = Math.max(...candidates.map((m) => Number(m.price_ghs))) * 1.25;
+    const outsiders = near.filter((m) => rec(m) > 0 && !candidates.includes(m) && Number(m.price_ghs) <= ceiling).sort((a, b) => rec(b) - rec(a));
     for (const m of outsiders) {
       const unliked = candidates.map((c, i) => [c, i] as const).filter(([c]) => rec(c) <= 0).pop();
       if (!unliked) break;
@@ -2112,10 +2133,21 @@ function planWith(
     });
   };
   /*
+   * The place the outing is built around (PlanInputs.venueId, "Plan around
+   * it" on its page, owner 1 Jan 2027). With none on the shortlist (no price
+   * on file, not for a party of this size) there is no plan, rather than one
+   * that quietly leaves it out: the route says why.
+   */
+  const around = !named && inputs.venueId ? candidates.venues.find((v) => v.id === inputs.venueId) ?? null : null;
+  if (!named && inputs.venueId && !around) return null;
+
+  // At a spa they chose by name and no treatment, any one treatment is the visit.
+  const treatments = around?.type === "wellness" && !inputs.wellness ? [] : wellnessKindsOf(inputs);
+  /*
    * A spa stop runs longer the more it books: an hour a treatment, and never
    * under the hour and a half a single visit is given.
    */
-  const spaMinutes = Math.max(ROLE_MINUTES.wellness, 60 * wellnessKindsOf(inputs).length);
+  const spaMinutes = Math.max(ROLE_MINUTES.wellness, 60 * treatments.length);
   const roleMinutes = (r: Role) => (r === "wellness" ? spaMinutes : ROLE_MINUTES[r]);
 
   const wantedTags = expandVibes(inputs.vibes);
@@ -2224,7 +2256,13 @@ function planWith(
           // An event already over, or starting after everyone has gone home,
           // is not part of this outing. No time on file is not a clash, so it
           // stays in rather than being ruled out by a blank.
-          (x.at === null || (x.at >= startMinutes - 30 && x.at < endMinutes))
+          (x.at === null || (x.at >= startMinutes - 30 && x.at < endMinutes)) &&
+          /*
+           * Nor something else at a place to eat they are going to for its
+           * food: a plan built around a restaurant is a table there, not the
+           * cocktail class it holds that afternoon.
+           */
+          !(x.venue.id === around?.id && x.event.id !== inputs.eventId && ["restaurant", "cafe", "dessert"].includes(x.venue.type))
       )
       /*
        * The one that fits best, then the earliest.
@@ -2252,7 +2290,8 @@ function planWith(
         const once = x.event.recurring ? 0 : 2;
         // A spotlit night (spotlight.ts) comes first whatever was asked for.
         // And the event this plan was built around (PlanInputs.eventId) above everything.
-        const lit = x.event.id === inputs.eventId ? 1000 : SPOTLIGHT_EVENT_IDS.has(x.event.id) ? 100 : 0;
+        // Then a night at the very place it is built around, whose door they will be paying at.
+        const lit = x.event.id === inputs.eventId ? 1000 : x.venue.id === around?.id ? 500 : SPOTLIGHT_EVENT_IDS.has(x.event.id) ? 100 : 0;
         return { ...x, fit: wantedTags.filter((t) => tags.has(t)).length + once + lit };
       })
       .sort((a, b) => b.fit - a.fit || (a.at ?? startMinutes) - (b.at ?? startMinutes));
@@ -2460,6 +2499,8 @@ function planWith(
       dessertAfter?: boolean;
       /** The meal is still to come: no dessert before dinner, here or as a stand-in's course. */
       beforeMeal?: boolean;
+      /** Coffee and something small at a café, the meal being somewhere else soon after (the place a plan is built around). */
+      coffeeOnly?: boolean;
     } = {}
   ): Option[] => {
     const roleTypes = ROLE_TYPES[role];
@@ -2650,11 +2691,11 @@ function planWith(
         roleMinutes(role),
         slotStart,
         inputs.cuisines ?? [],
-        wellnessKindsOf(inputs),
+        treatments,
         weekdayOf(inputs.date),
         inputs.occasion === "family_day",
         {
-          course: standIn(role, venue.type),
+          course: opts.coffeeOnly ? "dessert" : standIn(role, venue.type),
           occasion: inputs.occasion,
           noDessert: opts.dessertAfter || opts.beforeMeal,
           // An event in the meal's stop is priced as the event, as before.
@@ -2914,10 +2955,107 @@ function planWith(
     return [...preferred, ...rest];
   };
 
+  /**
+   * The stops the place it is built around (PlanInputs.venueId) may take, the
+   * likeliest first.
+   *
+   * By its kind, except that a café or a bar with a real kitchen is where the
+   * meal is had. As plain "coffee", Kukun was jollof and a sandwich, with
+   * dinner somewhere else an hour later; as plain "drinks", Nguni Bar & Grill,
+   * with fifty plates on its menu, was two glasses of wine after another
+   * place's dinner. Breakfast is a café's own meal already, and from nine at
+   * night a bar is a bar.
+   */
+  const ownRoles = (place: Venue): Role[] => {
+    const own = OWN_ROLE[place.type] ?? "activity";
+    if (meetingRole(inputs)) return [own];
+    const menu = venueMenu(place);
+    const plates = menu.filter((m) => (m.dish_role ? m.dish_role === "main" : m.category === "main")).length;
+    // A restaurant whose menu holds no full plate is somewhere to go after the meal.
+    if (place.type === "restaurant") return plates || !menu.length ? ["meal"] : ["meal", "dessert", "lounge"];
+    if (place.type === "cafe") {
+      if (startHour < 11) return ["cafe", "meal"];
+      const coffee: Role[] = startHour < 15 || startMinutes >= 17 * 60 + 30 ? ["dessert", "cafe"] : ["cafe", "dessert"];
+      return plates >= CAFE_KITCHEN ? ["meal", ...coffee] : coffee;
+    }
+    // Or a bar whose drinks we do not have: its plates are the only order there is.
+    if (place.type === "lounge" && (plates >= BAR_KITCHEN || (plates > 3 && !menu.some((m) => m.category === "drink" || m.dish_role === "drink")))) {
+      const forDrinks = startHour >= 21 || clubHopping || (focusTypes.length > 0 && !focusTypes.includes("restaurant"));
+      return forDrinks ? ["lounge", "meal"] : ["meal", "lounge"];
+    }
+    return [own];
+  };
+
+  /** What the place it is built around is ordered for in stop i of an outing of these roles. */
+  const aroundOpts = (roles: Role[], i: number) => {
+    const beforeMeal = roles[i] !== "meal" && roles.slice(i + 1).includes("meal");
+    return {
+      doorOnly: clubHopping && roles[i] === "lounge" && roles.slice(0, i).includes("lounge"),
+      dessertAfter: roles.slice(i + 1).includes("dessert"),
+      beforeMeal,
+      // From eleven a café before the meal is coffee and cake, not a lunch of its own.
+      coffeeOnly: beforeMeal && roles[i] === "cafe" && nominalStart(roles, i) >= 11 * 60,
+    };
+  };
+
+  /**
+   * Where in the outing that place could go, the most natural first, and only
+   * where it is open and can be ordered from.
+   *
+   * An outing with no stop of its kind gives up its last one that is neither
+   * the meal nor a spa, so an evening of dinner and something to do round a
+   * bar is dinner and the bar. When there is none to give up, the place is
+   * one stop more rather than an evening with no dinner in it.
+   */
+  const spotsFor = (roles: Role[], pin: Anchor | null, place: Venue): { roles: Role[]; index: number }[] => {
+    // A film or an event they asked for as well keeps a stop to itself.
+    const keeps = Boolean(pin && (pin.event.id === inputs.eventId || (pin.event.kind === "movie" && inputs.movie)));
+    const spare = roles.filter((r) => r !== "meal" && r !== "wellness").length;
+    // The only stop there is: a café for whatever it does, and for its cake where the money stops there.
+    const may = roles.length === 1 && place.type === "cafe" ? (["cafe", "dessert"] as Role[]) : ownRoles(place);
+    return may.flatMap((own) => {
+      let gone = roles.indexOf(own);
+      if (roles.length === 1) gone = 0;
+      else if (gone < 0 || (keeps && own !== "meal" && own !== "wellness" && spare < 2)) {
+        // Lunch there instead of breakfast at a café an hour before it.
+        gone = own === "meal" && !keeps ? roles.indexOf("cafe") : -1;
+        if (!keeps || spare > 1) for (let i = roles.length - 1; i >= 0 && gone < 0; i--) if (roles[i] !== "meal" && roles[i] !== "wellness") gone = i;
+      }
+      const rest = roles.filter((_, i) => i !== gone);
+      const meal = rest.indexOf("meal");
+      /*
+       * Coffee before the meal, and somewhere outdoors while there is still
+       * light. A spa is first, as it is whenever one is asked for
+       * (withWellness). A morning works up to its lunch.
+       */
+      const first = own === "wellness" || own === "cafe" || (place.type === "outdoor" && startHour >= 15);
+      const natural = first ? 0 : own === "meal" && !roles.includes("meal") ? (startHour < 11 ? rest.length : 0) : gone >= 0 ? gone : rest.length;
+      return rest
+        .concat(own)
+        .map((_, i) => i)
+        .sort((a, b) => Math.abs(a - natural) - Math.abs(b - natural) || a - b)
+        .map((i) => ({ roles: [...rest.slice(0, i), own, ...rest.slice(i)], index: i }))
+        .filter((s) => {
+          if (meal < 0) return true;
+          // A massage is never straight after the meal.
+          if (own === "wellness") return s.index <= meal;
+          if (own !== "dessert" || s.index > meal) return true;
+          // Nor is dessert before it, but an ice cream in the afternoon is not before dinner.
+          const at = nominalStart(s.roles, s.index);
+          return place.type === "dessert" && at < 17 * 60 && nominalStart(s.roles, meal + 1) - at >= 120;
+        })
+        .filter((s) => optionsForVenue(place, own, nominalStart(s.roles, s.index), aroundOpts(s.roles, s.index)).length > 0);
+    });
+  };
+  /** Whether the place could also go somewhere the last attempt did not try (spotsFor). */
+  let moreSpots = false;
+
   const attempt = (
     stopCount: number,
     pin: Anchor | null,
-    shape?: FilmShape
+    shape?: FilmShape,
+    /** Which of the places it could go the asked-for place is tried in (spotsFor). */
+    spot = 0
   ): PlannedItinerary | null => {
     const roles = named
       ? namedRoles(named.slice(0, stopCount))
@@ -2988,6 +3126,19 @@ function planWith(
     }
 
     /*
+     * The place it is built around, in its own stop. A night on there is
+     * that stop already: the event's, below.
+     */
+    let aroundIndex = -1;
+    if (around && pin?.venue.id !== around.id) {
+      const spots = spotsFor(roles, pin, around);
+      moreSpots = spot + 1 < spots.length;
+      if (!spots[spot]) return null;
+      roles.splice(0, roles.length, ...spots[spot].roles);
+      aroundIndex = spots[spot].index;
+    }
+
+    /*
      * Club hopping: the first bar is the pregame, priced with drinks, and
      * every bar after it is priced at the door (see optionsForVenue).
      */
@@ -3034,6 +3185,14 @@ function planWith(
     }
     const swapPools = slots.slice();
 
+    // Its own stop holds it and nothing else, so the budget can thin the order there and never trade the place away.
+    if (around && aroundIndex >= 0) {
+      slots[aroundIndex] = optionsForVenue(around, roles[aroundIndex], startOf(aroundIndex), aroundOpts(roles, aroundIndex)).sort(
+        (a, b) => b.score - a.score || b.tier - a.tier || a.cost - b.cost
+      );
+      if (!slots[aroundIndex].length) return null;
+    }
+
     /*
      * The event's slot, and its venue nailed into it.
      *
@@ -3070,7 +3229,7 @@ function planWith(
         let best = -1;
         let closest = Infinity;
         roles.forEach((role, i) => {
-          if (!fits(role)) return;
+          if (i === aroundIndex || !fits(role)) return;
           const gap = Math.abs(nominalStart(roles, i) - at);
           if (gap < closest) {
             closest = gap;
@@ -3091,6 +3250,8 @@ function planWith(
       const notMeal = (role: Role) => role !== "meal" || roles.every((r) => r === "meal");
       pinnedIndex = nearest((role) => ROLE_TYPES[role].includes(pin.venue.type) && notMeal(role));
       if (pinnedIndex < 0 && !strict) pinnedIndex = nearest((role) => role !== "wellness" && notMeal(role));
+      // The night at the place itself has nowhere to go: this outing would be without it.
+      if (pinnedIndex < 0 && pin.venue.id === around?.id) return null;
     }
     if (pin && pinnedIndex >= 0) {
       const built = optionsForVenue(
@@ -3130,7 +3291,9 @@ function planWith(
     const chosen = new Array<Option>(slots.length);
     const used = new Set<string>();
     const pickOrder = slots.map((_, i) => i);
-    if (pinnedIndex >= 0) pickOrder.unshift(...pickOrder.splice(pinnedIndex, 1));
+    // The place it is built around the same way, just behind the event.
+    if (aroundIndex >= 0) pickOrder.unshift(...pickOrder.splice(aroundIndex, 1));
+    if (pinnedIndex >= 0) pickOrder.unshift(...pickOrder.splice(pickOrder.indexOf(pinnedIndex), 1));
     for (const i of pickOrder) {
       const pick = slots[i].find((o) => !used.has(brandOf(o.venue)));
       if (!pick) return null;
@@ -3583,6 +3746,7 @@ function planWith(
           [...mine].some((k) => served.has(k)) &&
           i !== pinnedIndex &&
           !st.event &&
+          !(i === aroundIndex && role === "cafe") &&
           !standIn(role, st.venue.type) &&
           (st.basis ?? "menu") === "menu" &&
           st.tier != null
@@ -3595,7 +3759,7 @@ function planWith(
             st.durationMins,
             st.arrivalMinutes,
             inputs.cuisines ?? [],
-            wellnessKindsOf(inputs),
+            treatments,
             weekdayOf(inputs.date),
             inputs.occasion === "family_day",
             {
@@ -3877,10 +4041,19 @@ function planWith(
     // Out by ten, dinner is after it; later than that, a quick one before it is better than a late one.
     return outOfFilm(pin) <= 22 * 60 ? ["before", "after", "rushed", "drink"] : ["before", "rushed", "after", "drink"];
   };
+  /** An outing of this many stops, with the place it is built around in the first of the stops it suits that works. */
+  const fitted = (count: number, pin: Anchor | null, shape?: FilmShape): PlannedItinerary | null => {
+    for (let spot = 0; spot === 0 || moreSpots; spot++) {
+      moreSpots = false;
+      const plan = attempt(count, pin, shape, spot);
+      if (plan) return plan;
+    }
+    return null;
+  };
   // Named places are the evening: no event takes one of their slots.
   for (const shape of named ? [undefined] : shapesFor(anchor)) {
     for (let count = named ? named.length : wanted; count >= floor; count--) {
-      const plan = attempt(count, named ? null : anchor, shape);
+      const plan = fitted(count, named ? null : anchor, shape);
       if (plan) return plan;
     }
   }
@@ -3902,7 +4075,7 @@ function planWith(
     for (const next of fallbacks) {
       for (const shape of shapesFor(next)) {
         for (let count = wanted; count >= floor; count--) {
-          const plan = attempt(count, next, shape);
+          const plan = fitted(count, next, shape);
           if (plan) return plan;
         }
       }
@@ -3917,7 +4090,7 @@ function planWith(
    */
   if (anchor && !(inputs.film && anchor.event.kind === "movie")) {
     for (let count = wanted; count >= floor; count--) {
-      const plan = attempt(count, null);
+      const plan = fitted(count, null);
       if (plan) return plan;
     }
   }
