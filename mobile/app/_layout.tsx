@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect } from "react";
 import { Stack, router, usePathname, type ErrorBoundaryProps } from "expo-router";
 import { AppState, Pressable, Text, View } from "react-native";
+// First of all of ours: it stands in front of the network, so nothing may have been asked of it yet.
+import { whenOpen } from "../src/lib/behindOpening";
 import { installCrashReporter, reportCrash } from "../src/lib/crashReport";
 import { clearDraft } from "../src/lib/draft";
 import { startNewPlan } from "../src/lib/startPlan";
@@ -153,13 +155,6 @@ function RootShell() {
     Geist_800ExtraBold,
   });
 
-  // The update check at launch is over (3 seconds at most), with nothing newer to start instead.
-  const [checked, setChecked] = useState(false);
-  useEffect(() => void launchReady.then(() => setChecked(true)), []);
-  // The name has played to its end (owner, 2 Jan 2027), and the app is in front of them.
-  const [open, setOpen] = useState(false);
-  const opened = useCallback(() => setOpen(true), []);
-
   // Back after half an hour or more: the newest update, if there is one.
   useEffect(() => updateOnReturn(), []);
 
@@ -239,10 +234,15 @@ function RootShell() {
 
   // Once per phone: anyone signed in without notifications set up is asked (nudges.ts), when they have seen the app.
   useEffect(() => {
-    if (!open) return;
-    const askLater = setTimeout(() => void askNotificationsOnOpen(), 2500);
-    return () => clearTimeout(askLater);
-  }, [open]);
+    let askLater: ReturnType<typeof setTimeout> | undefined;
+    const callOff = whenOpen(() => {
+      askLater = setTimeout(() => void askNotificationsOnOpen(), 2500);
+    });
+    return () => {
+      callOff();
+      clearTimeout(askLater);
+    };
+  }, []);
 
   // On an error too: a missing font falls back to the phone's own, and never leaves somebody at a splash screen.
   if (!fontsLoaded && !fontError) return null;
@@ -326,8 +326,8 @@ function RootShell() {
         <SeasonSnow />
         </PopRoot>
         </BurstProvider>
-        {/* Over all of it, until it has played. */}
-        {open ? null : <Opening ready={checked} onOpen={opened} />}
+        {/* Over all of it until it has played, and then gone, by itself: nothing here changes for it, or the whole app would be drawn again while it moves. */}
+        <Opening ready={launchReady} />
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );

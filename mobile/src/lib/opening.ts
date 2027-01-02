@@ -8,6 +8,12 @@ import { BOW, HOLE, MARK_BOW, MARK_IN_NAME, MARK_SIZE, MARK_WAVE, NAME, PIN_TIP,
  * and lands at the end of it, and the "!" drops. Then the way in is through
  * the hole in the pin.
  *
+ * The look's colours open out of the middle of the D, and the D is in its new
+ * colour as far as they have come. Nothing sets off at full speed: it is a
+ * frame or two getting there. Both were otherwise at first, the colour and the
+ * speed each changing in a single frame, and that was half of what made the
+ * beginning look like a stumble (the other half is in lib/behindOpening.ts).
+ *
  * Every piece is where it is because of the time and nothing else, so it is
  * all here, in plain functions, and Opening.tsx only draws it. Times are in
  * thousandths of a second, and places in the units of the name (brandPaths.ts)
@@ -17,17 +23,17 @@ import { BOW, HOLE, MARK_BOW, MARK_IN_NAME, MARK_SIZE, MARK_WAVE, NAME, PIN_TIP,
 export const WHEN = {
   /** The D is pressed, and let go. */
   press: 0,
-  pressed: 130,
-  /** The look's own colour opens out from behind it. */
-  flood: 90,
-  flooded: 520,
+  pressed: 140,
+  /** The look's own colours open out of it. */
+  flood: 60,
+  flooded: 580,
   /** Each colour after the one before. */
-  ring: 55,
+  ring: 70,
   /** The D goes to its place, and its wave runs out. */
-  slide: 260,
-  slid: 760,
-  run: 330,
-  ran: 880,
+  slide: 220,
+  slid: 750,
+  run: 280,
+  ran: 870,
   u: 520,
   r: 600,
   grow: 330,
@@ -38,6 +44,8 @@ export const WHEN = {
   bar: 1010,
   /** Everything has come to rest, and the name is read. */
   still: 1400,
+  /** A small step back before the way in. From `still` to here nothing moves, so this is where it waits for the app behind if it has to. */
+  back: 1600,
   /** In through the pin. */
   enter: 1750,
   end: 2300,
@@ -94,6 +102,15 @@ const slowing = (p: number): number => {
   "worklet";
   return 1 - Math.pow(1 - p, 3);
 };
+/** Off gently, from standing still: put in front of any of the others. */
+const leaving = (p: number): number => {
+  "worklet";
+  return Math.pow(p, 1.5);
+};
+const gently = (p: number): number => {
+  "worklet";
+  return p * p * (3 - 2 * p);
+};
 /** There and a little past it, and back. `k` is how far past. */
 const past = (p: number, k: number): number => {
   "worklet";
@@ -122,14 +139,30 @@ export interface Pose {
 export function floodAt(t: number, ring: number): number {
   "worklet";
   const later = ring * WHEN.ring;
-  return slowing(part(t, WHEN.flood + later, WHEN.flooded + later));
+  return slowing(leaving(part(t, WHEN.flood + later, WHEN.flooded + later)));
+}
+
+/**
+ * How far the first of them has come, which everything else is inside. Before
+ * it starts, all the way: every piece is in its place by then, under a copy of
+ * the phone's own picture, so that the phone has drawn each of them once
+ * before any has to move.
+ */
+export function worldAt(t: number): number {
+  "worklet";
+  return t > 0 ? floodAt(t, 0) : 1;
+}
+/** When a piece is to be drawn as it is at: itself once it has started, and at rest before. */
+export function placedAt(t: number): number {
+  "worklet";
+  return t > 0 ? t : WHEN.still;
 }
 
 /** The D and its wave. Its zero is the middle of the phone's picture, which goes from the middle of the screen to its place in the name. */
 export function markAt(t: number, room: Room): Pose {
   "worklet";
-  const p = past(part(t, WHEN.slide, WHEN.slid), 1.15);
-  const squeeze = Math.sin(part(t, WHEN.press, WHEN.pressed) * Math.PI * 0.5) * (1 - past(part(t, WHEN.pressed, WHEN.pressed + 260), 2.2));
+  const p = past(leaving(part(t, WHEN.slide, WHEN.slid)), 1.15);
+  const squeeze = gently(part(t, WHEN.press, WHEN.pressed)) * (1 - past(leaving(part(t, WHEN.pressed, WHEN.pressed + 260)), 2.2));
   const s = between(room.big, 1, p) * (1 - 0.09 * squeeze);
   return {
     x: between(room.width / 2, room.ox + MARK_IN_NAME.x * room.u, p),
@@ -137,15 +170,14 @@ export function markAt(t: number, room: Room): Pose {
     sx: s,
     sy: s,
     turn: 0,
-    // In the colour it will have in the name from the moment there is colour behind all of it, and at once: halfway between the two is no colour to be seen in.
-    show: t < WHEN.flood + 38 ? 0 : 1,
+    show: 1,
   };
 }
 
 /** How far the D's two pieces are from the phone's drawing of them to the name's. */
 export function runAt(t: number): number {
   "worklet";
-  return past(part(t, WHEN.run, WHEN.ran), 0.9);
+  return past(leaving(part(t, WHEN.run, WHEN.ran)), 0.9);
 }
 
 /** One of the letters, up out of the wave. Its zero is the middle of its foot. */
@@ -206,7 +238,7 @@ export function enterAt(t: number, room: Room): { s: number; x: number; y: numbe
   // Gently off, and then at one pace: as much larger again in every moment as in the one before.
   const gone = (Math.sqrt(p * p + 0.07) - Math.sqrt(0.07)) / (Math.sqrt(1.07) - Math.sqrt(0.07));
   // With a small step back before it, made up on the way.
-  const back = 0.04 * Math.sin(part(t, WHEN.enter - 150, WHEN.enter) * Math.PI * 0.5) * (1 - p);
+  const back = 0.04 * Math.sin(part(t, WHEN.back, WHEN.enter) * Math.PI * 0.5) * (1 - p);
   const s = Math.exp(Math.log(room.through) * gone) * (1 - back);
   const over = part(p, 0, 0.75);
   const drift = over * over * (3 - 2 * over);

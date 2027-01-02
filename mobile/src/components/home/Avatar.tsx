@@ -5,6 +5,7 @@ import { Text } from "../Text";
 import { Symbol } from "../Symbol";
 import { useReducedMotion } from "../motion";
 import { useTheme } from "../../lib/useTheme";
+import { whenOpen } from "../../lib/behindOpening";
 
 const SIZE = 54;
 const GOLD = "#E5B04E";
@@ -93,6 +94,10 @@ export function Avatar({
  * Its arrival is on the JS driver with a safety, because the star is the
  * information and must never be left hidden; the twinkle is decoration on
  * the native driver, on its own inner view so the two never share a node.
+ *
+ * It arrives when there is somebody to see it. As the app starts it used to
+ * spring in behind the opening, and on the JS driver that is a change of
+ * React's for every frame, just as the name began to move (2 Jan 2027).
  */
 function ProStar() {
   const c = useTheme();
@@ -105,8 +110,7 @@ function ProStar() {
       pop.setValue(1);
       return;
     }
-    Animated.spring(pop, { toValue: 1, delay: 250, useNativeDriver: false, speed: 10, bounciness: 16 }).start();
-    const safety = setTimeout(() => pop.setValue(1), 1600);
+    let safety: ReturnType<typeof setTimeout> | undefined;
     const loop = Animated.loop(
       Animated.sequence([
         Animated.delay(3200),
@@ -114,8 +118,13 @@ function ProStar() {
         Animated.timing(twinkle, { toValue: 0, duration: 420, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
       ])
     );
-    loop.start();
+    const callOff = whenOpen(() => {
+      Animated.spring(pop, { toValue: 1, delay: 250, useNativeDriver: false, speed: 10, bounciness: 16 }).start();
+      safety = setTimeout(() => pop.setValue(1), 1600);
+      loop.start();
+    });
     return () => {
+      callOff();
       clearTimeout(safety);
       loop.stop();
     };

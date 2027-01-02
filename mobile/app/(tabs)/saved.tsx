@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { memo, useCallback, useEffect, useState } from "react";
 import { Pressable, RefreshControl, ScrollView, View } from "react-native";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
@@ -17,6 +17,7 @@ import { OccasionMark } from "../../src/components/OccasionMark";
 import { GUTTER, Spacing, TAB_BAR, space } from "../../src/theme";
 import { useTheme } from "../../src/lib/useTheme";
 import { useAuth } from "../../src/lib/useAuth";
+import { useTabDrawn } from "../../src/lib/behindOpening";
 import { deletePlan, fetchMyPlanAnswers, listPlans, type PlanResponse } from "../../src/lib/data";
 import { ghs, longDate } from "../../src/lib/format";
 import type { SavedPlan } from "../../src/lib/types";
@@ -24,7 +25,7 @@ import { SkeletonSaved } from "../../src/components/Skeleton";
 import { Segmented } from "../../src/components/Segmented";
 import { PlansCalendar } from "../../src/components/plans/PlansCalendar";
 import { useLook } from "../../src/lib/appearance";
-import { Body, Display, KenteBand } from "../../src/components/look";
+import { Body, Display, KenteBand, LookScreen } from "../../src/components/look";
 import { StarredList } from "../../src/components/redesign/StarredList";
 import { ProSheet } from "../../src/components/profile/ProSheet";
 import { fetchAllowance } from "../../src/lib/chat";
@@ -33,10 +34,12 @@ import { fetchAllowance } from "../../src/lib/chat";
 const VIEW_KEY = "duro.plans.view";
 type PlansView = "list" | "calendar" | "starred";
 
+/** The tab, drawn once the app is open, or as soon as somebody wants it (lib/behindOpening.ts). */
+export default function PlansTab() {
+  return useTabDrawn(1400) ? <Plans /> : <LookScreen band="none">{null}</LookScreen>;
+}
 
-
-
-export default function Plans() {
+const Plans = memo(function Plans() {
   const c = useTheme();
   const insets = useSafeAreaInsets();
   const { session, loading: authLoading } = useAuth();
@@ -208,7 +211,7 @@ export default function Plans() {
       <ProSheet visible={proSheet} onClose={() => setProSheet(false)} tier={pro ? "pro" : "free"} onPurchased={() => (setProSheet(false), setPro(true))} />
     </ScrollView>
   );
-}
+});
 
 function Empty({
   bubble,

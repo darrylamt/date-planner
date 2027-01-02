@@ -39,16 +39,26 @@ async function read(): Promise<Facts> {
   }
 }
 
+/** Nothing, when what is held will do. */
+function ask(): Promise<Facts> | null {
+  if (!BASE || (kept && Date.now() - kept.at < KEEP_MS)) return null;
+  return (asking ??= read().finally(() => {
+    asking = null;
+  }));
+}
+
+/** Asked for now, for a list that is about to want them. */
+export const askFacts = (): void => void ask()?.catch(() => undefined);
+
 /** Null until they arrive, and for good if they cannot be had: the list is whole without them. */
 export function useFacts(): Facts | null {
   const [facts, setFacts] = useState<Facts | null>(kept?.facts ?? null);
   useEffect(() => {
-    if (!BASE || (kept && Date.now() - kept.at < KEEP_MS)) return;
     let on = true;
-    asking ??= read().finally(() => {
-      asking = null;
-    });
-    asking.then((f) => on && setFacts(f)).catch(() => {});
+    const asked = ask();
+    // They may have come since this was first drawn.
+    if (!asked) setFacts(kept?.facts ?? null);
+    else asked.then((f) => on && setFacts(f)).catch(() => {});
     return () => {
       on = false;
     };

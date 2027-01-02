@@ -7,6 +7,7 @@ import { Text } from "../../src/components/Text";
 import { Symbol } from "../../src/components/Symbol";
 import { GUTTER, space, TAB_BAR } from "../../src/theme";
 import { useTheme } from "../../src/lib/useTheme";
+import { useTabDrawn } from "../../src/lib/behindOpening";
 import { listVenues, type VenueListing } from "../../src/lib/data";
 import { VENUE_KIND } from "../../src/lib/venueKinds";
 import { Bone, Skeleton } from "../../src/components/Skeleton";
@@ -15,11 +16,11 @@ import { venueFacets } from "../../src/lib/listFacets";
 import { findVenues, searchable } from "../../src/lib/venueSearch";
 import { bestFirst, howFar, kmTo, nearestFirst, type Order, type Spot } from "../../src/lib/venueOrder";
 import { currentPlace, locationAvailable } from "../../src/lib/location";
-import { priceLine, useFacts, type ListPrice } from "../../src/lib/venueFacts";
+import { askFacts, priceLine, useFacts, type ListPrice } from "../../src/lib/venueFacts";
 import { FilteredList } from "../../src/components/filters/FilteredList";
 import { Choice } from "../../src/components/filters/FilterSheet";
 import { record } from "../../src/lib/usage";
-import { Body, Display, KenteBand } from "../../src/components/look";
+import { Body, Display, KenteBand, LookScreen } from "../../src/components/look";
 import { useLook } from "../../src/lib/appearance";
 import { useSeason } from "../../src/lib/season";
 import { CandyCaneBand, FairyLights, festiveInk } from "../../src/components/season/Christmas";
@@ -33,6 +34,23 @@ interface Pair {
   venues: VenueListing[];
 }
 
+/** The list as it was asked for when the app started, until the tab is drawn and takes it. */
+let early: Promise<VenueListing[]> | null = null;
+
+/**
+ * The tab. What it shows is asked for as the app starts, so that it is there by
+ * the time anybody looks, and drawn once the app is open (lib/behindOpening.ts).
+ */
+export default function VenuesTab() {
+  const drawn = useTabDrawn(700);
+  useEffect(() => {
+    early = listVenues();
+    early.catch(() => undefined);
+    askFacts();
+  }, []);
+  return drawn ? <Venues /> : <LookScreen band="none">{null}</LookScreen>;
+}
+
 /**
  * Every place we hold, searchable.
  *
@@ -44,7 +62,7 @@ interface Pair {
  * Best rated first, or nearest, or by name (27 Dec 2026, venueOrder.ts).
  * "Near me" is worked out on the phone: where somebody is stays with them.
  */
-export default function Venues() {
+const Venues = memo(function Venues() {
   const c = useTheme();
   const look = useLook();
   const insets = useSafeAreaInsets();
@@ -67,7 +85,9 @@ export default function Venues() {
 
   useEffect(() => {
     let active = true;
-    listVenues()
+    const asked = early ?? listVenues();
+    early = null;
+    asked
       .then((v) => active && setVenues(v))
       .catch(() => active && setFailed(true));
     return () => {
@@ -265,7 +285,7 @@ export default function Venues() {
       }
     />
   );
-}
+});
 
 const GAP = 12;
 /** Two photo cards a row (redesign, 3 Nov 2026). */

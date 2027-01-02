@@ -4,11 +4,13 @@
  *   npx tsx scripts/opening-check.ts
  *
  * What would spoil it on a phone: starting anywhere but on the picture the
- * phone has up, a piece that is not at rest when the finished name takes over,
- * or a way in that stops short of the corners of a screen.
+ * phone has up, setting off at full speed (it looked like a stumble, 2 Jan
+ * 2027), a piece that is not at rest when the finished name takes over, moving
+ * while it waits for the app behind it, or a way in that stops short of the
+ * corners of a screen.
  */
 import { HOLE, MARK_IN_NAME, NAME, PIN_BOX } from "../mobile/src/lib/brandPaths";
-import { BOW_FROM, BOW_TO, MARK_POINTS, WAVE_FROM, WAVE_TO, WHEN, barAt, dotAt, enterAt, floodAt, letterAt, markAt, pinAt, ringAt, roomFor, runAt, shapeAt } from "../mobile/src/lib/opening";
+import { BOW_FROM, BOW_TO, MARK_POINTS, WAVE_FROM, WAVE_TO, WHEN, barAt, dotAt, enterAt, floodAt, letterAt, markAt, pinAt, placedAt, ringAt, roomFor, runAt, shapeAt, worldAt } from "../mobile/src/lib/opening";
 import fs from "fs";
 import path from "path";
 
@@ -19,6 +21,18 @@ const say = (ok: boolean, what: string) => {
   console.log(`  wrong: ${what}`);
 };
 const near = (a: number, b: number, by = 0.01) => Math.abs(a - b) <= by;
+/** The most its pace changes from one frame of a phone's to the next, in parts of `whole`. */
+const jolt = (f: (t: number) => number, until: number, whole: number) => {
+  const frame = 1000 / 60;
+  let pace = 0;
+  let most = 0;
+  for (let t = frame; t <= until; t += frame) {
+    const now = f(t) - f(t - frame);
+    most = Math.max(most, Math.abs(now - pace));
+    pace = now;
+  }
+  return most / whole;
+};
 
 // What the phone itself puts up (app.json), which this has to start on.
 const app = JSON.parse(fs.readFileSync(path.join(process.cwd(), "mobile/app.json"), "utf8")).expo;
@@ -39,7 +53,14 @@ for (const [name, w, h] of screens) {
   const m = markAt(0, room);
   say(near(m.x, w / 2) && near(m.y, h / 2), `${name}: the D starts at ${m.x}, ${m.y}`);
   say(near(m.sx * room.u * MARK_IN_NAME.scale * 512, MARK_POINTS), `${name}: the D starts ${m.sx * room.u * MARK_IN_NAME.scale * 512} points wide`);
-  say(m.show === 0 && near(runAt(0), 0, 1e-9) && near(floodAt(0, 0), 0, 1e-9), `${name}: something has moved before it starts`);
+  say(m.show === 1 && near(runAt(0), 0, 1e-9) && near(floodAt(0, 0), 0, 1e-9), `${name}: something has moved before it starts`);
+  // Every piece is drawn once, in its place, under a copy of the phone's picture; and from the first moment the clock goes, each is where it should be.
+  say(worldAt(0) === 1 && worldAt(1) < 0.001 && placedAt(0) === WHEN.still && placedAt(1) === 1, `${name}: the pieces are not drawn before they are wanted`);
+
+  // Nothing sets off at full speed.
+  const across = markAt(WHEN.still, room).x - m.x;
+  const jolts = { colour: jolt((t) => floodAt(t, 0), WHEN.flooded, 1), "D across": jolt((t) => markAt(t, room).x, WHEN.slid, Math.abs(across)), wave: jolt(runAt, WHEN.ran, 1), "D's size": 3 * jolt((t) => markAt(t, room).sx, WHEN.slid, m.sx) };
+  for (const [what, by] of Object.entries(jolts)) say(by < 0.035, `${name}: the ${what} changes pace too suddenly (${(by * 100).toFixed(1)}% in a frame)`);
 
   // At rest, every piece, when the finished name takes over from them.
   const end = markAt(WHEN.still, room);
@@ -51,6 +72,8 @@ for (const [name, w, h] of screens) {
   say(ringAt(WHEN.still).show === 0, `${name}: the ring is still going`);
   const before = enterAt(WHEN.still, room);
   say(near(before.s, 1) && near(before.x, room.ox + HOLE.x * room.u) && near(before.y, room.oy + HOLE.y * room.u) && before.plug === 1, `${name}: the finished name is not where the pieces leave it`);
+  // And it stays there until the step back, which is where it waits for the app behind.
+  for (let t = WHEN.still; t <= WHEN.back; t += 10) if (JSON.stringify(enterAt(t, room)) !== JSON.stringify(before)) { say(false, `${name}: the name moves at ${t}, before the step back`); break; }
 
   // On the screen, all of it, with room at the sides.
   say(room.ox + NAME.x0 * room.u >= 15 && room.ox + NAME.x1 * room.u <= w - 15, `${name}: the name does not fit`);
@@ -78,5 +101,5 @@ const gap = Number(opening.match(/const GAP = (\d+)/)?.[1]);
 const edge = Math.min(HOLE.x - PIN_BOX.x0, PIN_BOX.x1 - HOLE.x, HOLE.y - PIN_BOX.y0);
 say(gap > HOLE.r + 4 && Math.hypot(gap, gap) < edge - 4, `the sheets leave a square of ${gap}, which the pin (hole ${HOLE.r}, edge ${edge}) does not hide`);
 
-console.log(wrong ? `${wrong} wrong` : `All right: ${WHEN.end / 1000} seconds, of which the name is whole and still for ${(WHEN.enter - WHEN.still) / 1000} at least.`);
+console.log(wrong ? `${wrong} wrong` : `All right: ${WHEN.end / 1000} seconds, of which the name is whole and still for ${(WHEN.back - WHEN.still) / 1000} at least.`);
 process.exit(wrong ? 1 : 0);

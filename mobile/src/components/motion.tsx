@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AccessibilityInfo, Animated, Pressable, type PressableProps, type StyleProp, type ViewStyle } from "react-native";
+import { isOpen } from "../lib/behindOpening";
 
 /** Whether the phone asks for less motion, so loops and rotations can rest. */
 export function useReducedMotion(): boolean {
@@ -43,8 +44,10 @@ export function Rise({
   style?: StyleProp<ViewStyle>;
 }) {
   const reduced = useReducedMotion();
-  const v = useRef(new Animated.Value(0)).current;
+  const v = useRef(new Animated.Value(isOpen() ? 0 : 1)).current;
   useEffect(() => {
+    // Behind the app's opening, where nobody can see it, it is simply there: on the JS driver it would hold the name up (lib/behindOpening.ts).
+    if (!isOpen()) return;
     // Asked for less motion: simply there.
     if (reduced) {
       v.setValue(1);
