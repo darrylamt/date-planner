@@ -462,6 +462,8 @@ export type PlanEntry =
   | "film"
   // A place's page: "Plan around it" (1 Jan 2027).
   | "venue"
+  // An event's page, or an activity's (2 Jan 2027). Before that these were counted as "chat".
+  | "event"
   | "chat"
   | "deeplink";
 

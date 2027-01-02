@@ -102,7 +102,7 @@ async function reachFurther(
       : `There was not enough in ${here} for this one, so it is in ${listOf(outside)}, the nearest that could fill it.`;
     itinerary.notice = note;
   }
-  const missed = movieNotice(wider, plan, candidates.events);
+  const missed = movieNotice(wider, plan, candidates.events) ?? eventNotice(wider, plan, candidates.events);
   if (missed) itinerary.notice = itinerary.notice ? `${missed} ${itinerary.notice}` : missed;
   if (lead) itinerary.notice = itinerary.notice ? `${lead} ${itinerary.notice}` : lead;
   return NextResponse.json({
@@ -177,7 +177,7 @@ async function closestFit(
         : total > inputs.budget
           ? `GHS ${inputs.budget.toLocaleString()} wasn't enough for a whole evening ${elsewhere ? `${here} or across ${city}` : here}. This is the closest we could make, and it comes to GHS ${total.toLocaleString()}.`
           : `This is the closest we could make${elsewhere ? ` across ${city}` : ""}.`;
-    const missed = movieNotice(t.inputs, plan, candidates.events);
+    const missed = movieNotice(t.inputs, plan, candidates.events) ?? eventNotice(t.inputs, plan, candidates.events);
     if (missed) itinerary.notice = `${missed} ${itinerary.notice}`;
     if (lead) itinerary.notice = `${lead} ${itinerary.notice}`;
     return NextResponse.json({ status: "ok", itinerary });
@@ -593,6 +593,28 @@ async function generate(req: Request): Promise<NextResponse<GenerateResponse>> {
     }
   }
 
+  /*
+   * Round an event, and the outing came out without it: fewer stops are tried
+   * before that is accepted (2 Jan 2027). Pilates and brunch at GHS 390 each
+   * left no room for two more stops at GHS 1,400, so the plan was two others
+   * and not the thing they had pressed "Plan around it" on.
+   */
+  const theirs = (p: { stops: { event?: { id: string } | null }[] } | null) => Boolean(p?.stops.some((s) => s.event?.id === inputs.eventId));
+  const wantedEvent = inputs.eventId && !inputs.eventNight ? candidates.events.find((e) => e.id === inputs.eventId) : undefined;
+  if (plan && wantedEvent && !theirs(plan)) {
+    for (let stops = plan.stops.length - 1; stops > 0; stops--) {
+      const fewer: PlanInputs = { ...inputs, stops };
+      const p = planItinerary(fewer, candidates);
+      if (!p || !theirs(p)) continue;
+      // Said when it is all there is, or fewer than they asked for.
+      if (stops === 1) softer = `${shortTitle(wantedEvent.title)} takes up this budget and time, so it is the whole plan. A little more of either opens up a second stop.`;
+      else if ((asked.stops ?? 0) > stops) softer = `There is room for ${stops} stops with ${shortTitle(wantedEvent.title)} among them. A bigger budget or a longer outing opens up more.`;
+      plan = p;
+      inputs = fewer;
+      break;
+    }
+  }
+
   // No arrangement of real venues fits, so say so rather than trimming into
   // something nobody would want. First, the next neighbourhood over.
   if (!plan) {
@@ -741,7 +763,7 @@ async function generate(req: Request): Promise<NextResponse<GenerateResponse>> {
 
   const itinerary = assembleItinerary(inputs, plan, copy);
   if (moved || softer) itinerary.notice = [moved, softer].filter(Boolean).join(" ");
-  const missed = movieNotice(asked, plan, candidates.events);
+  const missed = movieNotice(asked, plan, candidates.events) ?? eventNotice(asked, plan, candidates.events);
   if (missed) itinerary.notice = missed;
   // Fewer events than the evening has room for: said, not padded with a dinner.
   const wanted = (plan as { wanted?: number }).wanted;
@@ -756,6 +778,31 @@ function endClock(inputs: PlanInputs): string {
   const [h, m] = inputs.startTime.split(":").map(Number);
   const end = (h * 60 + m + Math.round(inputs.hours * 60)) % 1440;
   return `${String(Math.floor(end / 60)).padStart(2, "0")}:${String(end % 60).padStart(2, "0")}`;
+}
+
+/** An event's name in the middle of a sentence: some are a sentence themselves. */
+const shortTitle = (title: string) => (title.length <= 52 ? title : `${title.slice(0, 50).replace(/\s+\S*$/, "")}…`);
+
+/**
+ * The event, or the activity, this plan was asked to be built around
+ * (PlanInputs.eventId) is not in it: say so by its name, and what would put it
+ * there. It came back without a word, as if "Plan around it" had done nothing.
+ */
+function eventNotice(
+  inputs: PlanInputs,
+  plan: { stops: { event?: { id: string } | null }[] },
+  onThatDay: { id: string; title: string; start_time: string | null }[]
+): string | null {
+  if (!inputs.eventId || plan.stops.some((s) => s.event?.id === inputs.eventId)) return null;
+  const event = onThatDay.find((e) => e.id === inputs.eventId);
+  if (!event) return "What you wanted to plan around isn't on that day, so it isn't in this plan.";
+  const name = shortTitle(event.title);
+  const minutes = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+  const at = event.start_time ? minutes(event.start_time) : null;
+  const from = minutes(inputs.startTime);
+  if (at !== null && (at < from - 30 || at >= from + Math.round(inputs.hours * 60)))
+    return `${name} starts at ${clockFromMinutes(at)}, ${at < from ? "before" : "after"} this plan's hours, so it isn't in it. Another start time would fit it in.`;
+  return `${name} doesn't fit this budget and time, so it isn't in this plan. A bigger budget usually makes room.`;
 }
 
 /**

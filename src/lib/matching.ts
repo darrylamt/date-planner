@@ -632,8 +632,14 @@ export async function fetchCandidates(
    * A padel court needs two people and seats four; offering it for a solo day
    * wastes the journey, and offering it to eight splits the group at the door.
    * Defaulted so a venue nobody has thought about behaves exactly as before.
+   *
+   * Not where the event this plan is built around is held. A court is hired by
+   * four, and a ticket to the padel session on it lets one person in: a plan
+   * for two around that session could never have it (2 Jan 2027).
    */
+  const theirEventAt = events.find((e) => e.id === inputs.eventId)?.venue_id;
   venues = venues.filter((v) => {
+    if (v.id === theirEventAt) return true;
     const min = Number(v.min_party_size ?? 1);
     const max = v.max_party_size == null ? Infinity : Number(v.max_party_size);
     return inputs.partySize >= min && inputs.partySize <= max;
