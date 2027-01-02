@@ -6,6 +6,10 @@
       "schedule": "0 18 * * *"
     },
     {
+      "path": "/api/cron/starred",
+      "schedule": "0 8-21 * * *"
+    },
+    {
       "path": "/api/cron/birthdays",
       "schedule": "0 7 * * *"
     },

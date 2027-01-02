@@ -28,6 +28,7 @@ const FILES = [
   "planConstants.ts",
   "pickups.ts",
   "pronouns.ts",
+  "starTimes.ts",
   "swapStop.ts",
   "transport.ts",
   "types.ts",

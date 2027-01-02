@@ -158,6 +158,20 @@ async function main() {
   ok("Hosted by comes from the planner row", ev?.organiser_name === "ZZ Real Name", ev?.organiser_name);
   ok("event created_by is the planner", ev?.created_by === planner.id, ev?.created_by);
 
+  // A star on it (0124) is its owner's, and when they were reminded is only the server's to write.
+  if (ev) {
+    const { error: starErr } = await venueUser.db.from("event_stars").insert({ user_id: venueUser.id, event_id: ev.id });
+    ok("an account can star an event", !starErr, starErr?.message);
+    const { error: forErr } = await venueUser.db.from("event_stars").insert({ user_id: planner.id, event_id: ev.id });
+    ok("nobody stars for somebody else", Boolean(forErr), forErr?.message ?? "inserted");
+    const { data: theirs } = await planner.db.from("event_stars").select("id").eq("event_id", ev.id);
+    ok("nobody sees another's stars", (theirs ?? []).length === 0, `${(theirs ?? []).length} rows`);
+    const { error: sentErr } = await venueUser.db.from("event_stars").update({ eve_sent_at: new Date().toISOString() }).eq("event_id", ev.id);
+    ok("an account cannot say it was reminded", Boolean(sentErr), sentErr?.message ?? "updated");
+    const { error: outErr } = await anon.from("event_stars").select("id").limit(1);
+    ok("signed out, stars are refused", Boolean(outErr), outErr?.message ?? "readable");
+  }
+
   await admin.from("event_planners").update({ is_active: false }).eq("user_id", planner.id);
   const { data: edited } = await planner.db.from("venues").update({ description: "zz suspended edit" }).eq("id", venueB).select("id");
   ok("suspended planner cannot edit their venue", (edited ?? []).length === 0, `${(edited ?? []).length} rows`);

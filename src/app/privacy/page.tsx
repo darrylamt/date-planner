@@ -8,7 +8,7 @@ export const metadata = {
   description: "What Duro collects, why, and how to get rid of it.",
 };
 
-const UPDATED = "27 December 2026";
+const UPDATED = "2 January 2027";
 const CONTACT = "support@duroplans.com";
 
 /**
@@ -76,8 +76,17 @@ export default function PrivacyPage() {
           been a while, we look at when you last saved a plan, what kind of plan
           you usually make, and whether you have one coming up. They are off
           until you turn them on, and you can turn them off in the app’s
-          profile at any time. Reminders about a plan you saved are sent either
-          way.
+          profile at any time. Reminders about a plan you saved, or an event or
+          a film you starred, are sent either way.
+        </p>
+        {/* Starred places since November 2026, events and films since 2 Jan 2027 (0103, 0113, 0124). */}
+        <p>
+          <strong className="s-lead">When you star a place, an event or a film:</strong> that your
+          account starred it, until you take the star off, and any lists you
+          sort places into. Your plans lean towards the places you star. For an
+          event or a film it is how we know when to remind you: the evening
+          before, and a few hours before it starts, if your notifications are
+          on. Nobody else sees what you star.
         </p>
         <p>
           <strong className="s-lead">When something goes wrong in the app:</strong> the error, the
@@ -264,8 +273,8 @@ export default function PrivacyPage() {
         <p>
           Open the app, go to <strong>You</strong>, and choose{" "}
           <strong>Delete account</strong>. Your account, saved plans,
-          conversations, reviews, message counts and notification settings are
-          removed immediately, and so is everything you wrote, sent or voted on
+          conversations, reviews, stars, message counts and notification
+          settings are removed immediately, and so is everything you wrote, sent or voted on
           in a group. Records of how the app was used stay only against your
           phone’s random device identifier, no longer linked to you, and
           reinstalling the app gives the phone a new one. Reports you filed
