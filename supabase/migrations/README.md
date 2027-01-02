@@ -55,3 +55,6 @@ ledger, so a file here is not proof it ran: probe the live schema if in doubt.
 - 0122_event_or_activity.sql ran on 9 December 2026 (probed: 467 upcoming rows, 405 activities and
   62 events, none null, SQL and src/lib/eventKind.ts agree on every row; the trigger guesses on insert,
   keeps a hand-set value, and re-guesses when set back to null).
+- 0124_event_stars.sql ran on 2 January 2027 (probed: every column answers, and it knows its events and its
+  film showings; signed out, reading, adding and removing are all refused; a star on nothing, on two things
+  or by nobody is refused). audit:smoke's checks of one account against another have not been run yet; in `archive/`.
