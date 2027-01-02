@@ -4,7 +4,7 @@ import { AppleMaps } from "expo-maps";
 import { useLook } from "../../lib/appearance";
 import { useReducedMotion } from "../motion";
 import type { Itinerary } from "../../lib/types";
-import { DrawnRouteMap, placeStops } from "./DrawnRouteMap";
+import { DrawnRouteMap } from "./DrawnRouteMap";
 import { stopColours } from "./stopColours";
 
 /*
@@ -30,22 +30,6 @@ export function fitCamera(points: LatLng[], width: number, height: number): { co
     coordinates: { latitude: (minLat + maxLat) / 2, longitude: (minLng + maxLng) / 2 },
     zoom: Math.max(9, Math.min(16, Math.min(byLng, byLat))),
   };
-}
-
-/**
- * Where the real map will put each stop, for the building screen to land its pins on. expo-maps turns the zoom into a
- * square of 360 / 2^zoom degrees, which MapKit fits whole into the view; its balloons stand about 20 points above
- * their spot. A stop without a pin has nowhere.
- */
-export function pinSpots(itinerary: Itinerary, width: number, height: number): ({ x: number; y: number } | null)[] {
-  const at = itinerary.stops.map((s) => (s.lat != null && s.lng != null ? { latitude: Number(s.lat), longitude: Number(s.lng) } : null));
-  const known = at.filter((p): p is LatLng => p != null);
-  if (known.length < 2) return placeStops(itinerary, width, height);
-  const { coordinates: mid, zoom } = fitCamera(known, width, height);
-  const side = 360 / 2 ** zoom;
-  const flat = Math.cos((mid.latitude * Math.PI) / 180);
-  const scale = Math.min(height / side, width / (side * flat));
-  return at.map((p) => p && { x: width / 2 + (p.longitude - mid.longitude) * flat * scale, y: height / 2 - (p.latitude - mid.latitude) * scale - 20 });
 }
 
 /** Points along the path, so the line can be drawn a little at a time. */

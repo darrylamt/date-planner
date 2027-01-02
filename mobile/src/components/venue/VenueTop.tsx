@@ -124,9 +124,9 @@ const WORD_LINE = 50;
 const WORD_TOP = 49;
 
 /** Its own dishes, set large and faint across the field, and fainter where the name is written over them. */
-export function FieldWords({ words, shape, top, look }: { words: string[]; shape: Pick<TopShape, "height" | "words">; top: number; look: Look }) {
+export function FieldWords({ words, shape, top, look, whole }: { words: string[]; shape: Pick<TopShape, "height" | "words">; top: number; look: Look; /** As many lines as there is room for, and not one that ends below it. */ whole?: boolean }) {
   const first = top + WORD_TOP;
-  const lines = Math.ceil((shape.height - first) / WORD_LINE);
+  const lines = Math[whole ? "floor" : "ceil"]((shape.height - first) / WORD_LINE);
   return (
     <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[StyleSheet.absoluteFill, { overflow: "hidden" }]}>
       {/* As wide as its longest line: they run off the side, and a line is not cut to the room its parent has. */}
@@ -390,13 +390,13 @@ function FactsLine({ facts, ink, dot, text }: { facts: TopFacts; ink: string; do
 }
 
 /** The one big button. */
-export function MainButton({ action, fill, ink, tight = false, glyph }: { action: TopAction; fill: string; ink: string; tight?: boolean; /** In place of its icon: a ticket site's own mark. */ glyph?: ReactNode }) {
+export function MainButton({ action, aloud, fill, ink, tight = false, glyph }: { action: TopAction; /** When more is said aloud than is written on it. */ aloud?: string; fill: string; ink: string; tight?: boolean; /** In place of its icon: a ticket site's own mark. */ glyph?: ReactNode }) {
   return (
     <View style={{ flex: 1 }}>
       <PressScale
         to={0.97}
         accessibilityRole="button"
-        accessibilityLabel={action.label}
+        accessibilityLabel={aloud ?? action.label}
         onPress={() => {
           void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
           action.onPress();

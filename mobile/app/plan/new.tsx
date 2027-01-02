@@ -18,6 +18,8 @@ import { BareSteps, PlanSteps } from "../../src/components/plan/PlanSteps";
 import { StepTip } from "../../src/components/plan/StepTip";
 import { ErrorState, NoMatch } from "../../src/components/plan/StatusScreens";
 import { ItineraryView } from "../../src/components/plan/ItineraryView";
+import { PlanBuilding } from "../../src/components/plan/PlanBuilding";
+import { PlanLanding } from "../../src/components/plan/PlanLanding";
 import { GUTTER, radius, space } from "../../src/theme";
 import { OccasionThemeProvider, useTheme } from "../../src/lib/useTheme";
 import { generatePlan } from "../../src/lib/api";
@@ -28,6 +30,7 @@ import {
   fetchWellnessFloor,
   type WellnessFloors,
   savePlan,
+  updateSavedItinerary,
 } from "../../src/lib/data";
 import { clearDraft, loadDraft, saveDraft } from "../../src/lib/draft";
 import { handedAnswers } from "../../src/lib/startPlan";
@@ -59,7 +62,6 @@ import {
   VibeDuel,
   occasionLabel,
 } from "../../src/components/redesign/Questions";
-import { PlanReveal } from "../../src/components/redesign/PlanReveal";
 import { DayPicker, ShapeNight } from "../../src/components/redesign/Questions2";
 import { AreaMapView } from "../../src/components/redesign/AreaMapView";
 import { Body, LookButton } from "../../src/components/look";
@@ -71,7 +73,9 @@ import { supabase } from "../../src/lib/supabase";
 import { record } from "../../src/lib/usage";
 import { fetchFilms, hoursRound, pickedFilm, shortTime, useFilms } from "../../src/lib/films";
 import { FilmStrip } from "../../src/components/films/FilmStrip";
-import { PlaceStrip } from "../../src/components/plan/PlaceStrip";
+import { EventStrip, PlaceStrip } from "../../src/components/plan/AroundStrip";
+import { eventSeen, fetchEvent } from "../../src/lib/events";
+import { useRoundEvent } from "../../src/lib/roundEvent";
 import { fetchRoundPlace, openThatDay, useRoundPlace, whenOpen } from "../../src/lib/roundPlace";
 import { priceNow, priceOf } from "../../src/lib/venueFacts";
 import type { Area, GenerateResponse, Itinerary, PlanInputs } from "../../src/lib/types";
@@ -96,13 +100,17 @@ function isOccasion(v: string): v is PlanInputs["occasion"] {
 /**
  * What a plan starts at until they set a budget: more for a night round a
  * film, which has seats to pay for too, and for one round a place that costs
- * more than usual, what they would spend there and half the usual for the rest.
+ * more than usual, what they would spend there and half the usual for the
+ * rest. Round an event it is its tickets and three quarters of the usual: with
+ * half, a good many came back as the event and nothing to eat.
  */
-const startingBudget = (i: Pick<PlanInputs, "occasion" | "partySize" | "film" | "venueId">) => {
+const startingBudget = (i: Pick<PlanInputs, "occasion" | "partySize" | "film" | "venueId" | "eventId">) => {
   const usual = defaultBudgetFor(i.occasion, i.partySize, Boolean(i.film));
   const there = priceNow(i.venueId);
-  if (!there) return usual;
-  return Math.max(usual, Math.min(BUDGET_MAX, Math.ceil((priceOf(there) * i.partySize + usual / 2) / BUDGET_STEP) * BUDGET_STEP));
+  const each = i.eventId ? Number(eventSeen(i.eventId)?.cost_ghs ?? 0) : there ? priceOf(there) : 0;
+  if (!each) return usual;
+  const rest = usual * (i.eventId ? 0.75 : 0.5);
+  return Math.max(usual, Math.min(BUDGET_MAX, Math.ceil((each * i.partySize + rest) / BUDGET_STEP) * BUDGET_STEP));
 };
 
 const minutesOf = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
@@ -195,6 +203,8 @@ export default function PlanNew() {
   const filmDecides = Boolean(inputs.film && inputs.showing && !filmGone);
   // The place they came from, when they did: where to go is answered while it stands, so it is not asked.
   const place = useRoundPlace(inputs.venueId);
+  // And the event, or the activity.
+  const event = useRoundEvent(inputs.eventId, inputs.date);
   const [phase, setPhase] = useState<Phase>(() => {
     if (!fromHome) return { name: "steps", step: 0 };
     return params.build === "1" ? { name: "loading" } : { name: "steps", step: firstOptional(fromHome) };
@@ -213,8 +223,8 @@ export default function PlanNew() {
   const [shareSlug, setShareSlug] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [hydrated, setHydrated] = useState(Boolean(fromHome));
-  // The reveal shows first (PlanReveal); the full plan, with swaps and menus, opens from it.
-  const [full, setFull] = useState(false);
+  // Built a moment ago, and not one they came back to: what had to be done differently is said as it opens.
+  const [justBuilt, setJustBuilt] = useState(false);
   /*
    * The plan as it was when Edit was tapped (owner, 2 Dec 2026): closing the
    * questions goes straight back to it, answers and all, with nothing rebuilt.
@@ -240,22 +250,17 @@ export default function PlanNew() {
         // Home has already confirmed replacing any existing draft.
         await clearDraft();
         /*
-         * Planning around an event: it goes in the plan, and the area starts
-         * as the event's own, so the rest of the outing is near it rather
-         * than across town. Both can be changed in the questions.
+         * Planning around an event: it goes in the plan, and the area is the
+         * event's own, so the rest of the outing is near it rather than
+         * across town. Its page has just read it, so there is rarely a wait.
          */
         let around: Partial<PlanInputs> = {};
         if (presetEvent) {
-          const { data: ev } = await supabase
-            .from("events")
-            .select("id, venues(area_id, areas(name))")
-            .eq("id", presetEvent)
-            .maybeSingle()
-            .then((r) => r, () => ({ data: null }));
-          const v = (ev as { venues?: { area_id?: string | null; areas?: { name?: string } | null } | null } | null)?.venues;
+          const at = (eventSeen(presetEvent) ?? (await Promise.race([fetchEvent(presetEvent).catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), 4000))])))?.venue;
           around = {
             eventId: presetEvent,
-            ...(v?.area_id && v.areas?.name ? { areaIds: [v.area_id], areaNames: [v.areas.name], surpriseMe: false } : {}),
+            ...(at?.city ? { city: at.city } : {}),
+            ...(at?.area_id && at.area ? { areaIds: [at.area_id], areaNames: [at.area], surpriseMe: false } : { surpriseMe: true }),
           };
         }
         /*
@@ -397,6 +402,12 @@ export default function PlanNew() {
     });
   }, []);
 
+  // An activity is listed once for each of its dates: on another day it is on, it is that day's they are planning round.
+  const thatDays = event.thatDays;
+  useEffect(() => {
+    if (thatDays) update({ eventId: thatDays });
+  }, [thatDays, update]);
+
   const generate = useCallback(
     async (overrides?: Partial<PlanInputs>) => {
       /*
@@ -432,7 +443,7 @@ export default function PlanNew() {
         // A key for this plan, kept through swaps and saving, and its stops counted as shown (signals.ts).
         const itinerary = { ...data.itinerary, plan_key: newPlanKey() };
         trackStops("shown", itinerary, finalInputs.occasion);
-        setFull(false);
+        setJustBuilt(true);
         setEditing(null); // the new plan replaces the one that was being edited
         setPhase({ name: "result", itinerary });
         void saveDraft({ itinerary });
@@ -497,7 +508,7 @@ export default function PlanNew() {
    * someone on a step that no longer applies.
    */
   const allSteps = questionsFor(inputs.occasion, occasionPreset);
-  const steps = filmDecides ? allSteps.filter((id) => id !== "area" && id !== "when") : inputs.venueId ? allSteps.filter((id) => id !== "area") : allSteps;
+  const steps = filmDecides ? allSteps.filter((id) => id !== "area" && id !== "when") : inputs.venueId || inputs.eventId ? allSteps.filter((id) => id !== "area") : allSteps;
 
   /*
    * Each question reached, for where people stop (usage_events, 0097): the
@@ -529,7 +540,7 @@ export default function PlanNew() {
    * out was to force-quit. Every phase except generation now offers an exit.
    */
   useEffect(() => {
-    // The questions, the checkpoint, the reveal and the plan draw their own header. A swipe back from a plan would leave the planner, so it has none.
+    // The questions, the checkpoint, the loading screen and the plan draw their own header. A swipe back from a plan would leave the planner, so it has none.
     const own = phase.name === "steps" || phase.name === "checkpoint" || phase.name === "loading" || phase.name === "result";
     navigation.setOptions({ headerShown: !own });
     if (own) {
@@ -624,51 +635,57 @@ export default function PlanNew() {
   );
 
   /*
-   * Built and revealed on one screen, returned from one place so it stays the
-   * same screen: the plan fills it in when it comes (owner, 27 Dec 2026).
+   * Built, and then straight to the whole of it (owner, 2 Jan 2027: no summary
+   * in between). Returned from one place so that it stays one screen, and the
+   * plan can come in over the loading screen.
    */
-  if (phase.name === "loading" || (phase.name === "result" && !full)) {
-    return (
-      <>
-      {consentSheet}
-      <PlanReveal
-        itinerary={phase.name === "result" ? phase.itinerary : null}
-        inputs={inputs}
-        film={film && showing ? { title: film.title, cinema: cinema?.name ?? null, time: showing.time, venueId: cinema?.venue_id ?? null } : null}
-        saving={saving}
-        saved={Boolean(shareSlug)}
-        onSave={() => void handleSave()}
-        onOpenFull={() => setFull(true)}
-        onClose={() => router.dismissTo("/")}
-      />
-      </>
-    );
-  }
-
-  if (phase.name === "result") {
+  if (phase.name === "loading" || phase.name === "result") {
+    const made = phase.name === "result" ? phase.itinerary : null;
     return themed(
-      <ItineraryView
-        inputs={inputs}
-        itinerary={phase.itinerary}
-        onItineraryChange={(it) => {
-          setPhase({ name: "result", itinerary: it });
-          // Any edit invalidates the shared copy, it must be saved again.
-          setShareSlug(null);
-          void saveDraft({ itinerary: it, shareSlug: null });
-        }}
-        // Back into the questions with every answer kept, from the top left (owner, 2 Dec 2026) or the end of the plan.
-        onEdit={() => {
-          setEditing({ inputs, itinerary: phase.itinerary });
-          setFull(false);
-          // Built from Home's photo they have not been asked anything yet, so it starts at the beginning.
-          setPhase({ name: "steps", step: fromHome ? 0 : totalSteps - 1 });
-        }}
-        onClose={() => router.dismissTo("/")}
-        onSave={handleSave}
-        shareSlug={shareSlug}
-        saving={saving}
-        askVibe
-      />
+      <>
+        {consentSheet}
+        <PlanLanding
+          building={!made}
+          loader={
+            <PlanBuilding
+              inputs={inputs}
+              film={film && showing ? { title: film.title, cinema: cinema?.name ?? null, time: showing.time, poster: film.poster } : null}
+              done={Boolean(made)}
+            />
+          }
+        >
+          {(covered, onSeen) =>
+            made ? (
+              <ItineraryView
+                inputs={inputs}
+                itinerary={made}
+                covered={covered}
+                onSeen={onSeen}
+                // Only what is not as they asked. Nearly every plan is trimmed to its budget, and that is with the total, on its last page.
+                news={justBuilt ? (made.notice ?? null) : null}
+                onItineraryChange={(it) => {
+                  setPhase({ name: "result", itinerary: it });
+                  void saveDraft({ itinerary: it });
+                  // Once it is saved, a change is saved too, as on a saved plan's own page. Saved again, it would be in Plans twice.
+                  if (shareSlug) void updateSavedItinerary(shareSlug, it);
+                }}
+                // Back into the questions with every answer kept, from the top left (owner, 2 Dec 2026) or the end of the plan.
+                onEdit={() => {
+                  setEditing({ inputs, itinerary: made });
+                  setJustBuilt(false);
+                  // Built from Home's photo they have not been asked anything yet, so it starts at the beginning.
+                  setPhase({ name: "steps", step: fromHome ? 0 : totalSteps - 1 });
+                }}
+                onClose={() => router.dismissTo("/")}
+                onSave={handleSave}
+                shareSlug={shareSlug}
+                saving={saving}
+                askVibe
+              />
+            ) : null
+          }
+        </PlanLanding>
+      </>
     );
   }
 
@@ -681,7 +698,6 @@ export default function PlanNew() {
     if (editing) {
       setInputs(editing.inputs);
       setPhase({ name: "result", itinerary: editing.itinerary });
-      setFull(true);
       void saveDraft({ inputs: editing.inputs, itinerary: editing.itinerary, step: 0 });
       setEditing(null);
       return;
@@ -721,10 +737,10 @@ export default function PlanNew() {
     if (allSteps.indexOf(stepId) > place) goTo(place);
   };
 
-  /** The same without the place: where to go is asked after all. */
+  /** The same without the place, or the event: where to go is asked after all. */
   const dropPlace = () => {
     void Haptics.selectionAsync();
-    update({ venueId: undefined, areaIds: [], areaNames: [], surpriseMe: false, ...(place?.type === "wellness" ? { wellness: false } : {}) });
+    update({ venueId: undefined, eventId: undefined, areaIds: [], areaNames: [], surpriseMe: false, ...(place?.type === "wellness" ? { wellness: false } : {}) });
     const where = allSteps.indexOf("area");
     if (allSteps.indexOf(stepId) > where) goTo(where);
   };
@@ -794,7 +810,8 @@ export default function PlanNew() {
               : []),
             { label: "Who", value: `${occasionLabel(inputs.occasion)} · ${inputs.partySize === 1 ? "just you" : `${inputs.partySize} people`}` },
             ...(inputs.venueId ? [{ label: "Around", value: place ? [place.name, place.area].filter(Boolean).join(", ") : "The place you picked" }] : []),
-            ...(filmDecides || inputs.venueId ? [] : [{ label: "Where", value: whereText }]),
+            ...(inputs.eventId ? [{ label: "Around", value: event.event?.title ?? "What you picked" }] : []),
+            ...(filmDecides || inputs.venueId || inputs.eventId ? [] : [{ label: "Where", value: whereText }]),
             { label: "Budget", value: `GHS ${inputs.budget.toLocaleString()}` },
             { label: "When", value: `${longDate(inputs.date)}, ${time12(inputs.startTime)}` },
           ]}
@@ -941,6 +958,8 @@ export default function PlanNew() {
             <FilmStrip film={film} showing={showing} cinema={cinema} gone={filmGone} onRemove={dropFilm} />
           ) : inputs.venueId ? (
             <PlaceStrip place={place} onRemove={dropPlace} />
+          ) : inputs.eventId ? (
+            <EventStrip around={event} startTime={inputs.startTime} hours={inputs.hours} onRemove={dropPlace} />
           ) : null
         }
         title={TITLES[stepId].title}

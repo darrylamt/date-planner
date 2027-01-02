@@ -1,13 +1,14 @@
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Linking, Pressable, StyleSheet, Text as RNText, View, type StyleProp, type TextStyle } from "react-native";
 import Animated, { Easing, Extrapolation, ReduceMotion, cancelAnimation, interpolate, useAnimatedRef, useAnimatedScrollHandler, useAnimatedStyle, useSharedValue, withDelay, withRepeat, withSequence, withTiming, type SharedValue } from "react-native-reanimated";
-import { Image, useImage } from "expo-image";
+import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { router } from "expo-router";
 import * as Haptics from "expo-haptics";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Symbol } from "../Symbol";
 import { PressScale, Rise } from "../motion";
+import { Poster } from "../Poster";
 import { TicketMark, ticketBrand } from "../GaderinMark";
 import { FlipCard, ReserveBack, type ReserveChannel } from "../redesign/FlipCard";
 import { MorphButton, MoreRow, type MoreItem } from "../redesign/MoreActions";
@@ -480,31 +481,6 @@ function StopPoster({ url, title, load, width, from, to, i, onReady, onPress }: 
     <View pointerEvents="box-none" style={{ position: "absolute", left: EDGE, right: EDGE, top: from, height: Math.max(60, to - from), alignItems: "center", justifyContent: "center" }}>
       {uri ? <Poster key={uri} uri={uri} title={title} wide={width - EDGE * 2} high={Math.max(60, to - from)} onReady={() => onReady(i)} onFailed={failed} onPress={onPress} /> : null}
     </View>
-  );
-}
-
-function Poster({ uri, title, wide, high, onReady, onFailed, onPress }: { uri: string; title: string; wide: number; high: number; onReady: () => void; onFailed: () => void; onPress: () => void }) {
-  // Its own shape is only known once it has come, and its corners and its shadow need it.
-  const picture = useImage(uri, {
-    onError: () => {
-      onFailed();
-      onReady();
-    },
-  });
-  const ready = useRef(onReady);
-  ready.current = onReady;
-  useEffect(() => {
-    if (picture) ready.current();
-  }, [picture]);
-  if (!picture) return null;
-  const scale = Math.min(wide / picture.width, high / picture.height);
-  const shape = { width: Math.round(picture.width * scale), height: Math.round(picture.height * scale), borderRadius: 18 };
-  return (
-    <Rise distance={8}>
-      <Pressable accessibilityRole="imagebutton" accessibilityLabel={`${title}, poster. Opens it full screen.`} onPress={onPress} style={[shape, { backgroundColor: "#1A1714", shadowColor: "#000000", shadowOpacity: 0.36, shadowRadius: 22, shadowOffset: { width: 0, height: 14 }, elevation: 12 }]}>
-        <Image source={picture} style={shape} contentFit="cover" />
-      </Pressable>
-    </Rise>
   );
 }
 

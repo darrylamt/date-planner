@@ -1,12 +1,16 @@
+import { fetchPhotoCredit } from "./data";
+import { time12 } from "./format";
+import { withoutBranch } from "./nameFit";
 import { supabase } from "./supabase";
 import { DEFAULT_CITY, DEFAULT_NEAR_KM, focusesOf, wellnessAllowed } from "./planConstants";
 import { fetchRoundPlace } from "./roundPlace";
+import { clockSays } from "./stopFacts";
 import type { PlanInputs } from "./types";
 
 /*
- * What the building screen shows while a plan is made (owner, 27 Dec 2026): real places from the person's own areas,
- * and what each stop is likely to be. Only for looking at. The planner makes its own choice on the server and knows
- * nothing of this, so nothing here can change a plan, and a failed read only leaves the screen a little plainer.
+ * What goes by while a plan is made (PlanBuilding.tsx): real places from the person's own areas, and what each stop is
+ * likely to be. Only for looking at. The planner makes its own choice on the server and knows nothing of this, so
+ * nothing here can change a plan, and a failed read only leaves the screen a little plainer.
  */
 
 export type Role = "meal" | "cafe" | "dessert" | "lounge" | "activity" | "spa" | "event";
@@ -89,11 +93,12 @@ const noBars = (i: PlanInputs) => i.occasion === "family_day" || (i.occasion ===
 export interface TryPlace {
   id: string;
   name: string;
-  /** "Restaurant · Osu". */
-  sub: string;
+  /** "Restaurant in Osu", or where an event is. */
+  where: string;
   type: string;
-  lat: number | null;
-  lng: number | null;
+  picture: string | null;
+  /** Who took it, when its licence asks for their name on it (0105). */
+  credit: string | null;
 }
 
 /** The film they are planning round, as the questions know it. */
@@ -102,7 +107,7 @@ export interface FilmPick {
   cinema: string | null;
   /** "19:00". */
   time: string;
-  venueId: string | null;
+  poster: string | null;
 }
 
 export interface Tries {
@@ -110,7 +115,7 @@ export interface Tries {
   /** How many there are altogether, for saying so; null when that is not known. */
   total: number | null;
   /** What the plan is being built round, the film, the event or the place they chose: it has its place already. */
-  picked: { name: string; sub: string; time: string | null; lat: number | null; lng: number | null; /** A place: which of the stops it is likely to be. */ role?: Role } | null;
+  picked: { name: string; where: string; time: string | null; picture: string | null; credit: string | null; /** A place: which of the stops it is likely to be. */ role?: Role } | null;
 }
 
 /** The stop a place of each kind is, when the plan is built round it. */
@@ -126,28 +131,44 @@ const KIND: Record<string, string> = {
   wellness: "Spa",
 };
 
-type VenueRow = { id: string; name: string; type: string; lat: number | null; lng: number | null; areas: { name: string } | null };
+type VenueRow = { id: string; name: string; type: string; lat: number | null; lng: number | null; image_url: string | null; image_credit: string | null; areas: { name: string } | null };
 type EventRow = {
   id: string;
   title: string;
   start_time: string | null;
-  venues: { name: string; lat: number | null; lng: number | null; areas?: { name: string; city: string | null } | null } | null;
+  image_url: string | null;
+  venues: { name: string; areas?: { name: string; city: string | null } | null } | null;
 };
 
 const NONE = { places: [] as TryPlace[], total: null };
 
-/** Up to sixty of the places in the areas they chose, near them, or across the city: about ten kilobytes. */
+const venueWhere = (type: string, area: string | null | undefined) => [KIND[type], area].filter(Boolean).join(" in ");
+const eventWhere = (e: EventRow) => [e.venues?.name, e.venues?.areas?.name].filter(Boolean).join(", ") || "Event";
+
+/** As the crow flies, from the middle of a city to what somebody would still call in it. */
+const IN_TOWN_KM = 20;
+
+/** A city's own places, without the ones an hour up the road that are filed under it: Aburi is, under Accra. */
+function inTown(rows: VenueRow[]): VenueRow[] {
+  const middle = (f: (r: VenueRow) => number | null) => rows.map((r) => Number(f(r))).sort((a, b) => a - b)[Math.floor(rows.length / 2)];
+  const lat = middle((r) => r.lat);
+  const lng = middle((r) => r.lng);
+  const near = rows.filter((r) => Math.hypot(Number(r.lat) - lat, Number(r.lng) - lng) * 111 < IN_TOWN_KM);
+  return near.length >= 10 ? near : rows;
+}
+
+/** Up to sixty of the places in the areas they chose, near them, or across the city, those with a photo first: about twenty kilobytes. */
 async function placesFor(inputs: PlanInputs): Promise<Pick<Tries, "places" | "total">> {
   const types = ["restaurant", "cafe", "dessert", "activity", "outdoor", ...(noBars(inputs) ? [] : ["lounge"]), ...(inputs.wellness ? ["wellness"] : [])];
   const read = () =>
     supabase
       .from("venues")
-      .select("id, name, type, lat, lng, areas!inner(name, city)", { count: "exact" })
+      .select("id, name, type, lat, lng, image_url, image_credit, areas!inner(name, city)", { count: "exact" })
       .eq("is_active", true)
       .in("type", types)
       .not("lat", "is", null)
       // Not the same sixty every time.
-      .order(Math.random() < 0.5 ? "id" : "name", { ascending: Math.random() < 0.5 })
+      .order("image_url", { ascending: Math.random() < 0.5, nullsFirst: false })
       .limit(60);
   const within = (at: { lat: number; lng: number }, km: number) =>
     read()
@@ -163,8 +184,9 @@ async function placesFor(inputs: PlanInputs): Promise<Pick<Tries, "places" | "to
       ? read().in("area_id", inputs.areaIds)
       : read().eq("areas.city", inputs.city || DEFAULT_CITY));
   if (error) return NONE;
-  // The one it is built round is on the screen already, standing still.
+  // The one it is built round is shown first, and once.
   let rows = ((data ?? []) as unknown as VenueRow[]).filter((r) => r.id !== inputs.venueId);
+  if (!picked && !inputs.near) rows = inTown(rows);
   // A small area: what is round it too, as the planner reaches past it.
   if (picked && rows.length > 0 && rows.length < 10) {
     const mid = (f: (r: VenueRow) => number | null) => rows.reduce((t, r) => t + Number(f(r) ?? 0), 0) / rows.length;
@@ -172,7 +194,7 @@ async function placesFor(inputs: PlanInputs): Promise<Pick<Tries, "places" | "to
     if (more.data && more.data.length > rows.length) rows = more.data as unknown as VenueRow[];
   }
   return {
-    places: rows.map((r) => ({ id: r.id, name: r.name, type: r.type, sub: [KIND[r.type], r.areas?.name].filter(Boolean).join(" · "), lat: r.lat, lng: r.lng })),
+    places: rows.map((r) => ({ id: r.id, name: withoutBranch(r.name, r.areas?.name), type: r.type, where: venueWhere(r.type, r.areas?.name), picture: r.image_url, credit: r.image_credit })),
     total: count ?? null,
   };
 }
@@ -181,7 +203,7 @@ async function placesFor(inputs: PlanInputs): Promise<Pick<Tries, "places" | "to
 async function eventsFor(inputs: PlanInputs): Promise<Pick<Tries, "places" | "total">> {
   const { data, error } = await supabase
     .from("events")
-    .select("id, title, start_time, venues(name, lat, lng, areas(name, city))")
+    .select("id, title, start_time, image_url, venues(name, areas(name, city))")
     .eq("is_active", true)
     .eq("event_date", inputs.date)
     .limit(60);
@@ -189,32 +211,102 @@ async function eventsFor(inputs: PlanInputs): Promise<Pick<Tries, "places" | "to
   const city = inputs.city || DEFAULT_CITY;
   const rows = ((data ?? []) as unknown as EventRow[]).filter((e) => (e.venues?.areas?.city || DEFAULT_CITY) === city);
   return {
-    places: rows.map((e) => ({ id: e.id, name: e.title, type: "event", sub: e.venues?.name ?? "Event", lat: e.venues?.lat ?? null, lng: e.venues?.lng ?? null })),
+    places: rows.map((e) => ({ id: e.id, name: e.title, type: "event", where: eventWhere(e), picture: e.image_url, credit: null })),
     total: rows.length,
   };
 }
 
 /** The film, the event or the place they are planning round, and where it is. */
 async function pickedFor(inputs: PlanInputs, film: FilmPick | null): Promise<Tries["picked"]> {
-  if (film) {
-    const at = film.venueId ? (await supabase.from("venues").select("lat, lng").eq("id", film.venueId).maybeSingle()).data : null;
-    return { name: film.title, sub: ["Film", film.cinema].filter(Boolean).join(" · "), time: film.time, lat: at?.lat ?? null, lng: at?.lng ?? null };
-  }
+  if (film) return { name: film.title, where: film.cinema ? `Silverbird, ${film.cinema}` : "At the cinema", time: film.time, picture: film.poster, credit: null };
   if (!inputs.eventId && inputs.venueId) {
-    const p = await fetchRoundPlace(inputs.venueId);
-    return p ? { name: p.name, sub: [KIND[p.type], p.area].filter(Boolean).join(" · "), time: null, lat: p.lat, lng: p.lng, role: ROLE_OF[p.type] ?? "activity" } : null;
+    const [p, credit] = await Promise.all([fetchRoundPlace(inputs.venueId), fetchPhotoCredit(inputs.venueId)]);
+    return p ? { name: withoutBranch(p.name, p.area), where: venueWhere(p.type, p.area), time: null, picture: p.photo, credit, role: ROLE_OF[p.type] ?? "activity" } : null;
   }
   if (!inputs.eventId) return null;
-  const { data } = await supabase.from("events").select("id, title, start_time, venues(name, lat, lng)").eq("id", inputs.eventId).maybeSingle();
+  const { data } = await supabase.from("events").select("id, title, start_time, image_url, venues(name, areas(name, city))").eq("id", inputs.eventId).maybeSingle();
   const e = data as unknown as EventRow | null;
-  return e ? { name: e.title, sub: e.venues?.name ?? "Event", time: e.start_time, lat: e.venues?.lat ?? null, lng: e.venues?.lng ?? null } : null;
+  return e ? { name: e.title, where: eventWhere(e), time: e.start_time, picture: e.image_url, credit: null } : null;
 }
 
-/** Everything the building screen shows. Never throws: what could not be read is simply not there. */
+/** Everything that goes by. Never throws: what could not be read is simply not there. */
 export async function fetchTries(inputs: PlanInputs, film: FilmPick | null): Promise<Tries> {
   const [found, picked] = await Promise.all([
     (inputs.eventNight ? eventsFor(inputs) : placesFor(inputs)).catch(() => NONE),
     pickedFor(inputs, film).catch(() => null),
   ]);
   return { ...found, picked };
+}
+
+/* ── The order they go by in ──────────────────────────────────────────── */
+
+/** One of them, and which stop of the plan it is being tried for. */
+export interface Tried {
+  id: string;
+  /** The stop, from one. */
+  n: number;
+  /** "Somewhere to eat", or when what they chose starts. */
+  says: string;
+  name: string;
+  where: string;
+  picture: string | null;
+  /** An event's or a film's picture is its poster, so it is shown whole. */
+  poster: boolean;
+  credit: string | null;
+}
+
+const minutesOf = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+/** More than is ever waited for: a minute's worth. After that they come round again. */
+const MOST = 26;
+
+/**
+ * What they chose first, in its own place in the plan, and then for each of the other stops in turn somewhere that
+ * could be it: one with a photo while there are any of its kind, then one without. `where` is said of a stop nothing
+ * could be read for.
+ */
+export function dealt(inputs: PlanInputs, tries: Tries, where: string): Tried[] {
+  const { picked } = tries;
+  const out: Tried[] = [];
+  let stops = rolesFor(inputs).map((role, i) => ({ role, n: i + 1 }));
+  if (picked) {
+    const roles = stops.map((s) => s.role);
+    // A place they chose is the stop of its own kind, or the last that is not the meal. A film or an event is first when the outing starts with it, and second when there is time for something before it.
+    const own = picked.role
+      ? [roles.indexOf(picked.role), roles.reduce((last, r, i) => (r === "meal" ? last : i), -1), 0].find((i) => i >= 0)!
+      : Math.min(stops.length - 1, !picked.time || minutesOf(picked.time) - minutesOf(inputs.startTime) < 60 ? 0 : 1);
+    out.push({ id: "picked", n: own + 1, says: picked.time ? clockSays(time12(picked.time.slice(0, 5))) : "Your choice", name: picked.name, where: picked.where, picture: picked.picture, poster: !picked.role, credit: picked.credit });
+    stops = stops.filter((_, i) => i !== own);
+  }
+  const left = [...tries.places].sort(() => Math.random() - 0.5);
+  const take = (want: (p: TryPlace) => unknown): TryPlace | null => {
+    const i = left.findIndex(want);
+    return i < 0 ? null : left.splice(i, 1)[0];
+  };
+  for (let k = 0; stops.length && out.length < MOST; k++) {
+    const { role, n } = stops[k % stops.length];
+    const its = (p: TryPlace) => ROLE_TYPES[role].includes(p.type);
+    // None of its kind left: others fill in, as they may in the plan, each called what it is. A spa is only ever a spa.
+    const p = take((x) => its(x) && x.picture) ?? take(its) ?? (role === "spa" && left.length ? null : (take((x) => x.picture) ?? take(() => true)));
+    if (!p) {
+      if (role === "spa" && left.length && stops.length > 1) continue;
+      break;
+    }
+    out.push({ id: p.id, n, says: ROLE_SAYS[its(p) ? role : (ROLE_OF[p.type] ?? "activity")][0], name: p.name, where: p.where, picture: p.picture, poster: p.type === "event", credit: p.credit });
+  }
+  if (out.length > (picked ? 1 : 0) || !stops.length) return out;
+  // Nothing could be read: what each stop is for, and nothing that is not so.
+  const most = Math.max(...stops.map((s) => ROLE_SAYS[s.role].length));
+  for (let j = 0; j < most; j++) for (const { role, n } of stops) if (ROLE_SAYS[role][j]) out.push({ id: `${n}-${j}`, n, says: "", name: ROLE_SAYS[role][j], where, picture: null, poster: false, credit: null });
+  return out;
+}
+
+/** What is written large and faint behind it: the kinds of thing they asked for, and where. */
+export function faintWords(inputs: PlanInputs, tries: Tries | null): string[] {
+  const names = [...new Set((tries?.places ?? []).map((p) => p.name))].slice(0, 16);
+  const KINDS: Record<Role, string> = { meal: "Food", cafe: "Coffee", dessert: "Dessert", lounge: "Drinks", activity: "Fun", spa: "Spa", event: "Events" };
+  const words = names.length >= 5 ? names : [...new Set([...(inputs.surpriseMe ? [] : inputs.areaNames.slice(0, 4)), inputs.city || DEFAULT_CITY, ...rolesFor(inputs).map((r) => KINDS[r]), ...inputs.vibes])];
+  // Three words on lines that each begin three along would all begin the same.
+  while (words.length < 4) words.push(...words.slice(0, 1), "Duro!");
+  if (words.length % 3 === 0) words.pop();
+  return words;
 }

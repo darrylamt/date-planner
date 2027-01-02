@@ -14,25 +14,21 @@ import Animated, {
   type WithTimingConfig,
 } from "react-native-reanimated";
 import Svg, { Circle, Defs, Pattern, Rect } from "react-native-svg";
-import { Symbol } from "../Symbol";
 import { GUTTER } from "../../theme";
 import { useLook } from "../../lib/appearance";
 import { KENTE } from "../../lib/looks";
-import { ROLE_SAYS, ROLE_TYPES, type Role, type Tries } from "../../lib/tries";
+import type { BuildStep } from "../../lib/whileBuilding";
 import { Body, Display } from "../look";
 import { Streets } from "./DrawnRouteMap";
 
 /*
- * The plan being built (owner, 27 Dec 2026: "redesign the loader when a plan is being built").
+ * A trip being built (TripBuilding.tsx), from 27 Dec 2026: the map searches, a ring going out over it and lighting up
+ * the places on it, and its rows roll through what they could be. The words that roll and the arc that turns are a
+ * plan's too (plan/PlanBuilding.tsx), which had the rest of this until it got its own on 2 Jan 2027.
  *
- * It is the finished plan's own screen, not a page in front of it. The map searches: a ring goes out over real places
- * in their area and lights them up. Each stop's pin tries one place after another, its line following, while its row
- * rolls through the same names. When the plan arrives the pins go to the real stops, the rows fill with colour one by
- * one, and it is the plan (PlanReveal.tsx).
- *
- * Every movement here is a transform, an opacity or a height through Reanimated, the way the ring and the snow already
- * play on the owner's phone, and none of it rests under Reduce Motion: like the system's own spinner, the movement is
- * what says something is happening (3 Nov 2026).
+ * Every movement here is a transform or an opacity through Reanimated, the way the snow already played on the owner's
+ * phone, and none of it rests under Reduce Motion: like the system's own spinner, the movement is what says something
+ * is happening (3 Nov 2026).
  */
 
 export type Pt = { x: number; y: number };
@@ -44,26 +40,6 @@ const glide = (to: number, duration: number, easing: WithTimingConfig["easing"] 
   withTiming(to, { duration, easing, reduceMotion: NEVER });
 
 /* ── Small movements ──────────────────────────────────────────────────── */
-
-/** Its content, at a height that glides when the content changes, so what sits under it moves down rather than jumps. */
-export function Ease({ children }: { children: ReactNode }) {
-  const tall = useSharedValue(-1);
-  const known = useRef(false);
-  const style = useAnimatedStyle(() => (tall.value < 0 ? {} : { height: tall.value }));
-  return (
-    <Animated.View style={[{ overflow: "hidden" }, style]}>
-      <View
-        onLayout={(e) => {
-          const h = e.nativeEvent.layout.height;
-          tall.value = known.current ? glide(h, 280, OUT) : h;
-          known.current = true;
-        }}
-      >
-        {children}
-      </View>
-    </Animated.View>
-  );
-}
 
 /** Comes up into its place, once. */
 export function Rise({ children, delay = 0, style }: { children: ReactNode; delay?: number; style?: StyleProp<ViewStyle> }) {
@@ -278,10 +254,7 @@ function Runner({ a, b, ink }: { a: PinNumbers; b: PinNumbers; ink: string }) {
   );
 }
 
-/**
- * The map while the plan is built. It lies over the finished plan's map, on the same streets, and `leaving` lets that
- * one through. Pins stand at `targets`; a new spot for one makes it hop there.
- */
+/** The map while it is built. Pins stand at `targets`; a new spot for one makes it hop there. */
 export function TryMap({
   width,
   height,
@@ -292,7 +265,6 @@ export function TryMap({
   tones,
   names,
   running = false,
-  leaving = false,
 }: {
   width: number;
   height: number;
@@ -307,7 +279,6 @@ export function TryMap({
   /** What to call pins that stay where they are (a trip's two ends). */
   names?: string[];
   running?: boolean;
-  leaving?: boolean;
 }) {
   const look = useLook();
   const { text } = useRoom();
@@ -319,12 +290,6 @@ export function TryMap({
     clock.value = withTiming(TURNS, { duration: TURNS * TURN_MS, easing: Easing.linear, reduceMotion: NEVER });
     return () => cancelAnimation(clock);
   }, [clock]);
-
-  const gone = useSharedValue(0);
-  useEffect(() => {
-    if (leaving) gone.value = glide(1, 420);
-  }, [leaving, gone]);
-  const cover = useAnimatedStyle(() => ({ opacity: 1 - gone.value }));
 
   // How far out the ring goes: past the furthest place.
   const reach = useMemo(() => Math.max(150, ...dots.map((d) => Math.hypot(d.x - from.x, d.y - from.y) + 16)), [dots, from]);
@@ -355,12 +320,7 @@ export function TryMap({
 
   const shown = Math.min(pins.length, targets.length);
   return (
-    <Animated.View
-      pointerEvents="none"
-      accessibilityElementsHidden
-      importantForAccessibility="no-hide-descendants"
-      style={[StyleSheet.absoluteFill, { overflow: "hidden", backgroundColor: look.colors.background }, cover]}
-    >
+    <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[StyleSheet.absoluteFill, { overflow: "hidden", backgroundColor: look.colors.background }]}>
       <View style={[StyleSheet.absoluteFill, { backgroundColor: look.id === "daylight" ? "#F3F4F6" : look.tile }]} />
       <View style={{ position: "absolute", left: 0, top, width, height }}>
         <Svg width={width} height={height} style={{ position: "absolute" }}>
@@ -394,7 +354,7 @@ export function TryMap({
           );
         })}
       </View>
-    </Animated.View>
+    </View>
   );
 }
 
@@ -405,14 +365,6 @@ export interface Option {
   name: string;
   sub: string;
   at: Pt | null;
-}
-
-/** What a stop says once it is settled. */
-export interface Face {
-  time: string;
-  name: string;
-  sub: string;
-  cost: string | null;
 }
 
 /** How long a place stays before one of the rows moves on: longer when there are fewer rows to watch. */
@@ -457,93 +409,16 @@ export function useTrying(rows: Option[][], on: boolean): number[] {
   return at;
 }
 
-/**
- * Fits places to the panel at one scale, so an area keeps its real shape. The odd one far off is left out rather than
- * squashing the rest into a corner; `on` says where anywhere else would be. Null with too few to make a map of.
- */
-export function fitPlaces<T extends { lat: number | null; lng: number | null }>(list: T[], w: number, h: number): { spots: (Pt & { place: T })[]; on: (p: { lat: number; lng: number }) => Pt } | null {
-  const known = list.filter((p) => p.lat != null && p.lng != null);
-  if (known.length < 4) return null;
-  const spread = (f: (p: T) => number) => {
-    const s = known.map(f).sort((a, b) => a - b);
-    const at = (q: number) => s[Math.round(q * (s.length - 1))];
-    return { mid: (at(0.05) + at(0.95)) / 2, span: Math.max(at(0.95) - at(0.05), 0.004) };
-  };
-  const lat = spread((p) => Number(p.lat));
-  const lng = spread((p) => Number(p.lng));
-  // One each, never `const [a, b] = [36, 40]`: the release build folds `a * 2` of that to 0 / 0 (27 Dec 2026).
-  const padX = 36;
-  const padTop = 40;
-  const padBottom = 30;
-  const scale = Math.min((w - padX * 2) / lng.span, (h - padTop - padBottom) / lat.span);
-  const on = (p: { lat: number; lng: number }): Pt => ({ x: w / 2 + (p.lng - lng.mid) * scale, y: (h + padTop - padBottom) / 2 - (p.lat - lat.mid) * scale });
-  const spots = known
-    .map((place) => ({ place, ...on({ lat: Number(place.lat), lng: Number(place.lng) }) }))
-    .filter((p) => p.x > 18 && p.x < w - 18 && p.y > 22 && p.y < h - 18);
-  return { spots, on };
-}
-
-/** Spots that only look like places, for a phone that could not read the real ones: a sunflower's seeds, spread out. */
-function madeUp(w: number, h: number): Pt[] {
-  return Array.from({ length: 20 }, (_, i) => {
-    const r = Math.sqrt((i + 0.6) / 20);
-    const a = i * 2.39996;
-    return { x: w / 2 + Math.cos(a) * r * (w / 2 - 40), y: h / 2 + 6 + Math.sin(a) * r * (h / 2 - 34) };
-  });
-}
-
-/**
- * What each row may roll through, the map's dots, and where the film or event they picked is. Null tries are still
- * being read: each row then says only what it is for. Two rows of one kind never share a name.
- */
-export function layOut(roles: Role[], tries: Tries | null, where: string, w: number, h: number): { rows: Option[][]; dots: Pt[]; pickedAt: Pt | null } {
-  const opening = roles.map((r): Option => ({ id: r, name: ROLE_SAYS[r][0], sub: where, at: null }));
-  if (!tries) return { rows: opening.map((o) => [o]), dots: [], pickedAt: null };
-
-  const { picked } = tries;
-  const map = fitPlaces(tries.places, w, h);
-  const spots = map ? map.spots.sort(() => Math.random() - 0.5) : [];
-  if (!map || spots.length < 4) {
-    const seeds = madeUp(w, h);
-    return {
-      rows: roles.map((r, i) => [opening[i], ...ROLE_SAYS[r].slice(1).map((name, k): Option => ({ id: `${r}${k}`, name, sub: where, at: seeds[(i * 7 + k * 3) % seeds.length] }))]),
-      dots: seeds,
-      pickedAt: picked ? seeds[0] : null,
-    };
-  }
-
-  // What they picked always has its pin: at the edge, on its side of the map, when it is further off than the rest.
-  const its = picked?.lat != null && picked.lng != null ? map.on({ lat: Number(picked.lat), lng: Number(picked.lng) }) : null;
-  const pickedAt = its ? { x: Math.min(w - 30, Math.max(30, its.x)), y: Math.min(h - 28, Math.max(34, its.y)) } : null;
-
-  const used = new Set<string>();
-  const rows = roles.map((r, i) => {
-    const same = roles.map((x, j) => (x === r ? j : -1)).filter((j) => j >= 0);
-    const mine = spots.filter((s) => ROLE_TYPES[r].includes(s.place.type)).filter((_, k) => k % same.length === same.indexOf(i));
-    return mine.slice(0, 14);
-  });
-  rows.forEach((r) => r.forEach((s) => used.add(s.place.id)));
-  return {
-    rows: rows.map((mine, i) => {
-      // Too few of its kind here: others fill in, as they may in the plan. A spa is only ever a spa.
-      const extra = mine.length < 3 && roles[i] !== "spa" ? spots.filter((s) => !used.has(s.place.id)).slice(i * 5, i * 5 + 5) : [];
-      return [opening[i], ...[...mine, ...extra].map((s): Option => ({ id: s.place.id, name: s.place.name, sub: s.place.sub, at: { x: s.x, y: s.y } }))];
-    }),
-    dots: [...rows.flat(), ...spots.filter((s) => !used.has(s.place.id))].slice(0, 30).map(({ x, y }) => ({ x, y })),
-    pickedAt,
-  };
-}
-
 /* ── The rows ─────────────────────────────────────────────────────────── */
 
-/** The name and the line under it, as the finished plan writes them. */
-function Words({ name, sub, color, lines = 1 }: { name: string; sub: string; color?: string; lines?: number }) {
+/** The name and the line under it. */
+function Words({ name, sub }: { name: string; sub: string }) {
   return (
     <>
-      <Display size={18} weight="700" color={color} numberOfLines={lines}>
+      <Display size={18} weight="700" numberOfLines={1}>
         {name}
       </Display>
-      <Body size={13} weight="500" color={color} tone="secondary" style={color ? { opacity: 0.85 } : undefined} numberOfLines={1}>
+      <Body size={13} weight="500" tone="secondary" numberOfLines={1}>
         {sub || " "}
       </Body>
     </>
@@ -551,88 +426,22 @@ function Words({ name, sub, color, lines = 1 }: { name: string; sub: string; col
 }
 
 /**
- * What there is room for, with the phone's own text setting: `big` is how much it enlarges a heading (never more than a
- * quarter) and `text` everything else. A time gets a column that holds "12:00pm" on one line in every look: at 74, half
- * the day's times broke in two (measured 27 Dec 2026). `letters` is how many fit beside the turning arc.
+ * What there is room for, with the phone's own text setting, which enlarges a heading by a quarter at most. `letters` is
+ * how many fit beside the turning arc.
  */
 export function useRoom() {
   const { width, height, fontScale } = useWindowDimensions();
   const text = Math.max(1, fontScale || 1);
-  const big = Math.min(1.25, text);
-  return { width, height, big, text, timeW: Math.round(86 * big), narrow: width / text < 380, letters: Math.floor((width - GUTTER * 2 - 30) / (7.2 * text)) };
+  return { width, height, text, timeW: Math.round(86 * Math.min(1.25, text)), letters: Math.floor((width - GUTTER * 2 - 30) / (7.2 * text)) };
 }
 
-/** The first of these that fits on the line; the last when none does. */
-export const fits = (letters: number, ...says: string[]) => says.find((s) => s.length <= letters) ?? says[says.length - 1];
-
-/** How a stop's block is laid out, here and in the finished plan. */
-export const BLOCK: ViewStyle = { paddingVertical: 14, paddingHorizontal: 16, flexDirection: "row", gap: 10, alignItems: "center" };
-
-/** What a settled stop says. The finished plan uses it too, so nothing shifts when one becomes the other. */
-export function StopFace({ face, color }: { face: Face; color: string }) {
-  const { timeW, narrow } = useRoom();
-  const cost = face.cost ? (
-    <Body size={13} weight="700" color={color}>
-      {face.cost}
-    </Body>
-  ) : null;
-  return (
-    <>
-      <View style={{ width: timeW }}>
-        <Display size={20} weight="800" color={color}>
-          {face.time}
-        </Display>
-        {/* On a narrow phone the price goes under the time, so the name has the rest of the line. */}
-        {narrow ? cost : null}
-      </View>
-      <View style={{ flex: 1 }}>
-        <Words name={face.name} sub={face.sub} color={color} lines={2} />
-      </View>
-      {narrow ? null : cost}
-    </>
-  );
-}
-
-/**
- * One stop. While it is being tried it is a plain tile with its pin's number, the name rolling in step with the pin on
- * the map. Settled, its colour runs across it, over the last place it tried, and it says what the plan says, in the
- * same place and size as the finished plan's own block.
- */
-export function BuildingStop({ n, tone, option, face, mark }: { n: number; tone: Tone; option: Option; face: Face | null; mark?: ReactNode }) {
+/** One row: what it stands for on the left, and what it could be rolling by. */
+export function BuildingStop({ option, mark }: { option: Option; mark: ReactNode }) {
   const look = useLook();
-  const { width, timeW } = useRoom();
-  const run = useSharedValue(0);
-  const settled = Boolean(face);
-  // Settled from the start: a film or an event they picked, which never tried anywhere.
-  const [given] = useState(settled);
-  useEffect(() => {
-    run.value = glide(settled ? 1 : 0, 380, OUT);
-  }, [settled, run]);
-  const colour = useAnimatedStyle(() => ({ transform: [{ translateX: (run.value - 1) * width }] }), [width]);
-  const edge = useAnimatedStyle(() => ({ opacity: 1 - run.value }));
-
-  const trying = (
-    <View style={BLOCK}>
-      <View style={{ width: timeW }}>
-        {mark ?? (
-          <View
-            style={{
-              width: 28,
-              height: 28,
-              borderRadius: 14,
-              backgroundColor: tone.bg,
-              alignItems: "center",
-              justifyContent: "center",
-              borderWidth: look.id === "daylight" && tone.bg === look.third ? 1 : 0,
-              borderColor: look.colors.borderStrong,
-            }}
-          >
-            <Body size={13} weight="700" color={tone.fg}>
-              {String(n)}
-            </Body>
-          </View>
-        )}
-      </View>
+  const { timeW } = useRoom();
+  return (
+    <View style={{ borderRadius: 24, overflow: "hidden", backgroundColor: look.tile, borderWidth: 1, borderColor: look.tileEdge, paddingVertical: 13, paddingHorizontal: 15, flexDirection: "row", gap: 10, alignItems: "center" }}>
+      <View style={{ width: timeW }}>{mark}</View>
       <View style={{ flex: 1 }}>
         <Roller show={option.id} size={<Words name="Osu" sub="Osu" />}>
           <Words name={option.name} sub={option.sub} />
@@ -640,53 +449,12 @@ export function BuildingStop({ n, tone, option, face, mark }: { n: number; tone:
       </View>
     </View>
   );
-
-  return (
-    <View style={{ borderRadius: 24, overflow: "hidden", backgroundColor: look.tile }}>
-      {face && !given ? <View style={{ position: "absolute", left: 0, right: 0, top: 0 }}>{trying}</View> : null}
-      <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: tone.bg }, colour]} />
-      <Animated.View style={[StyleSheet.absoluteFill, { borderRadius: 24, borderWidth: 1, borderColor: look.tileEdge }, edge]} />
-      <Ease>
-        {face ? (
-          <Rise key={`${face.time}${face.name}`} delay={90} style={BLOCK}>
-            <StopFace face={face} color={tone.fg} />
-          </Rise>
-        ) : (
-          trying
-        )}
-      </Ease>
-    </View>
-  );
-}
-
-/** The ride between two stops: a blank until both ends of it are settled. */
-export function BuildingHop({ says }: { says: string | null }) {
-  const look = useLook();
-  return (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingLeft: 16 }}>
-      <Symbol name="car.fill" size={13} color={says ? look.colors.textSecondary : look.tileEdge} />
-      {says ? (
-        <Rise>
-          <Body size={12} weight="600" tone="secondary">
-            {says}
-          </Body>
-        </Rise>
-      ) : (
-        <View style={{ justifyContent: "center" }}>
-          <Body size={12} weight="600" style={{ opacity: 0 }}>
-            Osu
-          </Body>
-          <View style={{ position: "absolute", width: 96, height: 6, borderRadius: 3, backgroundColor: look.tileEdge }} />
-        </View>
-      )}
-    </View>
-  );
 }
 
 /* ── What it is doing, and how far along ──────────────────────────────── */
 
 /** A small turning arc. */
-function Turning({ size = 20 }: { size?: number }) {
+export function Turning({ size = 20 }: { size?: number }) {
   const look = useLook();
   const v = useSharedValue(0);
   useEffect(() => {
@@ -706,28 +474,17 @@ function Turning({ size = 20 }: { size?: number }) {
   );
 }
 
-/**
- * How far along, in the questions' own woven stripes. An estimate from how long plans take (half the stops are chosen
- * by about ten seconds, the rest of the work takes five to ten more): it slows as it goes and never fills until the
- * plan is here.
- */
-function BuildProgress({ usual, done }: { usual: number; done: boolean }) {
+/** How far along, in the questions' own woven stripes. An estimate from how long it usually takes: it slows as it goes, and never fills. */
+function BuildProgress({ usual }: { usual: number }) {
   const look = useLook();
   const { width } = useWindowDimensions();
   const long = width - GUTTER * 2;
   const secs = useSharedValue(0);
-  const end = useSharedValue(0);
   useEffect(() => {
     secs.value = withTiming(120, { duration: 120_000, easing: Easing.linear, reduceMotion: NEVER });
     return () => cancelAnimation(secs);
   }, [secs]);
-  useEffect(() => {
-    if (done) end.value = glide(1, 240, OUT);
-  }, [done, end]);
-  const style = useAnimatedStyle(() => {
-    const p = 0.95 * (1 - Math.exp((-1.6 * secs.value) / usual));
-    return { transform: [{ translateX: (p + (1 - p) * end.value - 1) * long }] };
-  }, [long, usual]);
+  const style = useAnimatedStyle(() => ({ transform: [{ translateX: (0.95 * (1 - Math.exp((-1.6 * secs.value) / usual)) - 1) * long }] }), [long, usual]);
   return (
     <View style={{ height: 8, borderRadius: 4, backgroundColor: look.tile, overflow: "hidden" }}>
       <Animated.View style={[{ width: long, height: 8, borderRadius: 4, overflow: "hidden", backgroundColor: look.colors.accent }, style]}>
@@ -748,11 +505,8 @@ function BuildProgress({ usual, done }: { usual: number; done: boolean }) {
   );
 }
 
-/** What the planner does, in its own order, and how many seconds in it is usually doing it. */
-export type BuildStep = { at: number; say: string };
-
-/** The bar at the bottom while it is built: what is being done, and how far along. As tall as the buttons that replace it. */
-export function BuildStatus({ steps, usual, done, label }: { steps: BuildStep[]; usual: number; done: boolean; label: string }) {
+/** The bar at the bottom while it is built: what is being done, and how far along. */
+export function BuildStatus({ steps, usual, label }: { steps: BuildStep[]; usual: number; label: string }) {
   const [now, setNow] = useState(0);
   const count = steps.length;
   const times = steps.map((s) => s.at).join();
@@ -780,7 +534,7 @@ export function BuildStatus({ steps, usual, done, label }: { steps: BuildStep[];
           </Roller>
         </View>
       </View>
-      <BuildProgress usual={usual} done={done} />
+      <BuildProgress usual={usual} />
     </View>
   );
 }

@@ -295,8 +295,9 @@ function RootShell() {
           <Stack.Screen name="profile" options={{ title: "Settings", headerShown: false }} />
           {/* Its photo goes to the top of the screen, and it draws a header of its own once that has gone by. */}
           <Stack.Screen name="venue/[id]" options={{ title: "", headerShown: false }} />
-          <Stack.Screen name="event/[id]" options={{ title: "" }} />
-          <Stack.Screen name="film/[slug]" options={{ title: "" }} />
+          {/* Their own headers too. Their days are dragged sideways, which iOS 26 takes for going back wherever it starts: here, only from the edge. */}
+          <Stack.Screen name="event/[id]" options={{ title: "", headerShown: false, fullScreenGestureEnabled: false }} />
+          <Stack.Screen name="film/[slug]" options={{ title: "", headerShown: false, fullScreenGestureEnabled: false }} />
           <Stack.Screen name="events" options={{ title: "What's on" }} />
           {/* A long list Durobot gave, whole: it writes the days it covers as its title. */}
           <Stack.Screen name="listed" options={{ title: "" }} />

@@ -12,9 +12,9 @@ import { supabase } from "./supabase";
  * to a question they have no reason to answer yet, and the decision is final
  * until they go and find it in Settings.
  *
- * So the ask is deferred to the moment it explains itself: somebody has just
- * saved a plan for a date in the future, and a reminder the night before is
- * obviously for them. That is the only place this is called from.
+ * So the ask is deferred to a moment that explains itself: somebody has just
+ * saved a plan for a date in the future, or starred something with a date, and
+ * a reminder before it is obviously for them.
  *
  * ── and why the module is optional ──────────────────────────────────────
  * expo-notifications is native, and native code does not ship over the air. A

@@ -70,21 +70,23 @@ function hoursOf(venue: VenueDetail, weekday: number): { today: string; week: { 
   return today ? { today: today === "Closed" ? "Closed today" : `Today ${today}`, week: lines } : null;
 }
 
-function Fact({ icon, title, sub, more }: { icon: SymbolViewProps["name"]; title: string; sub?: string | null; /** What it opens to. */ more?: ReactNode }) {
+/** One line of it. On an event's page and a film's too. */
+export function Fact({ icon, title, sub, more, onPress, first = false }: { icon: SymbolViewProps["name"]; title: string; sub?: string | null; /** What it opens to. */ more?: ReactNode; /** For one that goes somewhere. */ onPress?: () => void; /** Under something with a line of its own. */ first?: boolean }) {
   const look = useLook();
   const c = look.colors;
   const [open, setOpen] = useState(false);
   return (
     <Pressable
-      accessibilityRole={more ? "button" : undefined}
+      accessibilityRole={more || onPress ? "button" : undefined}
       accessibilityState={more ? { expanded: open } : undefined}
-      disabled={!more}
+      disabled={!more && !onPress}
       onPress={() => {
         void Haptics.selectionAsync();
+        if (onPress) return onPress();
         LayoutAnimation.configureNext(LayoutAnimation.create(220, "easeInEaseOut", "opacity"));
         setOpen(!open);
       }}
-      style={{ borderTopWidth: HAIRLINE, borderTopColor: c.border, paddingVertical: 14 }}
+      style={{ borderTopWidth: first ? 0 : HAIRLINE, borderTopColor: c.border, paddingVertical: 14 }}
     >
       <View style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
         <Symbol name={icon} size={20} color={c.accent} />
@@ -98,7 +100,7 @@ function Fact({ icon, title, sub, more }: { icon: SymbolViewProps["name"]; title
             </Body>
           ) : null}
         </View>
-        {more ? <Symbol name={open ? "chevron.up" : "chevron.down"} size={13} weight="semibold" color={c.textTertiary} /> : null}
+        {more || onPress ? <Symbol name={onPress ? "chevron.right" : open ? "chevron.up" : "chevron.down"} size={13} weight="semibold" color={c.textTertiary} /> : null}
       </View>
       {open ? <View style={{ paddingLeft: 34, paddingTop: 8 }}>{more}</View> : null}
     </Pressable>

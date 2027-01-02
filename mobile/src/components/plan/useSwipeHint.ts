@@ -38,7 +38,8 @@ export function useSwipeHint({ on, ready }: { /** There is something to swipe to
   const [needed, setNeeded] = useState<boolean | null>(swipes === null ? null : swipes < ENOUGH);
   const [quiet, setQuiet] = useState(false);
   const counted = useRef(false);
-  const since = useRef(Date.now());
+  // When there was first something to swipe to and nothing in the way of it.
+  const since = useRef<number | null>(null);
 
   useEffect(() => {
     if (swipes !== null) return;
@@ -53,6 +54,7 @@ export function useSwipeHint({ on, ready }: { /** There is something to swipe to
   }, []);
 
   useEffect(() => {
+    if (on) since.current ??= Date.now();
     if (!on || !needed || quiet) return;
     const look = () => {
       peek.value = withSequence(
@@ -61,7 +63,7 @@ export function useSwipeHint({ on, ready }: { /** There is something to swipe to
         withDelay(190, withTiming(0, { duration: 620, easing: Easing.inOut(Easing.cubic), reduceMotion: ReduceMotion.Never }), ReduceMotion.Never)
       );
     };
-    const gone = Date.now() - since.current;
+    const gone = Date.now() - since.current!;
     const first = Math.max(200, (ready ? FIRST : AT_LATEST) - gone);
     const a = setTimeout(look, first);
     const b = setTimeout(look, first + AGAIN);

@@ -41,17 +41,26 @@ export const TIGHT = 0.035;
 export function letter(ch: string, look: LookId): number {
   const code = ch.codePointAt(0)!;
   if (code >= 32 && code <= 126) return LETTERS[look][code - 32];
+  // "Hot Yoga" has a flame after it. What joins two of them or colours one takes no room.
+  if (code >= 0x1f000 || (code >= 0x2600 && code <= 0x27bf)) return 1250;
+  if (code === 0xfe0f || code === 0x200d) return 0;
   for (const set in OTHERS[look]) if (set.includes(ch)) return OTHERS[look][set];
-  // Chinese and Japanese are as wide as they are tall. One place has its name in them.
-  return code >= 0x2e80 ? 1000 : 640;
+  // Chinese and Japanese are as wide as they are tall. One place has its name in them. The long dash, in an event's name, is too.
+  return code >= 0x2e80 || ch === "—" ? 1000 : 640;
 }
 
 /** How wide a line is, at a size of one. */
 const wide = (line: string, look: LookId) => [...line].reduce((sum, ch) => sum + letter(ch, look) / 1000 - TIGHT, 0);
 
+/** The largest size, up to `most`, at which no word of it has to be broken in two. For a small card, where the lines fall as they may. */
+export function wordSize(text: string, look: LookId, width: number, most: number): number {
+  const widest = Math.max(...text.split(/\s+/).map((word) => wide(word, look) + word.length * TIGHT));
+  return Math.floor(Math.min(most, (width * 0.97) / Math.max(widest, 0.1)) * 2) / 2;
+}
+
 const JOINS = /^(&|\+|and|x)$/i;
 const SMALL = /^(the|a|an|of|by|at|in|on|de|du|la|le|el)$/i;
-const DASH = /^[-–|•]$/;
+const DASH = /^[-–—|•:]$/;
 
 /** How well a name reads broken like this: 1 when nothing hangs at the end of a line, and less for each that does. */
 function reads(lines: string[]): number {
@@ -96,7 +105,7 @@ export function fitName(name: string, look: LookId, width: number, most: number)
       if (lines.length === 2 && to < parts.length) continue;
       // "Noble House -" is "Noble House" when what follows is on the next line.
       const line = parts.slice(from, to).join("").trim();
-      breaks(to, [...lines, to < parts.length ? line.replace(/\s+[-–|•]$/, "") : line]);
+      breaks(to, [...lines, to < parts.length ? line.replace(/\s+[-–—|•]$/, "") : line]);
     }
   };
   breaks(0, []);

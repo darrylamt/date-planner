@@ -104,13 +104,18 @@ function Label({ i, at, size, text, on, off }: { i: number; at: SharedValue<numb
   );
 }
 
-/** What is always at the foot: send it, as a surprise, and by mail. */
+/**
+ * What is always at the foot: send it, as a surprise, and by mail. A plan just
+ * made is saved first (2 Jan 2027, when the page before it that did that came
+ * out): saving is the one big button until it is done, and sending is beside it.
+ */
 export function PlanFoot({
   bottom,
   title,
   sub,
   saving,
   surprise,
+  onSave,
   onSend,
   onSurprise,
   onMail,
@@ -122,24 +127,27 @@ export function PlanFoot({
   saving: boolean;
   /** Null when there is nobody signed in to have it. */
   surprise: boolean | null;
+  /** Given while it is not saved yet. */
+  onSave: (() => void) | null;
   onSend: () => void;
   onSurprise: () => void;
   onMail: () => void;
 }) {
   const look = useLook();
   const c = look.colors;
+  const main = onSave ? { icon: "bookmark" as const, title: "Save plan", sub: null, onPress: onSave } : { icon: "square.and.arrow.up" as const, title, sub, onPress: onSend };
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingTop: 9, paddingHorizontal: EDGE, paddingBottom: bottom, backgroundColor: c.background }}>
       <View style={{ flex: 1 }}>
         <PressScale
           to={0.97}
           accessibilityRole="button"
-          accessibilityLabel={`${title}. ${sub}.`}
+          accessibilityLabel={main.sub ? `${main.title}. ${main.sub}.` : main.title}
           accessibilityState={{ busy: saving, disabled: saving }}
           disabled={saving}
           onPress={() => {
             void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-            onSend();
+            main.onPress();
           }}
           style={{ height: BUTTON, borderRadius: BUTTON / 2, backgroundColor: look.primary, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 11, paddingHorizontal: 12 }}
         >
@@ -147,20 +155,23 @@ export function PlanFoot({
             <ActivityIndicator color={look.onPrimary} />
           ) : (
             <>
-              <Symbol name="square.and.arrow.up" size={19} weight="semibold" color={look.onPrimary} />
+              <Symbol name={main.icon} size={19} weight="semibold" color={look.onPrimary} />
               <View style={{ flexShrink: 1 }}>
-                <RNText numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85} maxFontSizeMultiplier={1.1} style={{ fontFamily: "Figtree_700Bold", fontSize: 16.5, lineHeight: 20, color: look.onPrimary }}>
-                  {title}
+                <RNText numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85} maxFontSizeMultiplier={1.1} style={{ fontFamily: "Figtree_700Bold", fontSize: main.sub ? 16.5 : 17, lineHeight: main.sub ? 20 : 22, color: look.onPrimary }}>
+                  {main.title}
                 </RNText>
-                <RNText numberOfLines={1} maxFontSizeMultiplier={1.1} style={{ fontFamily: "Figtree_600SemiBold", fontSize: 12.5, lineHeight: 15, color: look.onPrimary, opacity: 0.74 }}>
-                  {sub}
-                </RNText>
+                {main.sub ? (
+                  <RNText numberOfLines={1} maxFontSizeMultiplier={1.1} style={{ fontFamily: "Figtree_600SemiBold", fontSize: 12.5, lineHeight: 15, color: look.onPrimary, opacity: 0.74 }}>
+                    {main.sub}
+                  </RNText>
+                ) : null}
               </View>
             </>
           )}
         </PressScale>
       </View>
-      {surprise === null ? null : (
+      {onSave ? <RoundAction action={{ key: "send", icon: "square.and.arrow.up", label: title, onPress: onSend }} busy={saving} fill={c.backgroundSelected} ink={c.text} /> : null}
+      {surprise === null || onSave ? null : (
         <RoundAction
           on={surprise}
           action={{ key: "surprise", icon: surprise ? "gift.fill" : "gift", label: "Surprise mode: they see the first stop only, and each next one when it is time to leave for it", onPress: onSurprise }}
@@ -168,7 +179,7 @@ export function PlanFoot({
           ink={surprise ? c.textOnBrand : c.text}
         />
       )}
-      <RoundAction action={{ key: "mail", icon: "envelope", label: "Email the plan", onPress: onMail }} fill={c.backgroundSelected} ink={c.text} />
+      {onSave ? null : <RoundAction action={{ key: "mail", icon: "envelope", label: "Email the plan", onPress: onMail }} fill={c.backgroundSelected} ink={c.text} />}
     </View>
   );
 }

@@ -15,12 +15,14 @@ import { keepFace } from "../../lib/data";
 import { eventPrice } from "../../lib/events";
 import { filmsNow, onNow, type HomeCard, type HomeDo, type HomeFeatured, type HomeFilm } from "../../lib/homeFeed";
 import { dayOf } from "../../lib/homePlan";
+import { wordSize } from "../../lib/nameFit";
 import { useSeason } from "../../lib/season";
 import { smallPicture } from "../../lib/smallPicture";
 
 /*
  * What is under the photo on Home (1 Jan 2027): pictures first, and as few
- * words as say what a thing is, what it costs and where.
+ * words as say what a thing is, what it costs and where. An event's page and
+ * a film's end on the same shelves (happening/).
  */
 
 const GAP = 12;
@@ -31,10 +33,10 @@ const sharp = PixelRatio.get() >= 3;
 const posterSize = sharp ? 640 : 384;
 const photoSize = sharp ? 1080 : 828;
 
-function Shelf({ title, all, children }: { title: string; all?: string; children: ReactNode }) {
+export function Shelf({ title, all, edge = GUTTER, children }: { title: string; all?: string; /** Either side of it. */ edge?: number; children: ReactNode }) {
   return (
     <View style={{ marginTop: 30 }}>
-      <View style={{ flexDirection: "row", alignItems: "baseline", justifyContent: "space-between", paddingHorizontal: GUTTER, marginBottom: 13 }}>
+      <View style={{ flexDirection: "row", alignItems: "baseline", justifyContent: "space-between", paddingHorizontal: edge, marginBottom: 13 }}>
         <Display size={23} weight="700" numberOfLines={1} style={{ flexShrink: 1, lineHeight: 30 }}>
           {title}
         </Display>
@@ -56,6 +58,7 @@ function Shelf({ title, all, children }: { title: string; all?: string; children
 /** A night nobody made a poster for: its name is the poster, in one of the look's colours. */
 function TypePoster({ title, turn }: { title: string; turn: number }) {
   const look = useLook();
+  const { fontScale } = useWindowDimensions();
   const [fill, ink] = [
     [look.primary, look.onPrimary],
     [look.third, look.onThird],
@@ -63,14 +66,34 @@ function TypePoster({ title, turn }: { title: string; turn: number }) {
   ][turn % 3];
   return (
     <View style={{ flex: 1, backgroundColor: fill, padding: 14, justifyContent: "flex-end" }}>
-      <Display size={23} weight="800" color={ink} numberOfLines={5}>
+      <Display size={wordSize(title, look.id, (POSTER.width - 28) / Math.min(1.25, Math.max(1, fontScale)), 23)} weight="800" color={ink} numberOfLines={5}>
         {title}
       </Display>
     </View>
   );
 }
 
-const Poster = memo(function Poster({ c, turn }: { c: HomeCard & { tab: string | null }; turn: number }) {
+/** As much of an event as its card shows. */
+export type PosterCard = Pick<HomeCard, "id" | "title" | "price" | "place" | "poster" | "photo"> & { /** On the corner of the picture: when it is. */ tab: string | null };
+
+/** A row of them. */
+export function Posters({ cards, edge = GUTTER }: { cards: PosterCard[]; edge?: number }) {
+  return (
+    <FlatList
+      horizontal
+      data={cards}
+      keyExtractor={(c) => c.id}
+      renderItem={({ item, index }) => <Poster c={item} turn={index} />}
+      scrollsToTop={false}
+      showsHorizontalScrollIndicator={false}
+      contentContainerStyle={{ gap: GAP, paddingHorizontal: edge }}
+      initialNumToRender={3}
+      windowSize={5}
+    />
+  );
+}
+
+const Poster = memo(function Poster({ c, turn }: { c: PosterCard; turn: number }) {
   const look = useLook();
   const line = [eventPrice(c.price), c.place].filter(Boolean).join(" · ");
   const picture = c.poster ?? c.photo;
@@ -114,17 +137,7 @@ export const WhatsOn = memo(function WhatsOn({ on, minute }: { on: HomeCard[]; m
   if (!shelf) return null;
   return (
     <Shelf title={shelf.title} all="/events">
-      <FlatList
-        horizontal
-        data={shelf.cards}
-        keyExtractor={(c) => c.id}
-        renderItem={({ item, index }) => <Poster c={item} turn={index} />}
-        scrollsToTop={false}
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={{ gap: GAP, paddingHorizontal: GUTTER }}
-        initialNumToRender={3}
-        windowSize={5}
-      />
+      <Posters cards={shelf.cards} />
     </Shelf>
   );
 });
@@ -172,35 +185,41 @@ export const Tiles = memo(function Tiles() {
 /* ── at the cinema ────────────────────────────────────────────────────── */
 
 export const Films = memo(function Films({ films, minute }: { films: HomeFilm[]; minute: number }) {
-  const look = useLook();
   // Accra keeps GMT all year: the cinemas' clock, wherever the phone is.
   const on = useMemo(() => filmsNow(films, new Date(minute).toISOString().slice(0, 16).replace("T", " ")), [films, minute]);
   if (!on.length) return null;
   return (
     <Shelf title="At the cinema" all="/events?type=movies">
-      <FlatList
-        horizontal
-        data={on}
-        keyExtractor={(f) => f.slug}
-        scrollsToTop={false}
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={{ gap: GAP, paddingHorizontal: GUTTER }}
-        initialNumToRender={3}
-        windowSize={5}
-        renderItem={({ item: f, index }) => (
-          <PressScale to={0.97} accessibilityRole="button" accessibilityLabel={f.title} onPress={() => router.push(`/film/${f.slug}`)} style={{ width: FILM.width }}>
-            <View style={{ height: FILM.height, borderRadius: 18, overflow: "hidden", backgroundColor: look.colors.backgroundElement }}>
-              {f.poster ? <Image source={{ uri: smallPicture(f.poster, 384) }} style={{ flex: 1 }} contentFit="cover" transition={180} recyclingKey={f.slug} /> : <TypePoster title={f.title} turn={index} />}
-            </View>
-            <Body size={14} weight="600" numberOfLines={2} style={{ marginTop: 8, lineHeight: 18 }}>
-              {f.title}
-            </Body>
-          </PressScale>
-        )}
-      />
+      <FilmPosters films={on} />
     </Shelf>
   );
 });
+
+export function FilmPosters({ films, edge = GUTTER }: { films: Pick<HomeFilm, "slug" | "title" | "poster">[]; edge?: number }) {
+  const look = useLook();
+  return (
+    <FlatList
+      horizontal
+      data={films}
+      keyExtractor={(f) => f.slug}
+      scrollsToTop={false}
+      showsHorizontalScrollIndicator={false}
+      contentContainerStyle={{ gap: GAP, paddingHorizontal: edge }}
+      initialNumToRender={3}
+      windowSize={5}
+      renderItem={({ item: f, index }) => (
+        <PressScale to={0.97} accessibilityRole="button" accessibilityLabel={f.title} onPress={() => router.push(`/film/${f.slug}`)} style={{ width: FILM.width }}>
+          <View style={{ height: FILM.height, borderRadius: 18, overflow: "hidden", backgroundColor: look.colors.backgroundElement }}>
+            {f.poster ? <Image source={{ uri: smallPicture(f.poster, 384) }} style={{ flex: 1 }} contentFit="cover" transition={180} recyclingKey={f.slug} /> : <TypePoster title={f.title} turn={index} />}
+          </View>
+          <Body size={14} weight="600" numberOfLines={2} style={{ marginTop: 8, lineHeight: 18 }}>
+            {f.title}
+          </Body>
+        </PressScale>
+      )}
+    />
+  );
+}
 
 /* ── the week's places ────────────────────────────────────────────────── */
 

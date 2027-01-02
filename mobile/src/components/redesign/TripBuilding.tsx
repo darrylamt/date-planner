@@ -9,7 +9,8 @@ import type { TripPlace } from "../../lib/api";
 import { Body, Display, LookScreen } from "../look";
 import { forParty } from "./Questions";
 import { stopColours } from "./stopColours";
-import { BuildStatus, BuildingStop, TryMap, fits, useRoom, useTrying, type Option, type Pt } from "./Building";
+import { BuildStatus, BuildingStop, TryMap, useRoom, useTrying, type Option, type Pt } from "./Building";
+import { fits } from "../../lib/whileBuilding";
 
 const ACCRA = { lat: 5.6037, lng: -0.187 };
 
@@ -25,9 +26,9 @@ const wayName = (r: TripPlace["routes"][number]) =>
   r.mode === "car" ? "By car" : r.mode === "bus" && !/bus/i.test(r.operator) ? `${r.operator} bus` : r.mode === "flight" ? `${r.operator} flight` : r.operator;
 
 /**
- * A trip being built, in the same hands as a plan (PlanReveal.tsx, 27 Dec 2026): the map is the road from Accra with
- * something travelling it, and the rows go through the ways there and what there is to see, from the destination's own
- * page. The trip itself opens when it comes; it is laid out quite differently, so nothing here lands on it.
+ * A trip being built (27 Dec 2026): the map is the road from Accra with something travelling it, and the rows go
+ * through the ways there and what there is to see, from the destination's own page. The trip itself opens when it
+ * comes; it is laid out quite differently, so nothing here lands on it.
  */
 export function TripBuilding({ place, places, arrive, nights, people }: { place: TripPlace | null; places: TripPlace[]; arrive: string; nights: number; people: number }) {
   const look = useLook();
@@ -95,10 +96,7 @@ export function TripBuilding({ place, places, arrive, nights, people }: { place:
           {rows.map((r, i) => (
             <BuildingStop
               key={i}
-              n={i}
-              tone={tones[i % tones.length]}
               option={r[Math.min(at[i] ?? 0, r.length - 1)]}
-              face={null}
               mark={
                 i === 0 ? (
                   <View style={{ width: 28, height: 28, borderRadius: 14, backgroundColor: tones[0].bg, alignItems: "center", justifyContent: "center" }}>
@@ -125,7 +123,6 @@ export function TripBuilding({ place, places, arrive, nights, people }: { place:
         <BuildStatus
           label="Building your trip"
           usual={5}
-          done={false}
           steps={[
             { at: 0, say: fits(letters, ...(place ? [`Finding ways from Accra to ${place.gatewayTown}`] : []), "Finding ways to get there") },
             { at: 1.8, say: fits(letters, ...(place ? [`Looking for places to stay in ${place.name}`] : []), "Looking for places to stay") },

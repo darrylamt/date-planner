@@ -23,9 +23,12 @@ import * as Calendar from "expo-calendar/legacy";
 import * as Haptics from "expo-haptics";
 import { closeOrHome } from "../HomeBack";
 import { Toast } from "../Toast";
+import { BAR } from "../venue/VenueBar";
 import { BUTTON, EDGE, FIELD } from "../venue/VenueTop";
+import { Confetti } from "../redesign/Confetti";
 import { forParty } from "../redesign/Questions";
 import { PlanBar, useIsSolid, useSolid } from "./PlanBar";
+import { PlanNews } from "./PlanNews";
 import { PlanFoot, PlanRoad, ROAD, type RoadStop } from "./PlanRoad";
 import { StopPage, type StopActs } from "./StopPage";
 import { WholePlan, type PlanMoney, type TodoLine } from "./WholePlan";
@@ -95,9 +98,18 @@ export function ItineraryView({
   footer = null,
   onClose,
   startLast = false,
+  news = null,
+  covered = false,
+  onSeen,
 }: {
   /** Given for a plan just made: its way out is Home, and where "back" would be is the way to change it. */
   onClose?: () => void;
+  /** What had to be done differently from what they asked, to be read before the rest of it. */
+  news?: string | null;
+  /** It is here but not on the screen yet: the loading screen is still over it (PlanLanding). */
+  covered?: boolean;
+  /** The stop it opens on can be seen, photo and all. */
+  onSeen?: () => void;
   /** Open on the whole plan rather than the first stop: "Did you go?" is there, waiting. */
   startLast?: boolean;
   /** Shown on the whole plan, above its stops: a saved plan's "Did you go?" (WentCard). */
@@ -201,7 +213,7 @@ export function ItineraryView({
     if (!has) return setToast("That didn't work. Check your connection and try again.");
     setTier(has);
     // A plan not saved yet is saved first: the switch lives on the saved plan.
-    const slug = pendingSlug ?? shareSlug ?? (has === "pro" ? await onSave() : "unsaved");
+    const slug = pendingSlug ?? shareSlug ?? (has === "pro" ? await keep() : "unsaved");
     if (!slug) return;
     if (has !== "pro") {
       setNoteOpen(false);
@@ -516,7 +528,7 @@ export function ItineraryView({
     let slug = shareSlug;
     if (!slug) {
       try {
-        slug = await onSave();
+        slug = await keep();
       } catch {
         slug = null;
       }
@@ -565,8 +577,8 @@ export function ItineraryView({
   }, [autoShare, shareSlug]);
 
   async function handleShare() {
-    const slug = shareSlug ?? (await onSave());
-    if (!slug) return; // onSave surfaced the sign-in prompt
+    const slug = shareSlug ?? (await keep());
+    if (!slug) return; // asked to sign in, or told that it did not save
     trackStops("shared", itinerary, inputs.occasion);
 
     const link = () => {
@@ -783,6 +795,38 @@ export function ItineraryView({
   const { session } = useAuth();
   const count = itinerary.stops.length;
   const fresh = Boolean(onClose);
+
+  /*
+   * Kept (2 Jan 2027). A plan just made opens here, with no page before it to
+   * save it on, so the big button saves it and after that sends it. A handful
+   * of confetti for that, whether it was saved at once or after signing in,
+   * but not when it was only saved on the way to being sent.
+   */
+  const [fire, setFire] = useState(0);
+  const quietly = useRef(false);
+  const kept = useRef(Boolean(shareSlug));
+  useEffect(() => {
+    if (shareSlug && !kept.current && fresh && !quietly.current) {
+      setFire((n) => n + 1);
+      setToast("Saved. It's in Plans.");
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    }
+    kept.current = Boolean(shareSlug);
+    quietly.current = false;
+  }, [shareSlug, fresh]);
+  useEffect(() => {
+    if (!fire) return;
+    const t = setTimeout(() => setFire(0), 3200);
+    return () => clearTimeout(t);
+  }, [fire]);
+  async function keep(on: "its own" | "the way" = "the way"): Promise<string | null> {
+    quietly.current = on === "the way";
+    const slug = await onSave();
+    // Somebody not signed in has been asked to, and it is saved once they are.
+    if (!slug && session) setToast("That didn't save. Check your connection and try again.");
+    if (!slug) quietly.current = false;
+    return slug;
+  }
   // What the phone keeps clear at the foot.
   const clear = Math.max(insets.bottom + 5, 16);
   const [tall, setTall] = useState(() => height - ROAD - 9 - BUTTON - clear);
@@ -807,8 +851,21 @@ export function ItineraryView({
   }, []);
 
   const [nextReady, setNextReady] = useState(opens + 1 >= count);
-  const onReady = useCallback((i: number) => void (i === opens + 1 && setNextReady(true)), [opens]);
-  const hint = useSwipeHint({ on: focused && !autoShare && opens < count && !noteOpen && !flip, ready: nextReady });
+  const tell = useRef(onSeen);
+  tell.current = onSeen;
+  const onReady = useCallback(
+    (i: number) => {
+      if (i === opens) tell.current?.();
+      if (i === opens + 1) setNextReady(true);
+    },
+    [opens]
+  );
+  // Read once, and it is out of the way: closed, or gone with the stop it came with. It is on the whole plan too.
+  const [read, setRead] = useState(!news);
+  useEffect(() => {
+    if (here !== opens) setRead(true);
+  }, [here, opens]);
+  const hint = useSwipeHint({ on: focused && !covered && read && !autoShare && opens < count && !noteOpen && !flip, ready: nextReady });
   const { peek, touched, swiped } = hint;
 
   const x = useSharedValue(opens * width);
@@ -988,7 +1045,7 @@ export function ItineraryView({
         return false;
       }}
     >
-      {focused ? <StatusBar style={clock} animated /> : null}
+      {focused && !covered ? <StatusBar style={clock} animated /> : null}
       <PlanBar
         top={insets.top}
         day={day}
@@ -1109,6 +1166,7 @@ export function ItineraryView({
             sub="The prices stay with you"
             saving={saving}
             surprise={session ? surprise : null}
+            onSave={fresh && !shareSlug ? () => void keep("its own") : null}
             onSend={() => void handleShare()}
             onSurprise={() => void toggleSurprise(true)}
             onMail={() => void handleEmail()}
@@ -1152,7 +1210,9 @@ export function ItineraryView({
       />
       <ProSheet visible={proOpen} onClose={() => setProOpen(false)} tier={tier ?? "free"} onPurchased={() => (setProOpen(false), setTier("pro"))} />
 
+      {news && !read && !covered ? <PlanNews says={news} top={insets.top + BAR} onClose={() => setRead(true)} /> : null}
       <Toast message={toast} onDone={doneWithToast} lift={footHigh - insets.bottom + 12} />
+      {fire ? <Confetti fire={fire} /> : null}
     </View>
   );
 }
