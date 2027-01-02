@@ -53,7 +53,11 @@ export function updateOnLaunch(): Promise<void> {
   let late = false;
   const attempt = fetchNewer()
     .then(async (id) => {
-      if (id && !late) await restartInto(id);
+      if (!id || late) return;
+      await restartInto(id);
+      // This runs on for a moment after the restart is asked for, and saying "nothing newer" in it would set the name
+      // playing (Opening.tsx) only to be cut off. Should the restart not come, the wait below opens the app.
+      await new Promise<void>(() => undefined);
     })
     .catch(() => undefined);
   const timeout = new Promise<void>((resolve) =>

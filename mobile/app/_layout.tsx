@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Stack, router, usePathname, type ErrorBoundaryProps } from "expo-router";
 import { AppState, Pressable, Text, View } from "react-native";
 import { installCrashReporter, reportCrash } from "../src/lib/crashReport";
@@ -37,6 +37,7 @@ import { useIsDark, useTheme } from "../src/lib/useTheme";
 import { AppearanceProvider } from "../src/lib/appearance";
 import { askNotificationsOnOpen } from "../src/lib/nudges";
 import { BurstProvider } from "../src/components/Burst";
+import { Opening } from "../src/components/Opening";
 import { PopRoot } from "../src/components/Pop";
 import { SeasonProvider } from "../src/lib/season";
 import { SeasonSnow } from "../src/components/season/Christmas";
@@ -46,7 +47,7 @@ import {
 } from "../src/lib/push";
 
 // Hold the splash until the face is ready, so the first frame is not set in a
-// fallback font and then reflowed.
+// fallback font and then reflowed. Opening.tsx takes it from there.
 void SplashScreen.preventAutoHideAsync();
 
 // A newer update, if there is one, is fetched and started behind the splash
@@ -152,12 +153,12 @@ function RootShell() {
     Geist_800ExtraBold,
   });
 
-  useEffect(() => {
-    // Hide on error too, a missing font should degrade to the system face,
-    // never leave someone staring at a splash screen forever.
-    // ...and after the update check at launch, which waits 3 seconds at most.
-    if (fontsLoaded || fontError) void launchReady.then(() => SplashScreen.hideAsync());
-  }, [fontsLoaded, fontError]);
+  // The update check at launch is over (3 seconds at most), with nothing newer to start instead.
+  const [checked, setChecked] = useState(false);
+  useEffect(() => void launchReady.then(() => setChecked(true)), []);
+  // The name has played to its end (owner, 2 Jan 2027), and the app is in front of them.
+  const [open, setOpen] = useState(false);
+  const opened = useCallback(() => setOpen(true), []);
 
   // Back after half an hour or more: the newest update, if there is one.
   useEffect(() => updateOnReturn(), []);
@@ -215,8 +216,6 @@ function RootShell() {
    */
   useEffect(() => {
     void refreshWidgets();
-    // Once per phone: anyone signed in without notifications set up is asked (nudges.ts).
-    const askLater = setTimeout(() => void askNotificationsOnOpen(), 4000);
     // The day's first open, for how many come back (usage.ts records later ones on return to the front).
     void recordOpen();
     // Tonight's Live Activity moves along only when the app runs, so every opening moves it.
@@ -233,12 +232,19 @@ function RootShell() {
       if (event === "SIGNED_OUT") void unfollow();
     });
     return () => {
-      clearTimeout(askLater);
       sub.remove();
       auth.subscription.unsubscribe();
     };
   }, []);
 
+  // Once per phone: anyone signed in without notifications set up is asked (nudges.ts), when they have seen the app.
+  useEffect(() => {
+    if (!open) return;
+    const askLater = setTimeout(() => void askNotificationsOnOpen(), 2500);
+    return () => clearTimeout(askLater);
+  }, [open]);
+
+  // On an error too: a missing font falls back to the phone's own, and never leaves somebody at a splash screen.
   if (!fontsLoaded && !fontError) return null;
 
   return (
@@ -320,6 +326,8 @@ function RootShell() {
         <SeasonSnow />
         </PopRoot>
         </BurstProvider>
+        {/* Over all of it, until it has played. */}
+        {open ? null : <Opening ready={checked} onOpen={opened} />}
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );
