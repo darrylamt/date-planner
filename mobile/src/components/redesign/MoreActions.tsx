@@ -1,11 +1,10 @@
-import { useEffect, useState } from "react";
-import { Pressable, View } from "react-native";
+import { useEffect, useState, type ReactNode } from "react";
+import { Pressable, StyleSheet } from "react-native";
 import Animated, { FadeIn, FadeOut, ZoomIn, ZoomOut } from "react-native-reanimated";
 import Svg, { Circle, Rect } from "react-native-svg";
 import * as Haptics from "expo-haptics";
 import type { SymbolViewProps } from "expo-symbols";
 import { Symbol } from "../Symbol";
-import { useLook } from "../../lib/appearance";
 import { useReducedMotion } from "../motion";
 import { Body } from "../look";
 
@@ -21,7 +20,6 @@ export type MoreItem = {
   label: string;
   icon: SymbolViewProps["name"] | "instagram";
   onPress: () => void;
-  danger?: boolean;
 };
 
 /** Instagram's mark, which SF Symbols does not carry: a rounded square, a ring and a dot. */
@@ -40,8 +38,7 @@ function ItemIcon({ item, size, color }: { item: MoreItem; size: number; color: 
 }
 
 /** The round button: it turns through the icons of what it holds. */
-export function MorphButton({ items, onPress }: { items: MoreItem[]; onPress: () => void }) {
-  const look = useLook();
+export function MorphButton({ items, onPress, size, fill, edge, ink }: { items: MoreItem[]; onPress: () => void; size: number; fill: string; edge?: string; ink: string }) {
   const reduced = useReducedMotion();
   const [i, setI] = useState(0);
   useEffect(() => {
@@ -58,13 +55,14 @@ export function MorphButton({ items, onPress }: { items: MoreItem[]; onPress: ()
         void Haptics.selectionAsync();
         onPress();
       }}
+      hitSlop={{ top: 4, bottom: 4, left: 3, right: 3 }}
       style={({ pressed }) => ({
-        // The stop card's other actions are 40 tall (StopAction): the same, so the row lines up.
-        width: 40,
-        height: 40,
-        borderRadius: 20,
-        borderWidth: 1,
-        borderColor: look.tileEdge,
+        width: size,
+        height: size,
+        borderRadius: size / 2,
+        backgroundColor: fill,
+        borderWidth: edge ? StyleSheet.hairlineWidth * 2 : 0,
+        borderColor: edge,
         alignItems: "center",
         justifyContent: "center",
         overflow: "hidden",
@@ -72,71 +70,52 @@ export function MorphButton({ items, onPress }: { items: MoreItem[]; onPress: ()
       })}
     >
       {reduced || !item ? (
-        <Symbol name="ellipsis" size={20} color={look.colors.text} />
+        <Symbol name="ellipsis" size={21} color={ink} />
       ) : (
         <Animated.View key={item.key} entering={ZoomIn.duration(260)} exiting={ZoomOut.duration(180)}>
-          <ItemIcon item={item} size={21} color={look.colors.accent} />
+          <ItemIcon item={item} size={21} color={ink} />
         </Animated.View>
       )}
     </Pressable>
   );
 }
 
+const ROUND = 45;
+
 /** What the button opens into, in place: each action as a round button with its name, and a way to fold it back. */
-export function MoreRow({ items, onClose }: { items: MoreItem[]; onClose: () => void }) {
-  const look = useLook();
+export function MoreRow({ items, onClose, fill, edge, ink, onInk }: { items: MoreItem[]; onClose: () => void; fill: string; edge?: string; /** What they are written in, and what is written on that. */ ink: string; onInk: string }) {
+  const one = (key: string, label: string, n: number, press: () => void, back: string, icon: ReactNode) => (
+    <Animated.View key={key} entering={ZoomIn.delay(40 * n).duration(240)} style={{ flex: 1, alignItems: "center", gap: 2 }}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        onPress={press}
+        style={({ pressed }) => ({ width: ROUND, height: ROUND, borderRadius: ROUND / 2, backgroundColor: back, borderWidth: edge && back === fill ? StyleSheet.hairlineWidth * 2 : 0, borderColor: edge, alignItems: "center", justifyContent: "center", transform: [{ scale: pressed ? 0.94 : 1 }] })}
+      >
+        {icon}
+      </Pressable>
+      <Body size={12} weight="600" center numberOfLines={1} color={ink} style={{ lineHeight: 15 }}>
+        {label}
+      </Body>
+    </Animated.View>
+  );
   return (
-    <Animated.View entering={FadeIn.duration(220)} exiting={FadeOut.duration(150)} style={{ flexDirection: "row", alignItems: "flex-start", gap: 6 }}>
-      {items.map((item, n) => (
-        <Animated.View key={item.key} entering={ZoomIn.delay(40 * n).duration(240)} style={{ flex: 1, alignItems: "center", gap: 6 }}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={item.label}
-            onPress={() => {
-              void Haptics.selectionAsync();
-              onClose();
-              item.onPress();
-            }}
-            style={({ pressed }) => ({
-              width: 48,
-              height: 48,
-              borderRadius: 24,
-              backgroundColor: item.danger ? "transparent" : look.tile,
-              borderWidth: 1,
-              borderColor: look.tileEdge,
-              alignItems: "center",
-              justifyContent: "center",
-              transform: [{ scale: pressed ? 0.94 : 1 }],
-            })}
-          >
-            <ItemIcon item={item} size={20} color={item.danger ? look.colors.danger : look.colors.text} />
-          </Pressable>
-          <Body size={11} weight="600" tone="secondary" center numberOfLines={2}>
-            {item.label}
-          </Body>
-        </Animated.View>
-      ))}
-      <View style={{ alignItems: "center", gap: 6 }}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Close"
-          onPress={onClose}
-          style={({ pressed }) => ({
-            width: 48,
-            height: 48,
-            borderRadius: 24,
-            backgroundColor: look.primary,
-            alignItems: "center",
-            justifyContent: "center",
-            transform: [{ scale: pressed ? 0.94 : 1 }],
-          })}
-        >
-          <Symbol name="xmark" size={16} weight="bold" color={look.onPrimary} />
-        </Pressable>
-        <Body size={11} weight="600" tone="secondary">
-          Close
-        </Body>
-      </View>
+    <Animated.View entering={FadeIn.duration(220)} exiting={FadeOut.duration(150)} style={{ flexDirection: "row" }}>
+      {items.map((item, n) =>
+        one(
+          item.key,
+          item.label,
+          n,
+          () => {
+            void Haptics.selectionAsync();
+            onClose();
+            item.onPress();
+          },
+          fill,
+          <ItemIcon item={item} size={20} color={ink} />
+        )
+      )}
+      {one("close", "Close", items.length, onClose, ink, <Symbol name="xmark" size={16} weight="bold" color={onInk} />)}
     </Animated.View>
   );
 }

@@ -116,32 +116,6 @@ export function SkeletonSaved() {
   );
 }
 
-/** A plan: its title, the budget bar, and stop cards with their pictures. */
-export function SkeletonPlan() {
-  const c = useTheme();
-  const insets = useSafeAreaInsets();
-  return (
-    <Page>
-      <View style={{ paddingTop: insets.top + space.xl, paddingHorizontal: GUTTER, gap: space.md }}>
-        <Bone w="30%" h={12} />
-        <Bone w="80%" h={28} r={8} />
-        <Bone w="55%" h={14} />
-        <Bone h={44} r={radius.card} style={{ marginTop: space.md }} />
-        {[0, 1].map((s) => (
-          <View key={s} style={{ marginTop: space.lg, backgroundColor: c.backgroundElement, borderRadius: radius.card, overflow: "hidden" }}>
-            <Bone h={150} r={0} />
-            <View style={{ padding: space.lg, gap: space.sm }}>
-              <Bone w="25%" h={12} />
-              <Bone w="60%" h={20} />
-              <Bone w="85%" h={13} />
-            </View>
-          </View>
-        ))}
-      </View>
-    </Page>
-  );
-}
-
 /** A conversation: a few bubbles from each side. */
 export function SkeletonChat() {
   const insets = useSafeAreaInsets();

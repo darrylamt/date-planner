@@ -304,7 +304,9 @@ function RootShell() {
           <Stack.Screen name="group/new" options={{ title: "" }} />
           <Stack.Screen name="group/[id]/index" options={{ title: "" }} />
           <Stack.Screen name="group/[id]/about" options={{ title: "" }} />
-          <Stack.Screen name="group/[id]/plan" options={{ title: "" }} />
+          {/* A plan goes to the top of the screen and has its own way out. It is swiped from stop to stop, so back is from the edge only. */}
+          <Stack.Screen name="group/[id]/plan" options={{ title: "", headerShown: false, fullScreenGestureEnabled: false }} />
+          <Stack.Screen name="plan/[slug]" options={{ title: "", headerShown: false, fullScreenGestureEnabled: false }} />
           <Stack.Screen name="g/[code]" options={{ title: "" }} />
           {/* Full screen and gesture-locked: a half-swiped intro that lands
               back on an empty app is worse than no intro. */}

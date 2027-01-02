@@ -5,13 +5,20 @@ import * as Haptics from "expo-haptics";
 import { Text } from "../Text";
 import { Button } from "../Button";
 import { useTheme } from "../../lib/useTheme";
-import { GUTTER, HAIRLINE, radius, space } from "../../theme";
+import { HAIRLINE, radius, space } from "../../theme";
+import { EDGE } from "../venue/VenueTop";
 import { record } from "../../lib/usage";
 import { Symbol } from "../Symbol";
 import { reviewAction } from "../../lib/api";
 import { ReviewSheet } from "../venue/ReviewSheet";
 
 const key = (slug: string) => `duro.went.${slug}`;
+
+/** Whether its day has passed and nobody has answered on this phone: the plan then opens where the question is. */
+export async function wentWaits(slug: string, date: string): Promise<boolean> {
+  if (date >= new Date().toISOString().slice(0, 10)) return false;
+  return !(await AsyncStorage.getItem(key(slug)).catch(() => null));
+}
 
 /**
  * "Did you go?", on a saved plan once its day has passed (usage_events, 0097).
@@ -73,7 +80,7 @@ export function WentCard({
   return (
     <View
       style={{
-        marginHorizontal: GUTTER,
+        marginHorizontal: EDGE,
         // Clear of the map above it (owner, 3 Nov 2026).
         marginTop: space.lg,
         marginBottom: space.lg,

@@ -1,5 +1,5 @@
-import { memo, useCallback, useEffect, useMemo, useState } from "react";
-import { Pressable, StyleSheet, Text as RNText, View, type StyleProp, type TextStyle } from "react-native";
+import { memo, useCallback, useMemo, useState, type ReactNode } from "react";
+import { ActivityIndicator, Pressable, StyleSheet, Text as RNText, View, type StyleProp, type TextStyle } from "react-native";
 import Animated, { Extrapolation, interpolate, runOnJS, useAnimatedReaction, useAnimatedScrollHandler, useAnimatedStyle, type SharedValue } from "react-native-reanimated";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
@@ -9,7 +9,7 @@ import { Symbol } from "../Symbol";
 import { PressScale, Rise } from "../motion";
 import type { Look, LookId } from "../../lib/looks";
 import { TIGHT, type Fitted } from "../../lib/nameFit";
-import { smallPicture } from "../../lib/smallPicture";
+import { useFullPicture } from "../../lib/fullPicture";
 
 /*
  * The top of a place's page (owner, 1 Jan 2027, of three layouts shown to
@@ -20,7 +20,7 @@ import { smallPicture } from "../../lib/smallPicture";
 
 /** Either side of the words. */
 export const EDGE = 20;
-const BUTTON = 54;
+export const BUTTON = 54;
 /** What sits over and under the name, from the top: what it is, the name, what decides it, the buttons. */
 const WHAT = 28;
 const UNDER_NAME = 14;
@@ -79,26 +79,8 @@ export const topInk = (look: LookId, photo: boolean) => (photo ? "#FFFFFF" : FIE
 
 export const SHADOW: TextStyle = { textShadowColor: "rgba(0, 0, 0, 0.35)", textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 10 };
 
-/** Which address each photo is best had from: the one the list it was tapped in has loaded, or one the size of the screen. */
-const source = new Map<string, string>();
-
 function Photo({ url, load, label, credit, top, width, height, look, onPress, current }: { url: string; load: boolean; label: string; credit: string | null; top: number; width: number; height: number; look: LookId; onPress: () => void; current: boolean }) {
-  const [uri, setUri] = useState(() => source.get(url) ?? null);
-  useEffect(() => {
-    if (!load || uri) return;
-    let on = true;
-    const use = (had: boolean) => {
-      source.set(url, had ? url : smallPicture(url, 1920));
-      if (on) setUri(source.get(url)!);
-    };
-    Image.getCachePathAsync(url).then(
-      (path) => use(Boolean(path)),
-      () => use(false)
-    );
-    return () => {
-      on = false;
-    };
-  }, [load, uri, url]);
+  const { uri, failed } = useFullPicture(url, load);
   return (
     <Pressable
       accessibilityRole="imagebutton"
@@ -109,21 +91,7 @@ function Photo({ url, load, label, credit, top, width, height, look, onPress, cu
       style={{ width, height, overflow: "hidden" }}
     >
       <LinearGradient colors={DUSK[look]} locations={[0, 0.5, 1]} style={StyleSheet.absoluteFill} />
-      {load && uri ? (
-        <Image
-          source={{ uri }}
-          style={StyleSheet.absoluteFill}
-          contentFit="cover"
-          transition={180}
-          recyclingKey={url}
-          onError={() => {
-            // The website makes the smaller ones. Without it, the photo itself.
-            if (uri === url) return;
-            source.set(url, url);
-            setUri(url);
-          }}
-        />
-      ) : null}
+      {uri ? <Image source={{ uri }} style={StyleSheet.absoluteFill} contentFit="cover" transition={180} recyclingKey={url} onError={failed} /> : null}
       {credit ? (
         // A licence asks for the photographer's name on the photo (0105).
         <RNText numberOfLines={2} maxFontSizeMultiplier={1.2} style={{ position: "absolute", left: EDGE, right: 110, top: top + 54, fontFamily: "Figtree_500Medium", fontSize: 10, lineHeight: 13, color: "rgba(255, 255, 255, 0.86)", textShadowColor: "rgba(0, 0, 0, 0.6)", textShadowRadius: 3 }}>
@@ -156,7 +124,7 @@ const WORD_LINE = 50;
 const WORD_TOP = 49;
 
 /** Its own dishes, set large and faint across the field, and fainter where the name is written over them. */
-function Words({ words, shape, top, look }: { words: string[]; shape: TopShape; top: number; look: Look }) {
+export function FieldWords({ words, shape, top, look }: { words: string[]; shape: Pick<TopShape, "height" | "words">; top: number; look: Look }) {
   const first = top + WORD_TOP;
   const lines = Math.ceil((shape.height - first) / WORD_LINE);
   return (
@@ -345,7 +313,7 @@ export const VenueTop = memo(function VenueTop({
           <LinearGradient colors={[field.from, field.mid, field.to]} locations={[0, 0.55, 1]} start={{ x: 0.42, y: 0 }} end={{ x: 0.58, y: 1 }} style={StyleSheet.absoluteFill} />
         )}
       </Animated.View>
-      {!photo && words?.length ? <Words words={words} shape={shape} top={top} look={look} /> : null}
+      {!photo && words?.length ? <FieldWords words={words} shape={shape} top={top} look={look} /> : null}
 
       {/* A swipe that starts on the words still turns the photo under them. */}
       <View pointerEvents="box-none" style={{ paddingTop: shape.words, paddingHorizontal: EDGE, paddingBottom: shape.height - shape.buttons }}>
@@ -422,7 +390,7 @@ function FactsLine({ facts, ink, dot, text }: { facts: TopFacts; ink: string; do
 }
 
 /** The one big button. */
-export function MainButton({ action, fill, ink, tight = false }: { action: TopAction; fill: string; ink: string; tight?: boolean }) {
+export function MainButton({ action, fill, ink, tight = false, glyph }: { action: TopAction; fill: string; ink: string; tight?: boolean; /** In place of its icon: a ticket site's own mark. */ glyph?: ReactNode }) {
   return (
     <View style={{ flex: 1 }}>
       <PressScale
@@ -435,7 +403,7 @@ export function MainButton({ action, fill, ink, tight = false }: { action: TopAc
         }}
         style={{ height: BUTTON, borderRadius: BUTTON / 2, backgroundColor: fill, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: tight ? 7 : 9, paddingHorizontal: 10 }}
       >
-        <Symbol name={action.icon} size={tight ? 16 : 18} weight="semibold" color={ink} />
+        {glyph ?? <Symbol name={action.icon} size={tight ? 16 : 18} weight="semibold" color={ink} />}
         <RNText numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85} maxFontSizeMultiplier={1.1} style={{ fontFamily: "Figtree_700Bold", fontSize: tight ? 16 : 17, color: ink, flexShrink: 1 }}>
           {action.label}
         </RNText>
@@ -445,17 +413,19 @@ export function MainButton({ action, fill, ink, tight = false }: { action: TopAc
 }
 
 /** One of the round ones beside it. */
-export function RoundAction({ action, size = BUTTON, fill, edge, ink }: { action: TopAction; size?: number; fill: string; edge?: string; ink: string }) {
+export function RoundAction({ action, size = BUTTON, fill, edge, ink, busy = false, on }: { action: TopAction; size?: number; fill: string; edge?: string; ink: string; /** It is asking for something. */ busy?: boolean; /** For one that is switched on and off. */ on?: boolean }) {
   return (
     <PressScale
       to={0.92}
-      accessibilityRole="button"
+      accessibilityRole={on === undefined ? "button" : "switch"}
       accessibilityLabel={action.label}
+      accessibilityState={on === undefined ? { busy } : { checked: on }}
+      disabled={busy}
       onPress={action.onPress}
       hitSlop={{ top: 4, bottom: 4, left: 3, right: 3 }}
       style={{ width: size, height: size, borderRadius: size / 2, alignItems: "center", justifyContent: "center", backgroundColor: fill, borderWidth: edge ? StyleSheet.hairlineWidth * 2 : 0, borderColor: edge }}
     >
-      <Symbol name={action.icon} size={21} weight="medium" color={ink} />
+      {busy ? <ActivityIndicator size="small" color={ink} /> : <Symbol name={action.icon} size={21} weight="medium" color={ink} />}
     </PressScale>
   );
 }

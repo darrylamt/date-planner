@@ -22,23 +22,24 @@ export function Heading({ children }: { children: string }) {
   );
 }
 
-export function Line({ icon, title, sub, onPress, trailing }: { icon: SymbolViewProps["name"]; title: string; sub?: string; onPress?: () => void; trailing?: ReactNode }) {
+export function Line({ icon, title, sub, onPress, trailing }: { icon: SymbolViewProps["name"]; title: string; sub?: string; /** Left out of one that is only to be read. */ onPress?: () => void; trailing?: ReactNode }) {
   const c = useLook().colors;
   return (
     <Pressable
-      accessibilityRole="button"
+      accessibilityRole={onPress ? "button" : "text"}
+      disabled={!onPress}
       accessibilityLabel={sub ? `${title}. ${sub}` : title}
       onPress={onPress}
       style={({ pressed }) => ({ marginHorizontal: EDGE, borderTopWidth: HAIRLINE, borderTopColor: c.border, minHeight: 54, paddingVertical: 12, flexDirection: "row", alignItems: "center", gap: 14, opacity: pressed ? 0.6 : 1 })}
     >
       <Words icon={icon} title={title} sub={sub} />
-      {trailing ?? <Symbol name="chevron.right" size={13} weight="semibold" color={c.textTertiary} />}
+      {trailing ?? (onPress ? <Symbol name="chevron.right" size={13} weight="semibold" color={c.textTertiary} /> : null)}
     </Pressable>
   );
 }
 
 /** On or off: the whole line turns it, and a screen reader meets only the switch. */
-export function SwitchLine({ icon, title, sub, value, onChange }: { icon: SymbolViewProps["name"]; title: string; sub: string; value: boolean; onChange: (on: boolean) => void }) {
+export function SwitchLine({ icon, title, sub, value, onChange }: { icon: SymbolViewProps["name"]; title: string; sub?: string; value: boolean; onChange: (on: boolean) => void }) {
   const c = useLook().colors;
   return (
     <Pressable
@@ -47,7 +48,7 @@ export function SwitchLine({ icon, title, sub, value, onChange }: { icon: Symbol
       style={{ marginHorizontal: EDGE, borderTopWidth: HAIRLINE, borderTopColor: c.border, minHeight: 54, paddingVertical: 13, flexDirection: "row", alignItems: "center", gap: 14 }}
     >
       <Words icon={icon} title={title} sub={sub} />
-      <Toggle value={value} onValueChange={onChange} accessibilityLabel={`${title}. ${sub}`} track={c.backgroundSelected} />
+      <Toggle value={value} onValueChange={onChange} accessibilityLabel={sub ? `${title}. ${sub}` : title} track={c.backgroundSelected} />
     </Pressable>
   );
 }

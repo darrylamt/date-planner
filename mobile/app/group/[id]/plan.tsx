@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
 import { View } from "react-native";
-import { Stack, router, useLocalSearchParams } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { Text } from "../../../src/components/Text";
 import { Symbol } from "../../../src/components/Symbol";
 import { ActionBar, Button } from "../../../src/components/Button";
-import { SkeletonPlan } from "../../../src/components/Skeleton";
+import { PlanComing, PlanMissing } from "../../../src/components/plan/PlanWaiting";
+import { EDGE } from "../../../src/components/venue/VenueTop";
 import { Toast } from "../../../src/components/Toast";
 import { ItineraryView } from "../../../src/components/plan/ItineraryView";
 import { AnswerRow } from "../../../src/components/groups/GroupPlanCard";
-import { homeBackOption } from "../../../src/components/HomeBack";
-import { GUTTER, space } from "../../../src/theme";
+import { space } from "../../../src/theme";
 import { OccasionThemeProvider, useTheme } from "../../../src/lib/useTheme";
 import { savePlan } from "../../../src/lib/data";
 import { trackStops } from "../../../src/lib/signals";
@@ -53,29 +53,8 @@ export default function GroupPlanScreen() {
     void load();
   }, [load]);
 
-  const header = <Stack.Screen options={{ title: plan?.title ?? "", ...homeBackOption() }} />;
-  if (failed) {
-    return (
-      <View style={{ flex: 1, backgroundColor: c.background, alignItems: "center", justifyContent: "center", paddingHorizontal: GUTTER, gap: space.lg }}>
-        {header}
-        <Text variant="title3" center>
-          That plan didn&apos;t open
-        </Text>
-        <Text variant="body" tone="secondary" center>
-          {failed}
-        </Text>
-        <Button title="Try again" size="medium" style={{ alignSelf: "center" }} onPress={() => void load()} />
-      </View>
-    );
-  }
-  if (!plan || !itinerary || !details) {
-    return (
-      <>
-        {header}
-        <SkeletonPlan />
-      </>
-    );
-  }
+  if (failed) return <PlanMissing title="That plan didn't open" says={failed} onRetry={() => void load()} />;
+  if (!plan || !itinerary || !details) return <PlanComing />;
 
   const { room, me } = details;
   const card = messages.find((m) => m.kind === "plan" && m.meta.plan?.id === planId) ?? apart;
@@ -148,7 +127,6 @@ export default function GroupPlanScreen() {
   const who = from ? (from === me.id ? "you" : firstName(known[from]?.name ?? "somebody")) : "Duro";
   return (
     <OccasionThemeProvider occasion={plan.inputs.occasion}>
-      {header}
       <ItineraryView
         inputs={plan.inputs}
         itinerary={itinerary}
@@ -163,7 +141,7 @@ export default function GroupPlanScreen() {
         shareSlug={null}
         saving={busy !== null}
         top={
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: GUTTER, paddingTop: space.lg, marginBottom: -space.sm }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: EDGE, paddingBottom: space.lg }}>
             <Symbol name={chosen ? "checkmark.circle.fill" : "person.3.fill"} size={14} color={c.accent} />
             <Text variant="footnote" weight="700" tone="tint" style={{ flex: 1 }}>
               {chosen ? `${room.name} settled on this` : from ? `Sent to ${room.name} by ${who}` : `Made for ${room.name} by Duro`}
@@ -171,7 +149,7 @@ export default function GroupPlanScreen() {
           </View>
         }
         footer={
-          <ActionBar>
+          <ActionBar style={{ borderTopWidth: 0 }}>
             {changed ? (
               <Text variant="caption1" tone="secondary" center>
                 You changed this. {room.name} still has the plan as it was sent.

@@ -1,5 +1,5 @@
 import { useEffect, type ReactNode } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import * as Haptics from "expo-haptics";
 import { Symbol } from "../Symbol";
@@ -9,8 +9,8 @@ import { Body, Display, LookButton } from "../look";
 
 /**
  * A card with a back (owner, 3 Nov 2026: "when they click reserve it should
- * flip the whole card around and give the text and options there"). The
- * front sets the size; the back fills it.
+ * flip the whole card around and give the text and options there"). Both
+ * sides fill what they are given: on a plan that is the whole stop.
  */
 export function FlipCard({ flipped, front, back }: { flipped: boolean; front: ReactNode; back: ReactNode }) {
   const reduced = useReducedMotion();
@@ -27,8 +27,8 @@ export function FlipCard({ flipped, front, back }: { flipped: boolean; front: Re
     opacity: turn.value > 90 ? 1 : 0,
   }));
   return (
-    <View>
-      <Animated.View style={[{ backfaceVisibility: "hidden" }, frontStyle]} pointerEvents={flipped ? "none" : "auto"}>
+    <View style={{ flex: 1 }}>
+      <Animated.View style={[{ flex: 1, backfaceVisibility: "hidden" }, frontStyle]} pointerEvents={flipped ? "none" : "auto"}>
         {front}
       </Animated.View>
       <Animated.View style={[StyleSheet.absoluteFill, { backfaceVisibility: "hidden" }, backStyle]} pointerEvents={flipped ? "auto" : "none"}>
@@ -62,7 +62,9 @@ export function ReserveBack({
   const look = useLook();
   const c = look.colors;
   return (
-    <View style={{ flex: 1, borderRadius: 24, backgroundColor: look.id === "daylight" ? "#F5F5F7" : c.backgroundElement, borderWidth: 1, borderColor: look.tileEdge, padding: 20, gap: 14 }}>
+    <View style={{ flex: 1, borderRadius: 24, backgroundColor: look.id === "daylight" ? "#F5F5F7" : c.backgroundElement, borderWidth: 1, borderColor: look.tileEdge, overflow: "hidden" }}>
+      {/* It scrolls: a place with four ways to be reached is taller than a small phone. */}
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ flexGrow: 1, padding: 20, gap: 14 }}>
       <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 12 }}>
         <View style={{ flex: 1, gap: 4 }}>
           <Body size={13} weight="700" color={c.accent}>
@@ -114,6 +116,7 @@ export function ReserveBack({
       )}
       <View style={{ flex: 1 }} />
       <LookButton label="Not yet" kind="outline" onPress={onClose} style={{ minHeight: 46 }} />
+      </ScrollView>
     </View>
   );
 }

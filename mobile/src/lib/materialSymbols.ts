@@ -86,6 +86,9 @@ export const MATERIAL: Record<string, AndroidSymbol> = {
   "figure.walk": "directions_walk",
   "fork.knife": "restaurant",
   gamecontroller: "sports_esports",
+  // A plan's page: how many pictures a stop has, and Surprise mode.
+  "photo.on.rectangle": "photo_library",
+  gift: "redeem",
   "gift.fill": "redeem",
   "graduationcap.fill": "school",
   "hand.raised": "back_hand",

@@ -14,7 +14,7 @@ import { useLook } from "../../lib/appearance";
  * own (_layout.tsx), so each of these has a way back.
  */
 
-function WithBack({ children }: { children: ReactNode }) {
+export function WithBack({ children }: { children: ReactNode }) {
   const look = useLook();
   const insets = useSafeAreaInsets();
   return (

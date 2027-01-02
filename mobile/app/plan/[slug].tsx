@@ -1,17 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
-import { View } from "react-native";
-import { router, useLocalSearchParams, useNavigation } from "expo-router";
-import { Text } from "../../src/components/Text";
-import { Button } from "../../src/components/Button";
-import { Symbol } from "../../src/components/Symbol";
+import { router, useLocalSearchParams } from "expo-router";
 import { ItineraryView } from "../../src/components/plan/ItineraryView";
-import { OccasionThemeProvider, useTheme } from "../../src/lib/useTheme";
+import { OccasionThemeProvider } from "../../src/lib/useTheme";
 import { fetchPlan, updateSavedItinerary } from "../../src/lib/data";
 import { draftFromPlan } from "../../src/lib/repeatPlan";
-import { GUTTER, space } from "../../src/theme";
 import type { Itinerary, SavedPlan } from "../../src/lib/types";
-import { SkeletonPlan } from "../../src/components/Skeleton";
-import { WentCard } from "../../src/components/plan/WentCard";
+import { PlanComing, PlanMissing } from "../../src/components/plan/PlanWaiting";
+import { WentCard, wentWaits } from "../../src/components/plan/WentCard";
 
 /**
  * A saved plan, opened.
@@ -21,19 +16,20 @@ import { WentCard } from "../../src/components/plan/WentCard";
  * evening you had already built was to rebuild it.
  *
  * It reuses ItineraryView rather than rendering its own version. That
- * component carries the stop cards, the budget meter, the hop pills, the
+ * component carries the stops, the road between them, the total, the
  * calendar export, the reservation handoff and the swap logic; a second
  * renderer would be a second place for every one of those to drift, which is
  * the failure this codebase has already had twice with menus and vibe tags.
  */
 export default function SavedPlanScreen() {
   const { slug, share } = useLocalSearchParams<{ slug: string; share?: string }>();
-  const navigation = useNavigation();
-  const c = useTheme();
 
   const [plan, setPlan] = useState<SavedPlan | null>(null);
   const [itinerary, setItinerary] = useState<Itinerary | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<"gone" | "unread" | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  // Its day has passed and "Did you go?" has not been answered: it opens there.
+  const [asks, setAsks] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -42,23 +38,22 @@ export default function SavedPlanScreen() {
         const row = await fetchPlan(String(slug));
         if (!active) return;
         if (!row) {
-          setFailed(true);
+          setFailed("gone");
           return;
         }
+        const waits = await wentWaits(row.share_slug, row.inputs.date);
+        if (!active) return;
+        setAsks(waits);
         setPlan(row);
         setItinerary(row.itinerary);
       } catch {
-        if (active) setFailed(true);
+        if (active) setFailed("unread");
       }
     })();
     return () => {
       active = false;
     };
-  }, [slug]);
-
-  useEffect(() => {
-    navigation.setOptions({ title: plan?.itinerary.title ?? "Your plan" });
-  }, [navigation, plan?.itinerary.title]);
+  }, [slug, attempt]);
 
   /*
    * Changes stick, rather than living until the screen closes.
@@ -75,28 +70,19 @@ export default function SavedPlanScreen() {
     [slug]
   );
 
-  if (failed) {
+  if (failed === "gone") return <PlanMissing says="It may have been deleted, or it belongs to another account." />;
+  if (failed)
     return (
-      <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: GUTTER }}>
-        <Symbol name="exclamationmark.triangle.fill" size={40} color={c.warning} />
-        <Text variant="title3" center style={{ marginTop: space.lg }}>
-          We could not open that plan.
-        </Text>
-        <Text variant="body" tone="secondary" center style={{ marginTop: space.sm }}>
-          It may have been deleted, or it belongs to another account.
-        </Text>
-        <View style={{ alignSelf: "stretch", marginTop: space.xl }}>
-          <Button title="Back to saved plans" onPress={() => router.back()} />
-        </View>
-      </View>
+      <PlanMissing
+        title="Your plan didn't load"
+        says="Check your connection and try again."
+        onRetry={() => {
+          setFailed(null);
+          setAttempt((n) => n + 1);
+        }}
+      />
     );
-  }
-
-  if (!plan || !itinerary) {
-    return (
-      <SkeletonPlan />
-    );
-  }
+  if (!plan || !itinerary) return <PlanComing />;
 
   return (
     <OccasionThemeProvider occasion={plan.inputs.occasion}>
@@ -117,6 +103,7 @@ export default function SavedPlanScreen() {
         initialNote={plan.planner_note}
         // From the Plans list's share button: straight to the share sheet, where the note and Surprise mode are.
         autoShare={share === "1"}
+        startLast={asks && share !== "1"}
         itinerary={itinerary}
         onItineraryChange={handleChange}
         /*

@@ -529,9 +529,8 @@ export default function PlanNew() {
    * out was to force-quit. Every phase except generation now offers an exit.
    */
   useEffect(() => {
-    // The redesigned questions, the checkpoint and the reveal draw their own header.
-    const own =
-      phase.name === "steps" || phase.name === "checkpoint" || phase.name === "loading" || (phase.name === "result" && !full);
+    // The questions, the checkpoint, the reveal and the plan draw their own header. A swipe back from a plan would leave the planner, so it has none.
+    const own = phase.name === "steps" || phase.name === "checkpoint" || phase.name === "loading" || phase.name === "result";
     navigation.setOptions({ headerShown: !own });
     if (own) {
       navigation.setOptions({ gestureEnabled: phase.name === "steps" && phase.step === 0 });
@@ -555,41 +554,6 @@ export default function PlanNew() {
     );
 
 
-    /*
-     * The full plan: the top left is where people reach to change it, so it
-     * is Edit, back into the questions with every answer kept (owner, 2 Dec
-     * 2026); Close stays at the top right. It never scrolls away, so the plan
-     * no longer ends in an "Edit my answers" button too.
-     */
-    if (phase.name === "result") {
-      navigation.setOptions({
-        title: longDate(inputs.date),
-        headerBackVisible: false,
-        // A swipe back would leave the planner, not edit it: off here.
-        gestureEnabled: false,
-        headerLeft: () => (
-          <Pressable
-            onPress={() => {
-              setEditing({ inputs, itinerary: phase.itinerary });
-              setFull(false);
-              // Built from Home's photo they have not been asked anything yet, so it starts at the beginning.
-              setPhase({ name: "steps", step: fromHome ? 0 : totalSteps - 1 });
-            }}
-            hitSlop={12}
-            accessibilityRole="button"
-            accessibilityLabel="Edit my answers"
-            style={{ flexDirection: "row", alignItems: "center", gap: 4, padding: 4 }}
-          >
-            <Symbol name="chevron.left" size={17} weight="semibold" />
-            <Text variant="body" weight="600">
-              Edit
-            </Text>
-          </Pressable>
-        ),
-        headerRight: closeButton,
-      });
-      return;
-    }
     navigation.setOptions({
       title: "",
       headerBackVisible: true,
@@ -598,7 +562,7 @@ export default function PlanNew() {
       gestureEnabled: true,
       headerRight: closeButton,
     });
-  }, [navigation, phase, inputs.date, totalSteps, full]);
+  }, [navigation, phase]);
 
   if (!hydrated) {
     return (
@@ -692,9 +656,14 @@ export default function PlanNew() {
           setShareSlug(null);
           void saveDraft({ itinerary: it, shareSlug: null });
         }}
-        onEdit={() => setPhase({ name: "steps", step: fromHome ? 0 : totalSteps - 1 })}
-        // Edit is the header's top left here (owner, 2 Dec 2026).
-        hideEditButton
+        // Back into the questions with every answer kept, from the top left (owner, 2 Dec 2026) or the end of the plan.
+        onEdit={() => {
+          setEditing({ inputs, itinerary: phase.itinerary });
+          setFull(false);
+          // Built from Home's photo they have not been asked anything yet, so it starts at the beginning.
+          setPhase({ name: "steps", step: fromHome ? 0 : totalSteps - 1 });
+        }}
+        onClose={() => router.dismissTo("/")}
         onSave={handleSave}
         shareSlug={shareSlug}
         saving={saving}
